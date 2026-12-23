@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Interactive graph synthesis, 121-property inspection, 69 graph families, and Lean 4 verified bounds for findagraph.">
+  <title>findagraph</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-view="synthesize">
+  <a class="skip-link" href="#main-workbench">Skip to workspace</a>
+
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="8" y1="2.5" x2="13.2" y2="6.3"></line>
+        <line x1="13.2" y1="6.3" x2="11.2" y2="12.5"></line>
+        <line x1="11.2" y1="12.5" x2="4.8" y2="12.5"></line>
+        <line x1="4.8" y1="12.5" x2="2.8" y2="6.3"></line>
+        <line x1="2.8" y1="6.3" x2="8" y2="2.5"></line>
+        <circle cx="8" cy="2.5" r="1.4" fill="#fbfaf7"></circle>
+        <circle cx="13.2" cy="6.3" r="1.4" fill="#fbfaf7"></circle>
+        <circle cx="11.2" cy="12.5" r="1.4" fill="#fbfaf7"></circle>
+        <circle cx="4.8" cy="12.5" r="1.4" fill="#fbfaf7"></circle>
+        <circle cx="2.8" cy="6.3" r="1.4" fill="#fbfaf7"></circle>
+      </svg>
+      <span class="wordmark">findagraph</span>
+      <span id="engine-badge" class="engine-badge mono" data-engine="loading" title="Active synthesis engine">…</span>
+    </div>
+
+    <nav class="view-nav" aria-label="Workspace views">
+      <button type="button" class="nav-btn" id="nav-synthesize" data-view-btn="synthesize" aria-current="page">Synthesize</button>
+      <button type="button" class="nav-btn" id="nav-inspect" data-view-btn="inspect">Inspect</button>
+      <button type="button" class="nav-btn" id="nav-families" data-view-btn="families">Families</button>
+      <button type="button" class="nav-btn" id="nav-proofs" data-view-btn="proofs">Proofs</button>
+    </nav>
+
+    <div class="topbar-controls">
+      <label class="sr-only" for="specimen-select">Load specimen graph</label>
+      <select id="specimen-select" class="select-compact" aria-label="Specimen graph">
+        <option value="petersen" selected>Petersen (10, 15)</option>
+      </select>
+
+      <button type="button" class="btn-topbar" id="btn-graph6" command="show-modal" commandfor="dialog-graph6" title="Import or export graph6 (g)">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 4L2 8l3 4"></path>
+          <path d="M11 4l3 4-3 4"></path>
+          <path d="M9.5 2.5l-3 11"></path>
+        </svg>
+        <span>graph6</span>
+      </button>
+
+      <button type="button" class="btn-topbar btn-icon" id="btn-help" command="show-modal" commandfor="dialog-help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="6"></circle>
+          <path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.7c0 1.2-1.8 1.5-1.8 2.6"></path>
+          <circle cx="8" cy="11.6" r="0.6" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main-workbench" class="app-main">
+    <!-- 3-Pane Workbench (shared by Synthesize & Inspect views) -->
+    <div id="view-workbench" class="workbench">
+      <!-- Left Rail: Constraints / Formula / Builder / Solver / Display -->
+      <aside id="left-rail" class="rail rail-left" aria-label="Constraints and builder">
+        <section id="section-synthesize" class="rail-section" aria-labelledby="heading-synthesize">
+          <div class="section-head">
+            <h2 id="heading-synthesize" class="section-title">Constraints</h2>
+            <button type="button" class="btn-text" id="btn-synth-preset-reset" title="Reset constraints to defaults">Reset</button>
+          </div>
+
+          <form id="synth-form" class="synth-form" autocomplete="off">
+            <!-- Core fast-access parameters -->
+            <div class="field-row field-row-stepper">
+              <label for="c-n" class="field-label">Vertices <code>n</code></label>
+              <div class="num-stepper">
+                <button type="button" class="stepper-btn" id="c-n-dec" aria-label="Decrease vertices n">−</button>
+                <input id="c-n" name="n" type="number" min="2" max="48" step="1" value="10" class="input-num">
+                <button type="button" class="stepper-btn" id="c-n-inc" aria-label="Increase vertices n">+</button>
+              </div>
+            </div>
+            <p id="base-constraint-hint" class="constraint-hint mono tabular" aria-live="polite"></p>
+
+            <div class="field-row">
+              <label class="check-label" for="c-regular">
+                <input id="c-regular" name="regular" type="checkbox" checked>
+                <span>Regular <code>k</code></span>
+              </label>
+              <input id="c-k" name="k" type="number" min="0" max="47" step="1" value="3" class="input-num" aria-label="Regularity degree k">
+            </div>
+
+            <div class="field-row">
+              <label class="check-label" for="c-use-edges">
+                <input id="c-use-edges" name="useEdges" type="checkbox">
+                <span>Edges <code>m</code></span>
+              </label>
+              <input id="c-edges" name="edges" type="number" min="0" max="1128" step="1" value="15" class="input-num" disabled aria-label="Target edge count m">
+            </div>
+
+            <fieldset class="constraint-flags">
+              <legend class="sr-only">Structural predicates</legend>
+              <label class="flag-item" for="c-connected">
+                <input id="c-connected" name="connected" type="checkbox" checked>
+                <span>Connected</span>
+              </label>
+              <label class="flag-item" for="c-bridgeless">
+                <input id="c-bridgeless" name="bridgeless" type="checkbox" checked>
+                <span>Bridgeless</span>
+              </label>
+              <label class="flag-item" for="c-triangle-free">
+                <input id="c-triangle-free" name="triangle_free" type="checkbox" checked>
+                <span>Triangle-free</span>
+              </label>
+              <label class="flag-item" for="c-bipartite">
+                <input id="c-bipartite" name="bipartite" type="checkbox">
+                <span>Bipartite</span>
+              </label>
+            </fieldset>
+
+            <div class="field-grid-2">
+              <div class="field-stack">
+                <label for="c-girth-min" class="field-label">Min girth</label>
+                <input id="c-girth-min" name="girth_min" type="number" min="3" max="12" step="1" value="5" placeholder="any" class="input-num">
+              </div>
+              <div class="field-stack">
+                <label for="c-diam-max" class="field-label">Max diam.</label>
+                <input id="c-diam-max" name="diameter_max" type="number" min="1" max="20" step="1" placeholder="any" class="input-num">
+              </div>
+              <div class="field-stack">
+                <label for="c-diam-eq" class="field-label">Exact diam.</label>
+                <input id="c-diam-eq" name="diameter_eq" type="number" min="1" max="20" step="1" value="2" placeholder="any" class="input-num">
+              </div>
+              <div class="field-stack">
+                <label for="c-min-deg" class="field-label">Min deg <code>δ</code></label>
+                <input id="c-min-deg" name="min_deg" type="number" min="0" max="47" step="1" placeholder="any" class="input-num">
+              </div>
+              <div class="field-stack">
+                <label for="c-max-deg" class="field-label">Max deg <code>Δ</code></label>
+                <input id="c-max-deg" name="max_deg" type="number" min="0" max="47" step="1" placeholder="any" class="input-num">
+              </div>
+              <div class="field-stack">
+                <label for="c-max-steps" class="field-label">Step budget</label>
+                <input id="c-max-steps" name="maxSteps" type="number" min="200" max="50000" step="200" value="6000" class="input-num">
+              </div>
+            </div>
+
+            <!-- Formula Constraint Bar -->
+            <div class="sub-box formula-box">
+              <div class="sub-box-head">
+                <label for="formula-input" class="sub-box-title">Formula</label>
+                <select id="formula-presets" class="select-micro" aria-label="Formula presets">
+                  <option value="">Presets…</option>
+                </select>
+              </div>
+              <textarea id="formula-input" class="formula-textarea mono" rows="2" spellcheck="false" placeholder="e.g. girth >= 5 && spectral_gap > 1.5" aria-describedby="formula-status"></textarea>
+              <div class="formula-footer">
+                <span id="formula-status" class="mono tabular formula-status" role="status" aria-live="polite" data-state="idle">No formula</span>
+                <button type="button" class="btn-ghost btn-xs" id="btn-add-formula">Add</button>
+              </div>
+              <ul id="active-formulas-list" class="pill-list" aria-label="Active formula constraints"></ul>
+            </div>
+
+            <!-- Searchable 121-Property Constraint Builder -->
+            <div class="sub-box prop-constraint-box">
+              <div class="sub-box-head">
+                <span class="sub-box-title">Property Constraint</span>
+                <select id="prop-constraint-cat" class="select-micro" aria-label="Filter properties by category">
+                  <option value="all">All 121</option>
+                  <option value="structural">Structural (51)</option>
+                  <option value="spectral_chem">Spectral &amp; Chem (36)</option>
+                  <option value="hard">Hard (34)</option>
+                </select>
+              </div>
+              <label class="sr-only" for="prop-constraint-search">Search properties</label>
+              <input id="prop-constraint-search" type="search" class="input-compact" placeholder="Search 121 properties…">
+              <label class="sr-only" for="prop-constraint-picker">Select property</label>
+              <select id="prop-constraint-picker" class="select-field"></select>
+              <div class="constraint-add-row">
+                <label class="sr-only" for="prop-constraint-op">Operator</label>
+                <select id="prop-constraint-op" class="select-op">
+                  <option value="==">==</option>
+                  <option value="!=">!=</option>
+                  <option value="<">&lt;</option>
+                  <option value="<=">&lt;=</option>
+                  <option value=">">&gt;</option>
+                  <option value=">=">&gt;=</option>
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                </select>
+                <label class="sr-only" for="prop-constraint-val">Value</label>
+                <input id="prop-constraint-val" type="text" class="input-num" placeholder="val">
+                <button type="button" class="btn-secondary btn-xs" id="btn-add-constraint">Add</button>
+              </div>
+              <ul id="active-constraints-list" class="pill-list" aria-label="Active property constraints"></ul>
+            </div>
+
+            <!-- Collapsible Solver Settings -->
+            <details id="solver-settings" class="rail-details">
+              <summary class="rail-details-summary">Solver settings</summary>
+              <div class="details-body">
+                <div class="field-grid-2">
+                  <div class="field-stack">
+                    <label for="solver-budget" class="field-label">Steps</label>
+                    <input id="solver-budget" type="number" min="200" max="100000" step="200" value="6000" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-restarts" class="field-label">Restarts</label>
+                    <input id="solver-restarts" type="number" min="1" max="50" step="1" value="3" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-temp-start" class="field-label">Temp start</label>
+                    <input id="solver-temp-start" type="number" min="0.01" max="50" step="any" value="2.0" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-temp-end" class="field-label">Temp end</label>
+                    <input id="solver-temp-end" type="number" min="0.0001" max="10" step="any" value="0.02" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-cooling" class="field-label">Cooling</label>
+                    <input id="solver-cooling" type="number" min="0.8" max="0.99999" step="any" value="0.998" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-target-energy" class="field-label">Target E</label>
+                    <input id="solver-target-energy" type="number" min="0" max="100" step="0.01" value="0" class="input-num">
+                  </div>
+                  <div class="field-stack">
+                    <label for="solver-seed" class="field-label">Seed</label>
+                    <input id="solver-seed" type="number" min="0" max="999999" step="1" value="42" class="input-num">
+                  </div>
+                </div>
+                <div class="move-weights">
+                  <span class="sub-box-title">Move weights</span>
+                  <div class="field-grid-3">
+                    <div class="field-stack">
+                      <label for="solver-move-2switch" class="field-label">2-sw</label>
+                      <input id="solver-move-2switch" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
+                    </div>
+                    <div class="field-stack">
+                      <label for="solver-move-flip" class="field-label">flip</label>
+                      <input id="solver-move-flip" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
+                    </div>
+                    <div class="field-stack">
+                      <label for="solver-move-relocate" class="field-label">reloc</label>
+                      <input id="solver-move-relocate" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div class="synth-actions">
+              <button type="submit" class="btn-primary" id="btn-synth-run">Synthesize</button>
+              <button type="button" class="btn-secondary" id="btn-synth-stop" disabled>Stop</button>
+            </div>
+          </form>
+
+          <div id="synth-status" class="synth-status" role="status" aria-live="polite" data-state="idle">
+            <div class="status-line">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="synth-status-text">Idle</span>
+            </div>
+            <dl class="status-metrics">
+              <div>
+                <dt>iter</dt>
+                <dd id="synth-iter" class="mono tabular">0</dd>
+              </div>
+              <div>
+                <dt>energy</dt>
+                <dd id="synth-energy" class="mono tabular">—</dd>
+              </div>
+              <div>
+                <dt>best</dt>
+                <dd id="synth-best" class="mono tabular">—</dd>
+              </div>
+            </dl>
+          </div>
+
+          <section id="unsat-proof-card" class="unsat-proof-card" aria-live="polite" hidden>
+            <div class="unsat-head">
+              <span class="unsat-stamp mono">PROVEN IMPOSSIBLE</span>
+              <span id="unsat-theorem-tag" class="unsat-tag mono"></span>
+            </div>
+            <h3 id="unsat-theorem-title" class="unsat-title"></h3>
+            <p id="unsat-theorem-statement" class="unsat-statement"></p>
+            <div id="unsat-conflicting" class="unsat-chips" aria-label="Conflicting constraints"></div>
+            <ol id="unsat-derivation" class="unsat-derivation mono tabular"></ol>
+            <div class="unsat-footer">
+              <button type="button" class="btn-text unsat-lean-link" id="unsat-lean-link" hidden>Open Lean 4 proofs →</button>
+            </div>
+          </section>
+        </section>
+
+        <section id="section-builder" class="rail-section" aria-labelledby="heading-builder">
+          <div class="section-head">
+            <h2 id="heading-builder" class="section-title">Construct</h2>
+          </div>
+
+          <form id="builder-form" class="builder-form" autocomplete="off">
+            <div class="field-stack">
+              <label for="builder-kind" class="field-label">Family</label>
+              <select id="builder-kind" name="kind" class="select-field">
+                <option value="petersen">Petersen graph</option>
+              </select>
+            </div>
+
+            <div id="builder-params" class="builder-params">
+              <!-- Populated dynamically by app.js based on builder-kind -->
+            </div>
+
+            <div class="builder-actions">
+              <button type="submit" class="btn-secondary" id="btn-build">Build graph</button>
+              <button type="button" class="btn-ghost" id="btn-complement" title="Replace graph with its complement">Complement</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="section-overlays" class="rail-section" aria-labelledby="heading-overlays">
+          <details id="display-settings" class="rail-details" open>
+            <summary id="heading-overlays" class="rail-details-summary">Display &amp; encoding</summary>
+            <div class="details-body">
+              <div class="overlay-list">
+                <label class="flag-item" for="opt-labels">
+                  <input id="opt-labels" type="checkbox" checked>
+                  <span>Vertex labels</span>
+                </label>
+                <label class="flag-item" for="opt-bridges">
+                  <input id="opt-bridges" type="checkbox">
+                  <span>Bridges</span>
+                </label>
+                <label class="flag-item" for="opt-bipartite">
+                  <input id="opt-bipartite" type="checkbox">
+                  <span>Bipartite 2-color</span>
+                </label>
+                <label class="flag-item" for="opt-edit-mode">
+                  <input id="opt-edit-mode" type="checkbox">
+                  <span>Edit edges <kbd>e</kbd></span>
+                </label>
+                <label class="flag-item" for="opt-show-grid">
+                  <input id="opt-show-grid" type="checkbox" checked>
+                  <span>Canvas grid</span>
+                </label>
+              </div>
+
+              <div class="field-grid-3">
+                <div class="field-stack">
+                  <label for="opt-node-size" class="field-label">Node size</label>
+                  <select id="opt-node-size" class="select-micro-full">
+                    <option value="uniform" selected>Uniform</option>
+                    <option value="degree">Degree</option>
+                    <option value="eccentricity">Eccent.</option>
+                  </select>
+                </div>
+                <div class="field-stack">
+                  <label for="opt-node-color" class="field-label">Node color</label>
+                  <select id="opt-node-color" class="select-micro-full">
+                    <option value="plain" selected>Plain</option>
+                    <option value="bipartite">Bipartite</option>
+                    <option value="degree">Degree</option>
+                    <option value="chromatic">Chromatic</option>
+                    <option value="core">k-Core</option>
+                  </select>
+                </div>
+                <div class="field-stack">
+                  <label for="opt-edge-style" class="field-label">Edges</label>
+                  <select id="opt-edge-style" class="select-micro-full">
+                    <option value="hairline" selected>Hairline</option>
+                    <option value="medium">Medium</option>
+                    <option value="bold">Bold</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="builder-actions">
+                <button type="button" class="btn-ghost" id="btn-clear-edges">Clear edges</button>
+                <button type="button" class="btn-ghost" id="btn-export-svg-left">Export SVG</button>
+              </div>
+            </div>
+          </details>
+        </section>
+      </aside>
+
+      <!-- Center Interactive Graph Viewport -->
+      <section id="canvas-pane" class="canvas-pane" data-grid="true" aria-label="Interactive graph viewport">
+        <div id="canvas-caption" class="canvas-caption">
+          <span id="graph-title" class="graph-title">Petersen</span>
+          <span class="caption-sep" aria-hidden="true">·</span>
+          <span id="graph-meta" class="mono tabular caption-meta">n=10 m=15</span>
+          <span id="hover-readout" class="mono tabular hover-readout" hidden></span>
+        </div>
+
+        <div id="edit-mode-hint" class="edit-hint" hidden>
+          Edit mode: click two vertices to toggle an edge
+        </div>
+
+        <div id="graph-stage" class="graph-stage">
+          <canvas id="graph-canvas" aria-label="Graph drawing canvas"></canvas>
+        </div>
+
+        <div id="canvas-toolbar" class="canvas-toolbar" role="toolbar" aria-label="Graph layout and view controls">
+          <div class="tool-group" role="group" aria-label="Layout algorithm">
+            <button type="button" class="tool-btn" data-layout="canonical" aria-pressed="true">Canonical</button>
+            <button type="button" class="tool-btn" data-layout="auto" aria-pressed="false">Auto</button>
+            <button type="button" class="tool-btn" data-layout="circle" aria-pressed="false">Circle</button>
+            <button type="button" class="tool-btn" data-layout="bipartite" aria-pressed="false">Bipartite</button>
+            <button type="button" class="tool-btn" data-layout="spectral" aria-pressed="false">Spectral</button>
+          </div>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <div class="tool-group" role="group" aria-label="Graph interaction">
+            <button type="button" class="tool-btn" id="btn-tool-edit" aria-pressed="false" title="Toggle edge edit mode (e)">Edit</button>
+            <button type="button" class="tool-btn" id="btn-tool-relayout" title="Re-run layout (r)">Relayout</button>
+          </div>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <div class="tool-group" role="group" aria-label="Zoom controls">
+            <button type="button" class="tool-btn tool-icon" id="btn-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" class="tool-btn tool-icon" id="btn-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+            <button type="button" class="tool-btn" id="btn-fit" title="Fit to view (f)">Fit</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector Rail -->
+      <aside id="right-rail" class="rail rail-right" aria-label="Graph inspector">
+        <div class="inspector-head">
+          <div class="inspector-id">
+            <span id="inspector-name" class="inspector-name">Petersen</span>
+            <span id="inspector-badge" class="cert-badge" data-status="neutral">3-regular</span>
+          </div>
+          <button type="button" class="btn-g6-chip mono" id="btn-copy-g6-chip" title="Copy graph6 string">
+            <span id="inspector-g6-short">—</span>
+          </button>
+        </div>
+
+        <div class="inspector-tabs" role="tablist" aria-label="Inspector sections">
+          <button type="button" class="tab-btn" role="tab" id="tab-properties" aria-selected="true" tabindex="0" data-tab="properties">Properties</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-spectrum" aria-selected="false" tabindex="-1" data-tab="spectrum">Spectrum</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-degree" aria-selected="false" tabindex="-1" data-tab="degree">Degree</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-data" aria-selected="false" tabindex="-1" data-tab="data">Data</button>
+        </div>
+
+        <div class="inspector-panels">
+          <!-- Tab 1: Properties (Summary + Certificate + Full 121-Property Registry) -->
+          <div role="tabpanel" id="tabpanel-properties" aria-labelledby="tab-properties" class="tab-panel" tabindex="0">
+            <div class="panel-inner">
+              <div class="sub-section">
+                <h3 class="sub-title">Summary</h3>
+                <dl id="invariants-list" class="kv-grid">
+                  <!-- Populated by app.js -->
+                </dl>
+              </div>
+
+              <div class="sub-section">
+                <div class="section-head">
+                  <h3 class="sub-title">Certificate</h3>
+                  <span id="cert-summary" class="mono tabular cert-summary">—</span>
+                </div>
+                <ul id="certificate-list" class="cert-list">
+                  <!-- Populated by app.js -->
+                </ul>
+              </div>
+
+              <div class="sub-section">
+                <div class="section-head">
+                  <h3 class="sub-title">All Properties</h3>
+                  <span id="props-count" class="mono tabular cert-summary">121 / 121</span>
+                </div>
+                <div class="props-filter-bar">
+                  <label class="sr-only" for="props-search">Filter 121 properties</label>
+                  <input id="props-search" type="search" class="input-compact" placeholder="Filter 121 properties…">
+                  <label class="sr-only" for="props-cat-filter">Category filter</label>
+                  <select id="props-cat-filter" class="select-micro">
+                    <option value="all">All</option>
+                    <option value="structural">Structural</option>
+                    <option value="spectral_chem">Spectral &amp; Chem</option>
+                    <option value="hard">Hard</option>
+                    <option value="failing">Failing</option>
+                  </select>
+                </div>
+                <div id="props-registry-container" class="props-registry">
+                  <!-- Grouped collapsible <details> tables rendered by app.js -->
+                </div>
+                <dl id="spectral-metrics-list" class="kv-grid" hidden></dl>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Spectrum -->
+          <div role="tabpanel" id="tabpanel-spectrum" aria-labelledby="tab-spectrum" class="tab-panel" hidden>
+            <div class="panel-inner">
+              <div class="section-head">
+                <h3 class="sub-title">Eigenvalues</h3>
+                <div class="segmented" role="group" aria-label="Matrix type">
+                  <button type="button" class="seg-btn" id="btn-spec-adj" data-matrix="adjacency" aria-pressed="true">A</button>
+                  <button type="button" class="seg-btn" id="btn-spec-lap" data-matrix="laplacian" aria-pressed="false">L</button>
+                </div>
+              </div>
+              <div id="spectrum-plot" class="plot-box" aria-label="Eigenvalue spectrum plot"></div>
+              <p id="spectrum-tooltip" class="plot-caption mono tabular">Hover a stem to inspect eigenvalue.</p>
+              <div class="sub-section">
+                <h3 class="sub-title">Sorted Values</h3>
+                <div id="spectrum-values" class="mono tabular code-block">—</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Degree Distribution -->
+          <div role="tabpanel" id="tabpanel-degree" aria-labelledby="tab-degree" class="tab-panel" hidden>
+            <div class="panel-inner">
+              <div class="sub-section">
+                <h3 class="sub-title">Degree Distribution</h3>
+                <div id="degree-chart" class="plot-box" aria-label="Degree distribution bar chart"></div>
+              </div>
+              <div class="sub-section">
+                <h3 class="sub-title">Degree Sequence</h3>
+                <div id="degree-sequence" class="mono tabular code-block">—</div>
+              </div>
+              <dl id="degree-summary" class="kv-grid">
+                <!-- Populated by app.js -->
+              </dl>
+            </div>
+          </div>
+
+          <!-- Tab 4: Data (graph6, adjacency matrix, exports) -->
+          <div role="tabpanel" id="tabpanel-data" aria-labelledby="tab-data" class="tab-panel" hidden>
+            <div class="panel-inner">
+              <div class="sub-section">
+                <div class="section-head">
+                  <h3 class="sub-title">graph6</h3>
+                  <div class="inline-actions">
+                    <button type="button" class="btn-text" id="btn-copy-g6">Copy</button>
+                    <button type="button" class="btn-text" id="btn-copy-link">Permalink</button>
+                  </div>
+                </div>
+                <pre id="inspector-g6" class="mono code-block code-single">—</pre>
+              </div>
+
+              <div class="sub-section">
+                <div class="section-head">
+                  <h3 class="sub-title">Adjacency Matrix</h3>
+                  <span id="adj-note" class="mono caption-muted"></span>
+                </div>
+                <div id="adj-matrix" class="adj-matrix-wrap"></div>
+              </div>
+
+              <div class="sub-section">
+                <h3 class="sub-title">Export</h3>
+                <div class="export-row">
+                  <button type="button" class="btn-secondary" id="btn-export-svg">SVG</button>
+                  <button type="button" class="btn-secondary" id="btn-export-png">PNG</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Families Atlas View -->
+    <section id="view-families" class="atlas-view" aria-labelledby="families-title" hidden>
+      <div class="atlas-container">
+        <header class="atlas-header">
+          <div>
+            <h1 id="families-title" class="atlas-title">Graph Families</h1>
+            <p class="atlas-subtitle">
+              Catalog of classic, polyhedral, parametric, bipartite, extremal, and random graph constructors.
+            </p>
+          </div>
+          <dl class="atlas-meta mono tabular">
+            <div>
+              <dt>Showing</dt>
+              <dd id="families-count">69</dd>
+            </div>
+            <div>
+              <dt>Max Order</dt>
+              <dd>n ≤ 64</dd>
+            </div>
+          </dl>
+        </header>
+
+        <div class="atlas-toolbar">
+          <div id="families-cat-pills" class="filter-pills" role="group" aria-label="Filter families by category">
+            <button type="button" class="pill-btn" data-family-cat="all" aria-pressed="true">All (69)</button>
+          </div>
+          <label class="sr-only" for="families-search">Search graph families</label>
+          <input id="families-search" type="search" class="input-search" placeholder="Search families by name or property…">
+        </div>
+
+        <div id="families-grid" class="families-grid" aria-live="polite">
+          <!-- Populated by app.js from families.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Proofs View: Verified Lean 4 Theorem Index -->
+    <section id="view-proofs" class="atlas-view" aria-labelledby="proofs-title" hidden>
+      <div class="atlas-container atlas-container-narrow">
+        <header class="atlas-header">
+          <div>
+            <h1 id="proofs-title" class="atlas-title">Verified Lean 4 Bounds</h1>
+            <p class="atlas-subtitle">
+              Self-contained formalization in <code>lean/Findagraph/</code> checking feasibility rules and degree-sequence invariance.
+            </p>
+          </div>
+          <dl class="atlas-meta mono tabular">
+            <div>
+              <dt>Toolchain</dt>
+              <dd>Lean 4.37.1</dd>
+            </div>
+            <div>
+              <dt>Build</dt>
+              <dd>lake build · 0 errors</dd>
+            </div>
+            <div>
+              <dt>Trust</dt>
+              <dd>0 sorry · 0 axiom</dd>
+            </div>
+            <div>
+              <dt>Theorems</dt>
+              <dd id="proofs-count">32</dd>
+            </div>
+          </dl>
+        </header>
+
+        <div class="atlas-toolbar">
+          <div class="filter-pills" role="group" aria-label="Filter by module">
+            <button type="button" class="pill-btn" data-proof-module="all" aria-pressed="true">All (32)</button>
+            <button type="button" class="pill-btn" data-proof-module="SimpleGraph.lean" aria-pressed="false">SimpleGraph.lean (16)</button>
+            <button type="button" class="pill-btn" data-proof-module="Bounds.lean" aria-pressed="false">Bounds.lean (16)</button>
+          </div>
+          <label class="sr-only" for="proofs-filter">Filter theorems</label>
+          <input id="proofs-filter" type="search" class="input-search" placeholder="Filter by theorem name or statement...">
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="proofs-table-caption" class="table-wrapper">
+          <table class="proofs-table" id="proofs-table">
+            <caption id="proofs-table-caption" class="sr-only">Lean 4 theorems verified in lean/Findagraph/SimpleGraph.lean and lean/Findagraph/Bounds.lean</caption>
+            <thead>
+              <tr>
+                <th scope="col">Theorem</th>
+                <th scope="col">Module</th>
+                <th scope="col">Statement</th>
+                <th scope="col">Role</th>
+              </tr>
+            </thead>
+            <tbody id="proofs-tbody">
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>deg_lt_n</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.deg v &lt; n</code></td>
+                <td>Simple graph degree bound</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>upperEdges_eq_lowerEdges</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.upperEdges = G.lowerEdges</code></td>
+                <td>Adjacency symmetry</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>handshaking_upper</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.degSum = 2 * G.upperEdges</code></td>
+                <td>Handshaking parity</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>handshaking</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.degSum = 2 * G.numEdges</code></td>
+                <td>Handshaking lemma</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>numEdges_eq_upperEdges</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.numEdges = G.upperEdges</code></td>
+                <td>Edge counting identity</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>degSum_even</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.degSum % 2 = 0</code></td>
+                <td>Degree-sum parity</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>regular_degSum</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.IsRegular k → G.degSum = n * k</code></td>
+                <td>Regular degree sum</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>regular_handshaking_parity</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.IsRegular k → (n * k) % 2 = 0</code></td>
+                <td>Propagator rule 2</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>regular_lt_n</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>0 &lt; n → G.IsRegular k → k &lt; n</code></td>
+                <td>Propagator rule 2</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>max_degree_edge_bound</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>(∀ v, G.deg v ≤ Δ) → 2 * G.numEdges ≤ n * Δ</code></td>
+                <td>Propagator rule 11</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>max_edges_bound</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>2 * G.numEdges ≤ n * (n - 1)</code></td>
+                <td>Propagator rule 4</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>max_edges_div_two</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.numEdges ≤ n * (n - 1) / 2</code></td>
+                <td>Simple edge ceiling</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>twoSwitch_deg_eq</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>(G.twoSwitch …).deg w = G.deg w</code></td>
+                <td>2-switch local invariance</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>twoSwitch_degSum_eq</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>(G.twoSwitch …).degSum = G.degSum</code></td>
+                <td>2-switch sum invariance</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>twoSwitch_numEdges_eq</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>(G.twoSwitch …).numEdges = G.numEdges</code></td>
+                <td>2-switch edge invariance</td>
+              </tr>
+              <tr data-module="SimpleGraph.lean">
+                <th scope="row"><code>twoSwitch_regular_preserved</code></th>
+                <td><code>SimpleGraph.lean</code></td>
+                <td><code>G.IsRegular k → (G.twoSwitch …).IsRegular k</code></td>
+                <td>Regular move soundness</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>bipartite_triangle_free</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsBipartiteWith side → G.IsTriangleFree</code></td>
+                <td>Bipartite implication</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>bipartite_two_colorable</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>∃ col : Fin n → Fin 2, G.IsProperColoring 2 col</code></td>
+                <td>χ ≤ 2</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>bipartite_degSum_eq</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>∑_{u∈A} deg u = ∑_{v∈B} deg v</code></td>
+                <td>Part balance</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>bipartite_regular_even_n</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>1 ≤ k → G.IsRegular k → n % 2 = 0</code></td>
+                <td>Propagator rule 8</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>triangle_free_deg_add_le_n</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.adj u v → G.deg u + G.deg v ≤ n</code></td>
+                <td>Disjoint neighborhoods</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>triangle_free_clique_le_two</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsTriangleFree → G.IsClique C → C.length ≤ 2</code></td>
+                <td>Propagator rule 15</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>degSum_delete_one</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.degSum = (G - a).degSum + 2 * G.deg a</code></td>
+                <td>Mantel induction step</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>mantel_theorem</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsTriangleFree → 4 * G.numEdges ≤ n * n</code></td>
+                <td>Propagator rule 9</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>mantel_div_four</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsTriangleFree → G.numEdges ≤ (n * n) / 4</code></td>
+                <td>Mantel edge ceiling</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>clique_le_colors</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsProperColoring c col → G.IsClique C → C.length ≤ c</code></td>
+                <td>Propagator rule 15 (ω ≤ χ)</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>greedy_coloring_bound</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>∃ col : Fin n → Fin (Δ + 1), G.IsProperColoring (Δ + 1) col</code></td>
+                <td>Propagator rule 16 (χ ≤ Δ+1)</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>euler_planar_bound</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>3 ≤ n ∧ n + f = m + 2 ∧ 3f ≤ 2m → m ≤ 3n - 6</code></td>
+                <td>Propagator rule 6</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>euler_planar_triangle_free_bound</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>3 ≤ n ∧ n + f = m + 2 ∧ 4f ≤ 2m → m ≤ 2n - 4</code></td>
+                <td>Propagator rule 7</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>benchmark2_unsat</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>10 + f = 17 + 2 ∧ 4f ≤ 34 → False</code></td>
+                <td>UNSAT certificate</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>moore_diam_two_bound</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.WithinDistTwo r → n ≤ 1 + d * d</code></td>
+                <td>Propagator rule 11</td>
+              </tr>
+              <tr data-module="Bounds.lean">
+                <th scope="row"><code>moore_girth5_bound</code></th>
+                <td><code>Bounds.lean</code></td>
+                <td><code>G.IsRegular k ∧ TF ∧ C4-free → 1 + k * k ≤ n</code></td>
+                <td>Propagator rule 10</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dialog: graph6 Import / Export -->
+  <dialog id="dialog-graph6" closedby="any" aria-labelledby="dialog-graph6-title">
+    <div class="dialog-header">
+      <h1 id="dialog-graph6-title" class="dialog-title">graph6 Import / Export</h1>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Close">×</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <label for="g6-input" class="field-label">graph6 string</label>
+      <textarea id="g6-input" class="g6-textarea mono" rows="3" spellcheck="false" autofocus aria-describedby="g6-error"></textarea>
+      <p id="g6-error" class="form-error" role="alert" hidden></p>
+
+      <div class="dialog-actions-row">
+        <button type="button" class="btn-primary" id="btn-g6-load">Load graph6</button>
+        <button type="button" class="btn-secondary" id="btn-g6-copy">Copy string</button>
+        <button type="button" class="btn-secondary" id="btn-g6-permalink">Copy link</button>
+      </div>
+
+      <hr class="dialog-rule">
+
+      <div class="dialog-export-row">
+        <span class="field-label">Vector / Raster</span>
+        <div class="inline-actions">
+          <button type="button" class="btn-ghost" id="btn-dialog-svg">Download SVG</button>
+          <button type="button" class="btn-ghost" id="btn-dialog-png">Download PNG</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Dialog: Keyboard Shortcuts -->
+  <dialog id="dialog-help" closedby="any" aria-labelledby="dialog-help-title">
+    <div class="dialog-header">
+      <h1 id="dialog-help-title" class="dialog-title">Keyboard Shortcuts</h1>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Close" autofocus>×</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <dl class="shortcuts-list">
+        <div>
+          <dt><kbd>f</kbd></dt>
+          <dd>Fit graph to viewport</dd>
+        </div>
+        <div>
+          <dt><kbd>e</kbd></dt>
+          <dd>Toggle edge edit mode</dd>
+        </div>
+        <div>
+          <dt><kbd>r</kbd></dt>
+          <dd>Re-run active layout</dd>
+        </div>
+        <div>
+          <dt><kbd>g</kbd></dt>
+          <dd>Open graph6 import / export</dd>
+        </div>
+        <div>
+          <dt><kbd>Esc</kbd></dt>
+          <dd>Clear vertex selection / close dialog</dd>
+        </div>
+      </dl>
+      <p class="dialog-note">
+        Drag vertices to reposition. Scroll to zoom. Drag the canvas background to pan. In edit mode, click two vertices to toggle an edge between them.
+      </p>
+    </div>
+  </dialog>
+
+  <!-- Subtle transient status toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
