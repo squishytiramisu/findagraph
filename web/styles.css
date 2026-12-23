@@ -2085,6 +2085,10 @@ dialog::backdrop {
 }
 
 /* Mathematical Impossibility Proof Card */
+.unsat-proof-card[hidden] {
+  display: none;
+}
+
 .unsat-proof-card {
   margin-block-start: 10px;
   padding: 10px;
