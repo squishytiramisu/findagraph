@@ -18,6 +18,10 @@ Alternatives:
 npx serve web
 ```
 
+## Solver threading
+
+The WASM solver runs in a module worker (`synth_worker.js`, driven by `synth_client.js`), so the page stays responsive during long searches. **Stop** terminates the worker and keeps the graph already on the canvas, because the solver only returns a graph when it finishes. If the worker cannot start, the search falls back to the page's main thread.
+
 ## GitHub Pages deployment
 
 1. Push the repository to GitHub with `main` as the default branch.
