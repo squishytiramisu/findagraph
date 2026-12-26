@@ -5,7 +5,7 @@
 
 use crate::adaptive::Constraint;
 use crate::graph::BitGraph;
-use crate::registry::{eval_bool, eval_num};
+use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
 use crate::schema::Certificate;
 
 /// Numeric expression AST over float/int literals and numeric property names.
@@ -409,11 +409,69 @@ pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
     Ok(expr)
 }
 
+/// Check that every property in `expr` exists and is used with the right type.
+///
+/// These mistakes make a formula invalid on every graph, so callers can reject it before
+/// searching. Errors that depend on the graph (division by zero, the diameter of a
+/// disconnected graph) are not detected here; [`eval_formula`] reports those.
+pub fn validate_formula(expr: &BoolExpr) -> Result<(), String> {
+    match expr {
+        BoolExpr::BoolProp(name) => match property_kind(name) {
+            Some(PropertyKind::Boolean) => Ok(()),
+            Some(PropertyKind::Numeric) => Err(format!(
+                "'{name}' is a numeric property; compare it with a number, e.g. '{name} >= 1'"
+            )),
+            None => Err(unknown_property(name)),
+        },
+        BoolExpr::Cmp { lhs, rhs, .. } => {
+            validate_num_expr(lhs)?;
+            validate_num_expr(rhs)
+        }
+        BoolExpr::Not(inner) => validate_formula(inner),
+        BoolExpr::And(a, b) | BoolExpr::Or(a, b) => {
+            validate_formula(a)?;
+            validate_formula(b)
+        }
+    }
+}
+
+fn validate_num_expr(expr: &NumExpr) -> Result<(), String> {
+    match expr {
+        NumExpr::Lit(_) => Ok(()),
+        NumExpr::Prop(name) => match property_kind(name) {
+            Some(PropertyKind::Numeric) => Ok(()),
+            Some(PropertyKind::Boolean) => Err(format!(
+                "'{name}' is a boolean property and cannot be used as a number; write '{name}' or '!{name}'"
+            )),
+            None => Err(unknown_property(name)),
+        },
+        NumExpr::Neg(inner) => validate_num_expr(inner),
+        NumExpr::Add(a, b) | NumExpr::Sub(a, b) | NumExpr::Mul(a, b) | NumExpr::Div(a, b) => {
+            validate_num_expr(a)?;
+            validate_num_expr(b)
+        }
+    }
+}
+
+fn unknown_property(name: &str) -> String {
+    format!("unknown property '{name}' (see --list-props)")
+}
+
+/// Explain why evaluating `name` as a `kind` property gave no value.
+fn missing_value(name: &str, kind: PropertyKind) -> String {
+    match property_kind(name) {
+        Some(actual) if actual == kind => format!("property '{name}' is undefined on this graph"),
+        Some(_) if kind == PropertyKind::Numeric => format!("property '{name}' is not numeric"),
+        Some(_) => format!("property '{name}' is not boolean"),
+        None => unknown_property(name),
+    }
+}
+
 fn eval_num_expr(g: &BitGraph, expr: &NumExpr) -> Result<f64, String> {
     match expr {
         NumExpr::Lit(x) => Ok(*x),
         NumExpr::Prop(name) => {
-            eval_num(g, name).ok_or_else(|| format!("unknown numeric property '{name}'"))
+            eval_num(g, name).ok_or_else(|| missing_value(name, PropertyKind::Numeric))
         }
         NumExpr::Neg(inner) => Ok(-eval_num_expr(g, inner)?),
         NumExpr::Add(a, b) => Ok(eval_num_expr(g, a)? + eval_num_expr(g, b)?),
@@ -435,7 +493,8 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
         return false;
     }
     match op {
-        CmpOp::Eq => (l - r).abs() <= 1e-9,
+        // `l == r` covers two infinite values, whose difference is NaN.
+        CmpOp::Eq => l == r || (l - r).abs() <= 1e-9,
         CmpOp::Ne => (l - r).abs() > 1e-9,
         CmpOp::Lt => l < r,
         CmpOp::Le => l <= r + 1e-9,
@@ -445,19 +504,39 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
 }
 
 /// Evaluate a parsed [`BoolExpr`] on `g`.
+///
+/// Returns `Err` when the truth value cannot be determined. An `&&` with a false side is
+/// false, and an `||` with a true side is true, even if the other side is undefined on `g`.
 pub fn eval_formula(g: &BitGraph, expr: &BoolExpr) -> Result<bool, String> {
     match expr {
         BoolExpr::BoolProp(name) => {
-            eval_bool(g, name).ok_or_else(|| format!("unknown boolean property '{name}'"))
+            eval_bool(g, name).ok_or_else(|| missing_value(name, PropertyKind::Boolean))
         }
         BoolExpr::Cmp { op, lhs, rhs } => {
             let l = eval_num_expr(g, lhs)?;
             let r = eval_num_expr(g, rhs)?;
+            if l.is_nan() || r.is_nan() {
+                return Err("arithmetic result is undefined on this graph".to_string());
+            }
             Ok(eval_cmp(*op, l, r))
         }
         BoolExpr::Not(inner) => Ok(!eval_formula(g, inner)?),
-        BoolExpr::And(a, b) => Ok(eval_formula(g, a)? && eval_formula(g, b)?),
-        BoolExpr::Or(a, b) => Ok(eval_formula(g, a)? || eval_formula(g, b)?),
+        BoolExpr::And(a, b) => match eval_formula(g, a) {
+            Ok(true) => eval_formula(g, b),
+            Ok(false) => Ok(false),
+            Err(e) => match eval_formula(g, b) {
+                Ok(false) => Ok(false),
+                _ => Err(e),
+            },
+        },
+        BoolExpr::Or(a, b) => match eval_formula(g, a) {
+            Ok(false) => eval_formula(g, b),
+            Ok(true) => Ok(true),
+            Err(e) => match eval_formula(g, b) {
+                Ok(true) => Ok(true),
+                _ => Err(e),
+            },
+        },
     }
 }
 
@@ -690,6 +769,36 @@ mod tests {
         assert!(parse_formula("is_connected & is_planar").is_err());
         assert!(parse_formula("(is_connected").is_err());
         assert!(parse_formula("is_connected )").is_err());
+    }
+
+    #[test]
+    fn validate_rejects_unknown_and_mistyped_properties() {
+        let check = |src: &str| validate_formula(&parse_formula(src).expect("parses"));
+
+        assert!(check("girht >= 3").unwrap_err().contains("unknown property 'girht'"));
+        assert!(check("is_hamiltonian == true").unwrap_err().contains("boolean property"));
+        assert!(check("order").unwrap_err().contains("numeric property"));
+        // Mistakes are found even where evaluation would short-circuit past them.
+        assert!(check("is_connected || !(2 * girht > 1)").is_err());
+
+        assert_eq!(check("girth >= 3 && !is_hamiltonian || size / order < 2"), Ok(()));
+    }
+
+    #[test]
+    fn undefined_subformulas_only_matter_when_they_decide_the_result() {
+        let g = BitGraph::empty(3); // disconnected: diameter undefined, girth infinite
+        let eval = |src: &str| eval_formula(&g, &parse_formula(src).expect("parses"));
+
+        assert!(eval("diameter <= 2").unwrap_err().contains("undefined"));
+        assert!(eval("!(diameter <= 2)").is_err());
+        assert!(eval("girth - girth >= 0").is_err());
+        assert_eq!(eval("diameter <= 2 && is_connected"), Ok(false));
+        assert_eq!(eval("is_connected && diameter <= 2"), Ok(false));
+        assert_eq!(eval("diameter <= 2 || !is_connected"), Ok(true));
+        assert!(eval("diameter <= 2 || is_connected").is_err());
+        assert!(eval("diameter <= 2 && !is_connected").is_err());
+        assert_eq!(eval("girth == girth"), Ok(true));
+        assert_eq!(eval("girth <= 10"), Ok(false));
     }
 
     #[test]
