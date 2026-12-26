@@ -58,7 +58,7 @@ The engine splits constraints into three execution tiers:
 
 | Tier | Role | Key Techniques |
 |---|---|---|
-| **0. Pre-search** | Reject impossibilities fast | Inequality propagator: handshaking parity, Euler ($m \le 3n-6$ / $2n-4$), Mantel/Turán, Moore girth bounds, eigenvalue interlacing. |
+| **0. Pre-search** | Reject impossibilities fast | Inequality propagator: handshaking parity, Euler ($m \le 3n-6$ / $2n-4$), Mantel/Turán, Moore girth bounds, eigenvalue interlacing. Then `theory.rs` combines 154 results of [docs/impossible-graphs.md](docs/impossible-graphs.md) by narrowing the possible values of every property. |
 | **1. Seeders (Hard Manifold $\mathcal{M}$)** | Construct starting graph inside the stiffest constraints in poly/linear time | Havel–Hakimi, Gale–Ryser, circulants ($k$-regular), Eulerian, bipartite, split/threshold, cographs (cotree), chordal/interval (PEO), planar triangulations/quadrangulations & outerplanar, Cayley/vertex-transitive, DAGs, tournaments. |
 | **2. Move Algebra + Incremental $\Delta$-Evals** | Mutate *inside* $\mathcal{M}$ while minimizing soft penalties $E(G) = \sum w_i \phi_i(G)$ | **2-switches** ($O(1)$ degree/regularity/bipartite preservation), planar edge-flips/Pachner moves, ear additions ($\kappa \ge 2$), orbit-coupled toggles. **$\Delta$-evals:** bitset adjacency rows ($O(1)$–$O(\Delta)$ for $C_3$, $C_4$, claws, small forbidden subgraphs), Union-Find connectivity, capped BFS for girth/diameter. |
 | **3. Expensive Global Invariants** | Avoid running NP-hard/spectral oracles per step | **Co-evolving witness annealing** over $(G, W)$ (coloring, independent set, cycle); **warm-started Lanczos / Rayleigh** updates for spectra; **lazy exact verification** only on near-feasible candidates or plateaus. |

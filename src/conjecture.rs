@@ -2,7 +2,7 @@ use std::cell::RefCell;
 
 use crate::builders::Rng;
 use crate::bits::Bits;
-use crate::formula::{eval_formula, parse_formula, validate_formula};
+use crate::formula::{eval_formula, parse_formula};
 use crate::graph::Graph;
 use crate::planar_moves::{bipartite_two_switch, planar_edge_swap_preserving};
 use crate::propagator::check_feasibility;
@@ -236,7 +236,6 @@ pub fn find_formula_counterexample<B: Bits>(
     seed: u64,
 ) -> Result<FormulaSearch<B>, String> {
     let expr = parse_formula(claim)?;
-    validate_formula(&expr)?;
 
     let undefined: RefCell<(usize, Option<String>)> = RefCell::new((0, None));
     let outcome = find_smallest_counterexample::<B>(
@@ -660,7 +659,7 @@ mod tests {
             connected: true,
             ..Default::default()
         };
-        for claim in ["girht >= 3", "is_hamiltonian == true", "order", "girth >="] {
+        for claim in ["girht >= 3", "is_hamiltonian == 1", "order", "girth >="] {
             let res = find_formula_counterexample::<u128>(4, 8, &assume, claim, 1_000, 42);
             assert!(res.is_err(), "claim '{claim}' gave {res:?}");
         }

@@ -41,7 +41,7 @@ cp target/wasm32-unknown-unknown/release/findagraph.wasm web/
 
 1. Push the repository to GitHub with `main` as the default branch.
 2. In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
-3. The workflow at [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) deploys `./web` on pushes to `main` and via manual `workflow_dispatch`.
+3. The workflow at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) deploys `./web` on pushes to `main` and via manual `workflow_dispatch`, only after the Rust tests and Lean proofs pass.
 
 All asset references use relative paths (`./styles.css`, `./app.js`, etc.) so the site works cleanly under project subpaths (`https://<user>.github.io/<repo>/`).
 

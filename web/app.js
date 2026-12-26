@@ -41,6 +41,7 @@ import {
 import {
   FORMULA_ALIASES,
   FORMULA_PRESETS,
+  checkFormula,
   evalFormula,
   parseFormula,
 } from './formula.js';
@@ -520,6 +521,20 @@ function populateFormulaPresets() {
   }
 }
 
+/** Parse `src` and check its property names and types. Adds `type` to the parser's result. */
+function parseCheckedFormula(src) {
+  const parsed = parseFormula(src);
+  if (!parsed.ok) return parsed;
+  return { ...parsed, ...checkFormula(parsed.ast, (id) => PROPERTY_MAP.get(id)?.kind) };
+}
+
+/** Like `parseCheckedFormula`, for a formula used as a constraint: a bare number is an error. */
+function parseConstraintFormula(src) {
+  const parsed = parseCheckedFormula(src);
+  if (!parsed.ok || parsed.type === 'bool') return parsed;
+  return { ...parsed, ok: false, error: `Compare it with something, e.g. ${src} >= 1` };
+}
+
 function updateFormulaStatus() {
   const input = $('formula-input');
   const status = $('formula-status');
@@ -530,7 +545,7 @@ function updateFormulaStatus() {
     status.textContent = 'No formula';
     return;
   }
-  const parsed = parseFormula(raw);
+  const parsed = parseCheckedFormula(raw);
   if (!parsed.ok) {
     status.dataset.state = 'error';
     status.textContent = parsed.error || 'Parse error';
@@ -560,7 +575,7 @@ function addActiveFormula() {
   const input = $('formula-input');
   const raw = (input?.value || '').trim();
   if (!raw) return;
-  const parsed = parseFormula(raw);
+  const parsed = parseConstraintFormula(raw);
   if (!parsed.ok) {
     updateFormulaStatus();
     showToast(parsed.error || 'Invalid formula', 2600);
@@ -575,6 +590,7 @@ function addActiveFormula() {
   updateFormulaStatus();
   renderActiveFormulaPills();
   updateCertificatePanel();
+  runLiveFeasibilityCheck();
 }
 
 function renderActiveFormulaPills() {
@@ -604,7 +620,7 @@ function renderActiveFormulaPills() {
           renderActiveFormulaPills();
           return;
         }
-        const parsed = parseFormula(nextSrc);
+        const parsed = parseConstraintFormula(nextSrc);
         if (!parsed.ok) {
           showToast(parsed.error || 'Invalid formula', 2400);
           inp.focus();
@@ -615,6 +631,7 @@ function renderActiveFormulaPills() {
         f.editing = false;
         renderActiveFormulaPills();
         updateCertificatePanel();
+        runLiveFeasibilityCheck();
       };
 
       inp.addEventListener('keydown', (e) => {
@@ -673,6 +690,7 @@ function renderActiveFormulaPills() {
       state.activeFormulas = state.activeFormulas.filter((item) => item.uid !== f.uid);
       renderActiveFormulaPills();
       updateCertificatePanel();
+      runLiveFeasibilityCheck();
     });
 
     controls.append(badge, editBtn, rm);
@@ -832,6 +850,7 @@ function addActivePropConstraint(propIdOverride = null) {
   });
   renderActivePropConstraintPills();
   updateCertificatePanel();
+  runLiveFeasibilityCheck();
   if (propIdOverride !== null) {
     showToast(`Constrained ${meta.id}`);
   }
@@ -876,6 +895,7 @@ function renderActivePropConstraintPills() {
       state.activePropConstraints = state.activePropConstraints.filter((item) => item.uid !== c.uid);
       renderActivePropConstraintPills();
       updateCertificatePanel();
+      runLiveFeasibilityCheck();
     });
 
     right.append(badge, rm);
@@ -901,6 +921,7 @@ function renderActivePropConstraintPills() {
       c.op = opSel.value;
       renderActivePropConstraintPills();
       updateCertificatePanel();
+      runLiveFeasibilityCheck();
     });
     editRow.appendChild(opSel);
 
@@ -919,6 +940,7 @@ function renderActivePropConstraintPills() {
         c.target = next;
         renderActivePropConstraintPills();
         updateCertificatePanel();
+        runLiveFeasibilityCheck();
       };
       valInp.addEventListener('change', commitVal);
       valInp.addEventListener('keydown', (e) => {
@@ -1162,6 +1184,25 @@ function updateEngineBadge() {
 }
 
 function classifyUnsatTheorem(reason = '', derivation = []) {
+  // The theorem engine (src/theory.rs) names the result it used; the rules below are recognized
+  // by their wording.
+  const result = /^No graph has: (.*) \((results? \d+(?: to \d+)?)\)\. (.*)$/s.exec(reason);
+  if (result) {
+    return {
+      title: `No graph has: ${result[1]}`,
+      tag: `Impossible graphs · ${result[2]}`,
+      statement: result[3],
+      lean: false,
+    };
+  }
+  if (reason === 'The requirements contradict each other by definition') {
+    return {
+      title: 'Contradiction by definition',
+      tag: 'Definitions',
+      statement: 'The definitions of these properties already exclude the combination.',
+      lean: false,
+    };
+  }
   const hay = `${reason} ${derivation.join(' ')}`.toLowerCase();
   if (hay.includes('moore')) {
     return {
@@ -1703,6 +1744,7 @@ function resetConstraints() {
   populatePropConstraintPicker();
   setSynthStatus('idle', 'Idle', 0, null, null);
   loadFamily('petersen', null, false);
+  runLiveFeasibilityCheck();
 }
 
 /* -------------------------------------------------------------------------- */

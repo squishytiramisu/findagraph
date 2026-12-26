@@ -8,13 +8,14 @@ use findagraph::bits::Bits;
 use findagraph::formula::FormulaConstraint;
 use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
 use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
-use findagraph::propagator::check_feasibility;
+use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category};
 use findagraph::schema::Spec;
 use findagraph::search::solve;
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
 use findagraph::spectral::{optimize_spectral_gap_regular, spectral_gap};
+use findagraph::theory::requirement;
 use findagraph::topology::{hamiltonian_path_between, is_k_vertex_connected, is_planar, tutte_fragment, tutte_graph};
 use findagraph::with_row_type;
 use findagraph::witness::{chromatic_number, clique_number, find_ramsey_witness, independence_number, mycielski};
@@ -224,10 +225,15 @@ fn run() {
             usage_error("--formula requires <n> <formula>");
         }
         let n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <n> vertex count"));
-        require_vertex_count(n);
         let formula_str = args[2..].join(" ");
         let fcs = FormulaConstraint::split_conjuncts(&formula_str)
             .unwrap_or_else(|e| usage_error(&format!("invalid formula: {e}")));
+        let requirements: Vec<_> = fcs.iter().map(|c| requirement(c.expr().clone())).collect();
+        if let Some(refusal) = check_feasibility_with(&Spec { n, ..Default::default() }, &requirements) {
+            println!("{}", format_result(&refusal));
+            return;
+        }
+        require_vertex_count(n);
         with_row_type!(n, B => run_formula::<B>(n, fcs));
         return;
     }

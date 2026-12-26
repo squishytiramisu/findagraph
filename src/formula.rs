@@ -19,6 +19,71 @@ pub enum NumExpr {
     Sub(Box<NumExpr>, Box<NumExpr>),
     Mul(Box<NumExpr>, Box<NumExpr>),
     Div(Box<NumExpr>, Box<NumExpr>),
+    Mod(Box<NumExpr>, Box<NumExpr>),
+    Pow(Box<NumExpr>, Box<NumExpr>),
+    Call(Func, Vec<NumExpr>),
+}
+
+/// Built-in numeric function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Func {
+    Abs,
+    Min,
+    Max,
+    Sqrt,
+    Floor,
+    Ceil,
+    Round,
+    Log,
+    Ln,
+    Pow,
+}
+
+impl Func {
+    /// Name, function, and accepted number of arguments.
+    const TABLE: [(&'static str, Func, usize, usize); 10] = [
+        ("abs", Func::Abs, 1, 1),
+        ("min", Func::Min, 1, usize::MAX),
+        ("max", Func::Max, 1, usize::MAX),
+        ("sqrt", Func::Sqrt, 1, 1),
+        ("floor", Func::Floor, 1, 1),
+        ("ceil", Func::Ceil, 1, 1),
+        ("round", Func::Round, 1, 1),
+        ("log", Func::Log, 1, 2),
+        ("ln", Func::Ln, 1, 1),
+        ("pow", Func::Pow, 2, 2),
+    ];
+
+    fn name(self) -> &'static str {
+        Self::TABLE.iter().find(|row| row.1 == self).map_or("", |row| row.0)
+    }
+
+    /// Apply to already evaluated arguments. Returns `None` outside the function's domain.
+    fn apply(self, args: &[f64]) -> Option<f64> {
+        if args.iter().any(|x| x.is_nan()) {
+            return None;
+        }
+        let x = args[0];
+        let y = match self {
+            Func::Abs => x.abs(),
+            Func::Min => args.iter().copied().fold(f64::INFINITY, f64::min),
+            Func::Max => args.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            Func::Sqrt => x.sqrt(),
+            Func::Floor => x.floor(),
+            Func::Ceil => x.ceil(),
+            // Halves round up, as in the web page's evaluator.
+            Func::Round => (x + 0.5).floor(),
+            Func::Log | Func::Ln if x <= 0.0 => return None,
+            Func::Ln => x.ln(),
+            Func::Log => match args.get(1) {
+                None => x.log10(),
+                Some(&base) if base <= 0.0 || base == 1.0 => return None,
+                Some(&base) => x.ln() / base.ln(),
+            },
+            Func::Pow => x.powf(args[1]),
+        };
+        (!y.is_nan()).then_some(y)
+    }
 }
 
 /// Comparison operator between two numeric expressions.
@@ -33,7 +98,7 @@ pub enum CmpOp {
 }
 
 impl CmpOp {
-    fn negate(self) -> Self {
+    pub(crate) fn negate(self) -> Self {
         match self {
             CmpOp::Eq => CmpOp::Ne,
             CmpOp::Ne => CmpOp::Eq,
@@ -45,11 +110,46 @@ impl CmpOp {
     }
 }
 
+/// Shorthand names accepted in formulas, with the registered property each one means.
+/// `web/formula.js` has the same table; a test keeps the two in step.
+pub const ALIASES: [(&str, &str); 27] = [
+    ("n", "order"),
+    ("m", "size"),
+    ("g", "girth"),
+    ("d", "diameter"),
+    ("delta", "min_degree"),
+    ("Delta", "max_degree"),
+    ("k", "vertex_connectivity"),
+    ("diam", "diameter"),
+    ("rad", "radius"),
+    ("chi", "chromatic_number"),
+    ("omega", "clique_number"),
+    ("alpha", "independence_number"),
+    ("num_vertices", "order"),
+    ("num_edges", "size"),
+    ("energy", "graph_energy"),
+    ("lambda2", "algebraic_connectivity"),
+    ("wiener", "wiener_index"),
+    ("connected", "is_connected"),
+    ("bipartite", "is_bipartite"),
+    ("bridgeless", "is_bridgeless"),
+    ("regular", "is_regular"),
+    ("cubic", "is_cubic"),
+    ("planar", "is_planar"),
+    ("hamiltonian", "is_hamiltonian"),
+    ("triangle_free", "is_triangle_free"),
+    ("triangles", "num_triangles"),
+    ("bridges", "num_bridges"),
+];
+
 /// Boolean formula AST combining boolean property atoms, numeric comparisons,
 /// and logical connectives (`not` / `!`, `and` / `&&`, `or` / `||`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoolExpr {
+    Lit(bool),
     BoolProp(String),
+    /// Both sides have the same truth value (`a == b`).
+    Iff(Box<BoolExpr>, Box<BoolExpr>),
     Cmp {
         op: CmpOp,
         lhs: NumExpr,
@@ -63,7 +163,11 @@ pub enum BoolExpr {
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
     Num(f64),
+    Bool(bool),
     Ident(String),
+    Comma,
+    Percent,
+    Caret,
     And,
     Or,
     Not,
@@ -81,21 +185,32 @@ enum Token {
     Ge,
 }
 
-impl Token {
-    fn continues_num_or_cmp(&self) -> bool {
-        matches!(
-            self,
-            Token::Plus
-                | Token::Minus
-                | Token::Star
-                | Token::Slash
-                | Token::Eq
-                | Token::Ne
-                | Token::Lt
-                | Token::Le
-                | Token::Gt
-                | Token::Ge
-        )
+impl std::fmt::Display for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Token::Num(x) => return write!(f, "{x}"),
+            Token::Bool(b) => return write!(f, "{b}"),
+            Token::Ident(name) => name,
+            Token::Comma => ",",
+            Token::Percent => "%",
+            Token::Caret => "^",
+            Token::And => "&&",
+            Token::Or => "||",
+            Token::Not => "!",
+            Token::LParen => "(",
+            Token::RParen => ")",
+            Token::Plus => "+",
+            Token::Minus => "-",
+            Token::Star => "*",
+            Token::Slash => "/",
+            Token::Eq => "==",
+            Token::Ne => "!=",
+            Token::Lt => "<",
+            Token::Le => "<=",
+            Token::Gt => ">",
+            Token::Ge => ">=",
+        };
+        f.write_str(text)
     }
 }
 
@@ -133,6 +248,18 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             '/' => {
                 tokens.push(Token::Slash);
+                i += 1;
+            }
+            ',' => {
+                tokens.push(Token::Comma);
+                i += 1;
+            }
+            '%' => {
+                tokens.push(Token::Percent);
+                i += 1;
+            }
+            '^' => {
+                tokens.push(Token::Caret);
                 i += 1;
             }
             '&' => {
@@ -201,10 +328,22 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                         break;
                     }
                 }
+                if matches!(bytes.get(i), Some(b'e' | b'E')) {
+                    i += 1;
+                    if matches!(bytes.get(i), Some(b'+' | b'-')) {
+                        i += 1;
+                    }
+                    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                        i += 1;
+                    }
+                }
                 let slice = &input[start..i];
                 let val: f64 = slice
                     .parse()
                     .map_err(|_| format!("invalid number literal '{slice}' at byte {start}"))?;
+                if !val.is_finite() {
+                    return Err(format!("number literal '{slice}' at byte {start} is too large"));
+                }
                 tokens.push(Token::Num(val));
             }
             c if c.is_ascii_alphabetic() || c == '_' => {
@@ -225,15 +364,50 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     tokens.push(Token::Or);
                 } else if ident.eq_ignore_ascii_case("not") {
                     tokens.push(Token::Not);
+                } else if ident == "true" || ident == "false" {
+                    tokens.push(Token::Bool(ident == "true"));
                 } else {
                     tokens.push(Token::Ident(ident.to_string()));
                 }
             }
-            _ => return Err(format!("unexpected character '{ch}' at byte {i}")),
+            _ => {
+                let ch = input[i..].chars().next().unwrap_or(ch);
+                return Err(format!("unexpected character '{ch}' at byte {i}"));
+            }
         }
     }
 
     Ok(tokens)
+}
+
+/// Parsed subexpression, typed as it is built so that mistakes are reported before any search.
+enum Expr {
+    Num(NumExpr),
+    Bool(BoolExpr),
+}
+
+impl Expr {
+    fn into_num(self) -> Result<NumExpr, String> {
+        match self {
+            Expr::Num(e) => Ok(e),
+            Expr::Bool(e) => Err(format!(
+                "'{}' is true or false and cannot be used as a number",
+                format_bool_expr(&e)
+            )),
+        }
+    }
+
+    fn into_bool(self) -> Result<BoolExpr, String> {
+        match self {
+            Expr::Bool(e) => Ok(e),
+            Expr::Num(e) => {
+                let src = format_num_expr(&e);
+                Err(format!(
+                    "'{src}' is a number, not a condition; compare it with something, e.g. '{src} >= 1'"
+                ))
+            }
+        }
+    }
 }
 
 struct Parser {
@@ -247,156 +421,220 @@ impl Parser {
     }
 
     fn next(&mut self) -> Option<Token> {
-        if self.pos < self.tokens.len() {
-            let tok = self.tokens[self.pos].clone();
-            self.pos += 1;
-            Some(tok)
-        } else {
-            None
+        let tok = self.tokens.get(self.pos).cloned();
+        self.pos += usize::from(tok.is_some());
+        tok
+    }
+
+    /// Consume the next token if it is `tok`.
+    fn eat(&mut self, tok: &Token) -> bool {
+        let found = self.peek() == Some(tok);
+        self.pos += usize::from(found);
+        found
+    }
+
+    fn expect_rparen(&mut self) -> Result<(), String> {
+        match self.next() {
+            Some(Token::RParen) => Ok(()),
+            Some(tok) => Err(format!("expected ')', found '{tok}'")),
+            None => Err("unclosed '('".to_string()),
         }
     }
 
-    fn parse_or(&mut self) -> Result<BoolExpr, String> {
+    fn parse_or(&mut self) -> Result<Expr, String> {
         let mut lhs = self.parse_and()?;
-        while matches!(self.peek(), Some(Token::Or)) {
-            self.next();
-            let rhs = self.parse_and()?;
-            lhs = BoolExpr::Or(Box::new(lhs), Box::new(rhs));
+        while self.eat(&Token::Or) {
+            let rhs = self.parse_and()?.into_bool()?;
+            lhs = Expr::Bool(BoolExpr::Or(Box::new(lhs.into_bool()?), Box::new(rhs)));
         }
         Ok(lhs)
     }
 
-    fn parse_and(&mut self) -> Result<BoolExpr, String> {
+    fn parse_and(&mut self) -> Result<Expr, String> {
         let mut lhs = self.parse_not()?;
-        while matches!(self.peek(), Some(Token::And)) {
-            self.next();
-            let rhs = self.parse_not()?;
-            lhs = BoolExpr::And(Box::new(lhs), Box::new(rhs));
+        while self.eat(&Token::And) {
+            let rhs = self.parse_not()?.into_bool()?;
+            lhs = Expr::Bool(BoolExpr::And(Box::new(lhs.into_bool()?), Box::new(rhs)));
         }
         Ok(lhs)
     }
 
-    fn parse_not(&mut self) -> Result<BoolExpr, String> {
-        if matches!(self.peek(), Some(Token::Not)) {
-            self.next();
-            let inner = self.parse_not()?;
-            return Ok(BoolExpr::Not(Box::new(inner)));
+    fn parse_not(&mut self) -> Result<Expr, String> {
+        if self.eat(&Token::Not) {
+            let inner = self.parse_not()?.into_bool()?;
+            return Ok(Expr::Bool(BoolExpr::Not(Box::new(inner))));
         }
-        self.parse_atom_bool()
-    }
-
-    fn parse_atom_bool(&mut self) -> Result<BoolExpr, String> {
-        if matches!(self.peek(), Some(Token::LParen)) {
-            let saved = self.pos;
-            self.next(); // consume '('
-            if let Ok(inner) = self.parse_or() {
-                if matches!(self.peek(), Some(Token::RParen)) {
-                    self.next(); // consume ')'
-                    if !self.peek().is_some_and(Token::continues_num_or_cmp) {
-                        return Ok(inner);
-                    }
-                }
-            }
-            // Backtrack and parse as a numeric comparison starting with '('.
-            self.pos = saved;
-            return self.parse_cmp();
-        }
-
-        if let Some(Token::Ident(name)) = self.peek().cloned() {
-            let after = self.tokens.get(self.pos + 1);
-            if !after.is_some_and(Token::continues_num_or_cmp) {
-                self.next();
-                return Ok(BoolExpr::BoolProp(name));
-            }
-        }
-
         self.parse_cmp()
     }
 
-    fn parse_cmp(&mut self) -> Result<BoolExpr, String> {
-        let lhs = self.parse_num_expr()?;
-        let op = match self.next() {
+    fn parse_cmp(&mut self) -> Result<Expr, String> {
+        let lhs = self.parse_sum()?;
+        let op = match self.peek() {
             Some(Token::Eq) => CmpOp::Eq,
             Some(Token::Ne) => CmpOp::Ne,
             Some(Token::Lt) => CmpOp::Lt,
             Some(Token::Le) => CmpOp::Le,
             Some(Token::Gt) => CmpOp::Gt,
             Some(Token::Ge) => CmpOp::Ge,
-            Some(tok) => return Err(format!("expected comparison operator, found {tok:?}")),
-            None => return Err("expected comparison operator, found end of formula".to_string()),
+            _ => return Ok(lhs),
         };
-        let rhs = self.parse_num_expr()?;
-        Ok(BoolExpr::Cmp { op, lhs, rhs })
+        self.next();
+        let rhs = self.parse_sum()?;
+        Ok(Expr::Bool(match (lhs, rhs) {
+            (Expr::Bool(a), Expr::Bool(b)) => match op {
+                CmpOp::Eq => bool_equality(a, b),
+                CmpOp::Ne => negate(bool_equality(a, b)),
+                _ => {
+                    return Err(format!(
+                        "'{}' is true or false; compare it only with == or !=",
+                        format_bool_expr(&a)
+                    ))
+                }
+            },
+            (lhs, rhs) => BoolExpr::Cmp {
+                op,
+                lhs: lhs.into_num()?,
+                rhs: rhs.into_num()?,
+            },
+        }))
     }
 
-    fn parse_num_expr(&mut self) -> Result<NumExpr, String> {
+    fn parse_sum(&mut self) -> Result<Expr, String> {
         let mut lhs = self.parse_term()?;
         loop {
-            match self.peek() {
-                Some(Token::Plus) => {
-                    self.next();
-                    let rhs = self.parse_term()?;
-                    lhs = NumExpr::Add(Box::new(lhs), Box::new(rhs));
-                }
-                Some(Token::Minus) => {
-                    self.next();
-                    let rhs = self.parse_term()?;
-                    lhs = NumExpr::Sub(Box::new(lhs), Box::new(rhs));
-                }
-                _ => break,
-            }
+            let build = match self.peek() {
+                Some(Token::Plus) => NumExpr::Add,
+                Some(Token::Minus) => NumExpr::Sub,
+                _ => return Ok(lhs),
+            };
+            self.next();
+            let rhs = self.parse_term()?.into_num()?;
+            lhs = Expr::Num(build(Box::new(lhs.into_num()?), Box::new(rhs)));
         }
-        Ok(lhs)
     }
 
-    fn parse_term(&mut self) -> Result<NumExpr, String> {
+    fn parse_term(&mut self) -> Result<Expr, String> {
         let mut lhs = self.parse_unary()?;
         loop {
-            match self.peek() {
-                Some(Token::Star) => {
-                    self.next();
-                    let rhs = self.parse_unary()?;
-                    lhs = NumExpr::Mul(Box::new(lhs), Box::new(rhs));
-                }
-                Some(Token::Slash) => {
-                    self.next();
-                    let rhs = self.parse_unary()?;
-                    lhs = NumExpr::Div(Box::new(lhs), Box::new(rhs));
-                }
-                _ => break,
-            }
-        }
-        Ok(lhs)
-    }
-
-    fn parse_unary(&mut self) -> Result<NumExpr, String> {
-        if matches!(self.peek(), Some(Token::Minus)) {
+            let build = match self.peek() {
+                Some(Token::Star) => NumExpr::Mul,
+                Some(Token::Slash) => NumExpr::Div,
+                Some(Token::Percent) => NumExpr::Mod,
+                _ => return Ok(lhs),
+            };
             self.next();
-            let inner = self.parse_unary()?;
-            return Ok(NumExpr::Neg(Box::new(inner)));
+            let rhs = self.parse_unary()?.into_num()?;
+            lhs = Expr::Num(build(Box::new(lhs.into_num()?), Box::new(rhs)));
         }
-        self.parse_primary()
     }
 
-    fn parse_primary(&mut self) -> Result<NumExpr, String> {
+    fn parse_unary(&mut self) -> Result<Expr, String> {
+        if self.eat(&Token::Minus) {
+            let inner = self.parse_unary()?.into_num()?;
+            return Ok(Expr::Num(NumExpr::Neg(Box::new(inner))));
+        }
+        if self.eat(&Token::Plus) {
+            return Ok(Expr::Num(self.parse_unary()?.into_num()?));
+        }
+        self.parse_power()
+    }
+
+    /// `^` is right-associative and binds tighter than a leading minus: `-2^2` is `-(2^2)`.
+    fn parse_power(&mut self) -> Result<Expr, String> {
+        let base = self.parse_primary()?;
+        if self.eat(&Token::Caret) {
+            let exp = self.parse_unary()?.into_num()?;
+            return Ok(Expr::Num(NumExpr::Pow(Box::new(base.into_num()?), Box::new(exp))));
+        }
+        Ok(base)
+    }
+
+    fn parse_primary(&mut self) -> Result<Expr, String> {
         match self.next() {
-            Some(Token::Num(x)) => Ok(NumExpr::Lit(x)),
-            Some(Token::Ident(name)) => Ok(NumExpr::Prop(name)),
-            Some(Token::LParen) => {
-                let inner = self.parse_num_expr()?;
-                match self.next() {
-                    Some(Token::RParen) => Ok(inner),
-                    Some(tok) => Err(format!("expected ')', found {tok:?}")),
-                    None => Err("unclosed '(' in numeric expression".to_string()),
+            Some(Token::Num(x)) => Ok(Expr::Num(NumExpr::Lit(x))),
+            Some(Token::Bool(b)) => Ok(Expr::Bool(BoolExpr::Lit(b))),
+            Some(Token::Ident(name)) => {
+                if self.eat(&Token::LParen) {
+                    self.parse_call(&name)
+                } else {
+                    property_expr(&name)
                 }
             }
-            Some(tok) => Err(format!("expected number, property, or '(', found {tok:?}")),
-            None => Err("unexpected end of formula in numeric expression".to_string()),
+            Some(Token::LParen) => {
+                let inner = self.parse_or()?;
+                self.expect_rparen()?;
+                Ok(inner)
+            }
+            Some(tok) => Err(format!("expected a number, property or '(', found '{tok}'")),
+            None => Err("unexpected end of formula".to_string()),
         }
+    }
+
+    fn parse_call(&mut self, name: &str) -> Result<Expr, String> {
+        let Some(&(_, func, min_args, max_args)) = Func::TABLE.iter().find(|row| row.0 == name)
+        else {
+            return Err(format!("unknown function '{name}'"));
+        };
+        let mut args = Vec::new();
+        if self.peek() != Some(&Token::RParen) {
+            args.push(self.parse_or()?.into_num()?);
+            while self.eat(&Token::Comma) {
+                args.push(self.parse_or()?.into_num()?);
+            }
+        }
+        self.expect_rparen()?;
+        if !(min_args..=max_args).contains(&args.len()) {
+            let expected = match max_args {
+                usize::MAX => format!("at least {min_args}"),
+                _ if min_args == max_args => min_args.to_string(),
+                _ => format!("{min_args} to {max_args}"),
+            };
+            return Err(format!(
+                "function '{name}' expects {expected} argument(s), got {}",
+                args.len()
+            ));
+        }
+        Ok(Expr::Num(NumExpr::Call(func, args)))
+    }
+}
+
+/// Resolve a property name or alias to a typed atom that holds the registered name.
+fn property_expr(name: &str) -> Result<Expr, String> {
+    let canonical = match ALIASES.iter().find(|(alias, _)| *alias == name) {
+        Some((_, target)) if property_kind(name).is_none() => target,
+        _ => name,
+    };
+    match property_kind(canonical) {
+        Some(PropertyKind::Numeric) => Ok(Expr::Num(NumExpr::Prop(canonical.to_string()))),
+        Some(PropertyKind::Boolean) => Ok(Expr::Bool(BoolExpr::BoolProp(canonical.to_string()))),
+        None => Err(unknown_property(name)),
+    }
+}
+
+fn negate(e: BoolExpr) -> BoolExpr {
+    match e {
+        BoolExpr::Lit(b) => BoolExpr::Lit(!b),
+        BoolExpr::Not(inner) => *inner,
+        other => BoolExpr::Not(Box::new(other)),
+    }
+}
+
+/// `a == b` on conditions. Comparing with `true` or `false` reduces to the other side, which
+/// keeps its smooth penalty.
+fn bool_equality(a: BoolExpr, b: BoolExpr) -> BoolExpr {
+    match (a, b) {
+        (BoolExpr::Lit(true), e) | (e, BoolExpr::Lit(true)) => e,
+        (BoolExpr::Lit(false), e) | (e, BoolExpr::Lit(false)) => negate(e),
+        (a, b) => BoolExpr::Iff(Box::new(a), Box::new(b)),
     }
 }
 
 /// Parse a declarative boolean formula into a [`BoolExpr`] AST.
+///
+/// Fails on unknown property names and on operands of the wrong type as well as on syntax
+/// errors, so a formula that parses can be evaluated. Aliases are replaced by the registered
+/// names. Errors that depend on the graph (division by zero, the diameter of a disconnected
+/// graph) are reported by [`eval_formula`].
 pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
     let tokens = tokenize(input)?;
     if tokens.is_empty() {
@@ -405,57 +643,13 @@ pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
     let mut parser = Parser { tokens, pos: 0 };
     let expr = parser.parse_or()?;
     if let Some(tok) = parser.peek() {
-        return Err(format!("unexpected trailing token {tok:?}"));
+        return Err(format!("unexpected '{tok}' after the end of the formula"));
     }
-    Ok(expr)
-}
-
-/// Check that every property in `expr` exists and is used with the right type.
-///
-/// These mistakes make a formula invalid on every graph, so callers can reject it before
-/// searching. Errors that depend on the graph (division by zero, the diameter of a
-/// disconnected graph) are not detected here; [`eval_formula`] reports those.
-pub fn validate_formula(expr: &BoolExpr) -> Result<(), String> {
-    match expr {
-        BoolExpr::BoolProp(name) => match property_kind(name) {
-            Some(PropertyKind::Boolean) => Ok(()),
-            Some(PropertyKind::Numeric) => Err(format!(
-                "'{name}' is a numeric property; compare it with a number, e.g. '{name} >= 1'"
-            )),
-            None => Err(unknown_property(name)),
-        },
-        BoolExpr::Cmp { lhs, rhs, .. } => {
-            validate_num_expr(lhs)?;
-            validate_num_expr(rhs)
-        }
-        BoolExpr::Not(inner) => validate_formula(inner),
-        BoolExpr::And(a, b) | BoolExpr::Or(a, b) => {
-            validate_formula(a)?;
-            validate_formula(b)
-        }
-    }
-}
-
-fn validate_num_expr(expr: &NumExpr) -> Result<(), String> {
-    match expr {
-        NumExpr::Lit(_) => Ok(()),
-        NumExpr::Prop(name) => match property_kind(name) {
-            Some(PropertyKind::Numeric) => Ok(()),
-            Some(PropertyKind::Boolean) => Err(format!(
-                "'{name}' is a boolean property and cannot be used as a number; write '{name}' or '!{name}'"
-            )),
-            None => Err(unknown_property(name)),
-        },
-        NumExpr::Neg(inner) => validate_num_expr(inner),
-        NumExpr::Add(a, b) | NumExpr::Sub(a, b) | NumExpr::Mul(a, b) | NumExpr::Div(a, b) => {
-            validate_num_expr(a)?;
-            validate_num_expr(b)
-        }
-    }
+    expr.into_bool()
 }
 
 fn unknown_property(name: &str) -> String {
-    format!("unknown property '{name}' (see --list-props)")
+    format!("unknown property '{name}'")
 }
 
 /// Explain why evaluating `name` as a `kind` property gave no value.
@@ -486,6 +680,23 @@ fn eval_num_expr<B: Bits>(g: &Graph<B>, expr: &NumExpr) -> Result<f64, String> {
                 Ok(eval_num_expr(g, a)? / denom)
             }
         }
+        NumExpr::Mod(a, b) => {
+            let denom = eval_num_expr(g, b)?;
+            if denom.abs() <= 1e-12 {
+                Err("modulo by zero in formula".to_string())
+            } else {
+                Ok(eval_num_expr(g, a)? % denom)
+            }
+        }
+        NumExpr::Pow(a, b) => Ok(eval_num_expr(g, a)?.powf(eval_num_expr(g, b)?)),
+        NumExpr::Call(func, args) => {
+            let values = args
+                .iter()
+                .map(|e| eval_num_expr(g, e))
+                .collect::<Result<Vec<f64>, String>>()?;
+            func.apply(&values)
+                .ok_or_else(|| format!("{}() is undefined for {values:?}", func.name()))
+        }
     }
 }
 
@@ -510,6 +721,8 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
 /// false, and an `||` with a true side is true, even if the other side is undefined on `g`.
 pub fn eval_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> Result<bool, String> {
     match expr {
+        BoolExpr::Lit(b) => Ok(*b),
+        BoolExpr::Iff(a, b) => Ok(eval_formula(g, a)? == eval_formula(g, b)?),
         BoolExpr::BoolProp(name) => {
             eval_bool(g, name).ok_or_else(|| missing_value(name, PropertyKind::Boolean))
         }
@@ -551,20 +764,27 @@ fn penalty_cmp<B: Bits>(g: &Graph<B>, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -
     if eval_cmp(op, l, r) {
         return 0.0;
     }
-    match op {
+    let penalty = match op {
         CmpOp::Le => (l - r).max(0.0),
         CmpOp::Ge => (r - l).max(0.0),
         CmpOp::Eq => (l - r).abs(),
         CmpOp::Ne => 1.0,
         CmpOp::Lt => (l - r + 0.01).max(0.01),
         CmpOp::Gt => (r - l + 0.01).max(0.01),
-    }
+    };
+    // An infinite value, such as the girth of a forest, must not make the energy infinite.
+    penalty.min(1e6)
 }
 
 /// Smooth non-negative penalty for `expr` on `g`. Guaranteed `0.0` iff
 /// `eval_formula(g, expr) == Ok(true)`.
 pub fn penalty_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> f64 {
     match expr {
+        BoolExpr::Lit(_) | BoolExpr::Iff(..) => match eval_formula(g, expr) {
+            Ok(true) => 0.0,
+            Ok(false) => 1.0,
+            Err(_) => 1e6,
+        },
         BoolExpr::BoolProp(name) => match eval_bool(g, name) {
             Some(true) => 0.0,
             Some(false) => 1.0,
@@ -646,11 +866,19 @@ fn format_num_expr(expr: &NumExpr) -> String {
         NumExpr::Sub(a, b) => format!("({} - {})", format_num_expr(a), format_num_expr(b)),
         NumExpr::Mul(a, b) => format!("({} * {})", format_num_expr(a), format_num_expr(b)),
         NumExpr::Div(a, b) => format!("({} / {})", format_num_expr(a), format_num_expr(b)),
+        NumExpr::Mod(a, b) => format!("({} % {})", format_num_expr(a), format_num_expr(b)),
+        NumExpr::Pow(a, b) => format!("({})^({})", format_num_expr(a), format_num_expr(b)),
+        NumExpr::Call(func, args) => {
+            let args: Vec<String> = args.iter().map(format_num_expr).collect();
+            format!("{}({})", func.name(), args.join(", "))
+        }
     }
 }
 
-fn format_bool_expr(expr: &BoolExpr) -> String {
+pub(crate) fn format_bool_expr(expr: &BoolExpr) -> String {
     match expr {
+        BoolExpr::Lit(b) => b.to_string(),
+        BoolExpr::Iff(a, b) => format!("({}) == ({})", format_bool_expr(a), format_bool_expr(b)),
         BoolExpr::BoolProp(name) => name.clone(),
         BoolExpr::Cmp { op, lhs, rhs } => {
             let sym = match op {
@@ -774,16 +1002,88 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_unknown_and_mistyped_properties() {
-        let check = |src: &str| validate_formula(&parse_formula(src).expect("parses"));
+    fn parsing_rejects_unknown_names_and_type_mistakes() {
+        for (src, expected) in [
+            ("girht >= 3", "unknown property 'girht'"),
+            ("is_connected || !(2 * girht > 1)", "unknown property 'girht'"),
+            ("sqr(order) > 1", "unknown function 'sqr'"),
+            ("order", "'order' is a number"),
+            ("is_planar && order", "'order' is a number"),
+            ("is_planar > 2", "'is_planar' is true or false"),
+            ("is_planar == 1", "'is_planar' is true or false"),
+            ("is_planar < is_cubic", "only with == or !="),
+            ("sqrt(order, size) > 1", "expects 1 argument(s), got 2"),
+            ("girth ≥ 3", "unexpected character '≥'"),
+            ("1 < order < 5", "unexpected '<'"),
+            ("2e > 1", "invalid number literal '2e'"),
+        ] {
+            let err = parse_formula(src).expect_err(src);
+            assert!(err.contains(expected), "{src}: {err}");
+        }
+    }
 
-        assert!(check("girht >= 3").unwrap_err().contains("unknown property 'girht'"));
-        assert!(check("is_hamiltonian == true").unwrap_err().contains("boolean property"));
-        assert!(check("order").unwrap_err().contains("numeric property"));
-        // Mistakes are found even where evaluation would short-circuit past them.
-        assert!(check("is_connected || !(2 * girht > 1)").is_err());
+    #[test]
+    fn evaluates_the_whole_formula_language() {
+        let g = k4();
+        for (src, expected) in [
+            ("chi >= 4 && n == 4 && Delta == 3 && planar", true),
+            ("is_hamiltonian == true", true),
+            ("is_hamiltonian != true", false),
+            ("false == is_bipartite", true),
+            ("is_planar == is_hamiltonian", true),
+            ("is_planar != is_bipartite", true),
+            ("(chi >= 9) == false", true),
+            ("true && !false", true),
+            ("-2^2 == -4 && 2^-1 == 0.5 && 2^3^2 == 512", true),
+            ("-order % 3 == -1 && +order == 4", true),
+            ("size <= 6e0 && size > 5.5E+0", true),
+            ("abs(-2) + min(3, 1, 2) + max(3, 1) == 6", true),
+            ("sqrt(n) == 2 && pow(2, 3) == 8 && ln(1) == 0", true),
+            ("floor(2.7) == 2 && ceil(2.1) == 3 && round(2.5) == 3 && round(-2.5) == -2", true),
+            ("log(100) == 2 && log(8, 2) == 3", true),
+        ] {
+            let f = parse_formula(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert_eq!(eval_formula(&g, &f), Ok(expected), "{src}");
+            assert_eq!(penalty_formula(&g, &f) == 0.0, expected, "{src}");
+        }
+        for src in ["sqrt(-n) > 0", "ln(0) < 1", "log(4, 1) > 0", "n % 0 == 0", "(-8)^0.5 < 1"] {
+            assert!(eval_formula(&g, &parse_formula(src).unwrap()).is_err(), "{src}");
+        }
+    }
 
-        assert_eq!(check("girth >= 3 && !is_hamiltonian || size / order < 2"), Ok(()));
+    #[test]
+    fn penalties_stay_finite_for_infinite_values() {
+        let forest = BitGraph::empty(3);
+        for src in ["girth <= 4", "girth == 4", "girth < 4"] {
+            assert_eq!(penalty_formula(&forest, &parse_formula(src).unwrap()), 1e6, "{src}");
+        }
+    }
+
+    #[test]
+    fn web_page_aliases_and_presets_match() {
+        let js = include_str!("../web/formula.js");
+        let table = js
+            .split_once("FORMULA_ALIASES = Object.freeze({")
+            .and_then(|(_, rest)| rest.split_once("});"))
+            .expect("alias table in web/formula.js")
+            .0;
+        let web: Vec<(&str, &str)> = table
+            .lines()
+            .filter_map(|line| line.trim().strip_suffix("',")?.split_once(": '"))
+            .collect();
+        assert_eq!(web, ALIASES);
+        for (alias, target) in ALIASES {
+            assert!(property_kind(target).is_some(), "{alias} -> {target}");
+        }
+
+        let presets: Vec<&str> = js
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("formula: '")?.strip_suffix("',"))
+            .collect();
+        assert_eq!(presets.len(), 16);
+        for src in presets {
+            assert!(parse_formula(src).is_ok(), "{src}: {:?}", parse_formula(src));
+        }
     }
 
     #[test]

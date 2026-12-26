@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,3 +40,50 @@ jobs:
         with:
           lake-package-directory: lean
           build-args: --wfail
+
+  deploy:
+    name: Deploy GitHub Pages
+    needs: [rust, lean]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Runs can finish out of order, so an older commit must not replace a newer site.
+      - name: Check this is the latest commit on main
+        id: latest
+        run: |
+          tip=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: main has moved on to $tip"
+          fi
+
+      - name: Configure Pages
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/configure-pages@v6
+
+      - name: Upload artifact
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v5

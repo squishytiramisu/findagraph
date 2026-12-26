@@ -41,7 +41,7 @@ fn formula_rejects_oversized_n() {
 #[test]
 fn queries_reject_oversized_n() {
     assert_too_large(&["n=16002 cubic connected"], "16002");
-    assert_too_large(&["n=16002 omega<=2 alpha<=4"], "16002");
+    assert_too_large(&["n=16002 omega<=2 alpha<=8000"], "16002");
     assert_too_large(&["--adaptive", "n=16002 cubic connected"], "16002");
     assert_too_large(&["--explain", "n=16002 cubic connected"], "16002");
 }
@@ -87,7 +87,7 @@ fn impossibility_proofs_still_work_above_the_limit() {
 
 #[test]
 fn library_solve_reports_a_graph_type_that_is_too_small() {
-    for query in ["n=130 cubic connected", "n=130 omega<=2 alpha<=4"] {
+    for query in ["n=130 cubic connected", "n=130 omega<=2 alpha<=100"] {
         match solve::<u128>(&parse_spec(query).unwrap(), 1_000, 42) {
             SearchResult::BudgetExhausted { iterations: 0, violated, .. } => {
                 assert!(violated[0].contains("n=130 is too large"), "{violated:?}");

@@ -21,6 +21,8 @@ pub mod schema;
 pub mod search;
 pub mod snark;
 pub mod spectral;
+pub mod theory;
+pub mod theory_data;
 pub mod topology;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod wasm;

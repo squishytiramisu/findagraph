@@ -12,14 +12,15 @@ use crate::adaptive::{
     ExactDiameterConstraint, MaxDegreeConstraint, MinGirthConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{regular_circulant, Rng};
-use crate::formula::FormulaConstraint;
+use crate::formula::{BoolExpr, CmpOp, FormulaConstraint, NumExpr};
 use crate::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
 use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
-use crate::propagator::check_feasibility;
+use crate::propagator::check_feasibility_with;
 use crate::registry::{all_properties, eval_bool, eval_num};
 use crate::schema::{Certificate, SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
+use crate::theory::{compare_property, requirement, Requirement};
 use crate::with_row_type;
 
 thread_local! {
@@ -417,110 +418,71 @@ fn parse_request(req: &str) -> Result<ParsedRequest, String> {
     Ok(pr)
 }
 
-/// Extract simple positive top-level conjuncts from formula strings so the
-/// exact Rust mathematical propagator (`check_feasibility`) catches them too.
-fn apply_formula_atom_to_spec(spec: &mut Spec, atom: &str) {
-    let t = atom.trim();
-    if t.is_empty() || t.contains("||") || t.contains(" or ") || t.contains('(') || t.contains(')') {
+/// Parse every formula into its top-level conjuncts.
+fn parse_formulas(sources: &[String]) -> Result<Vec<FormulaConstraint>, String> {
+    let mut parts = Vec::new();
+    for src in sources {
+        let conjuncts = FormulaConstraint::split_conjuncts(src)
+            .map_err(|err| format!("Formula error in '{src}': {err}"))?;
+        parts.extend(conjuncts);
+    }
+    Ok(parts)
+}
+
+/// Copy a conjunct that every solution must satisfy into `spec`, when `spec` can express it, so
+/// the exact mathematical propagator (`check_feasibility`) takes it into account.
+fn apply_conjunct_to_spec(spec: &mut Spec, conjunct: &BoolExpr) {
+    let (name, op, value) = match conjunct {
+        BoolExpr::BoolProp(name) => {
+            match name.as_str() {
+                "is_planar" => spec.planar = true,
+                "is_bipartite" => spec.bipartite = true,
+                "is_triangle_free" => spec.triangle_free = true,
+                "is_connected" => spec.connected = true,
+                "is_bridgeless" => spec.bridgeless = true,
+                "is_hamiltonian" => spec.hamiltonian = Some(true),
+                "is_cubic" => spec.regular = spec.regular.or(Some(3)),
+                _ => {}
+            }
+            return;
+        }
+        BoolExpr::Cmp {
+            op: op @ (CmpOp::Eq | CmpOp::Ge | CmpOp::Le),
+            lhs: NumExpr::Prop(name),
+            rhs: NumExpr::Lit(value),
+        } => (name.as_str(), *op, *value),
+        _ => return,
+    };
+    if name == "spectral_gap" && op != CmpOp::Le {
+        spec.min_spectral_gap = Some(value);
         return;
     }
-    match t {
-        "is_planar" | "planar" | "is_planar == true" | "planar == true" => spec.planar = true,
-        "is_bipartite" | "bipartite" | "is_bipartite == true" | "bipartite == true" => spec.bipartite = true,
-        "is_triangle_free" | "triangle_free" | "is_triangle_free == true" => spec.triangle_free = true,
-        "is_connected" | "connected" | "is_connected == true" => spec.connected = true,
-        "is_bridgeless" | "bridgeless" | "is_bridgeless == true" => spec.bridgeless = true,
-        "is_hamiltonian" | "hamiltonian" | "is_hamiltonian == true" => spec.hamiltonian = Some(true),
-        "is_cubic" | "cubic" | "is_cubic == true" => spec.regular = spec.regular.or(Some(3)),
-        _ => {
-            for (op, is_eq, is_ge, is_le) in [
-                ("==", true, false, false),
-                (">=", false, true, false),
-                ("<=", false, false, true),
-            ] {
-                if let Some((lhs, rhs)) = t.split_once(op) {
-                    let l = lhs.trim();
-                    let r = rhs.trim();
-                    let val_u = r.parse::<usize>().ok();
-                    let val_f = r.parse::<f64>().ok();
-                    match l {
-                        "girth" | "g" if (is_ge || is_eq) => {
-                            if let Some(v) = val_u {
-                                spec.min_girth = Some(spec.min_girth.map_or(v, |cur| cur.max(v)));
-                            }
-                        }
-                        "diameter" | "diam" | "d" => {
-                            if let Some(v) = val_u {
-                                if is_eq {
-                                    spec.exact_diameter = Some(v);
-                                } else if is_le {
-                                    spec.max_diameter = Some(v);
-                                }
-                            }
-                        }
-                        "vertex_connectivity" | "k" if (is_ge || is_eq) => {
-                            if let Some(v) = val_u {
-                                spec.min_vertex_conn = Some(v);
-                            }
-                        }
-                        "max_degree" | "Delta" if (is_le || is_eq) => {
-                            if let Some(v) = val_u {
-                                spec.max_degree = Some(v);
-                            }
-                        }
-                        "clique_number" | "omega" => {
-                            if let Some(v) = val_u {
-                                if is_eq {
-                                    spec.exact_clique = Some(v);
-                                } else if is_le {
-                                    spec.max_clique = Some(v);
-                                }
-                            }
-                        }
-                        "independence_number" | "alpha" => {
-                            if let Some(v) = val_u {
-                                if is_eq {
-                                    spec.exact_indep = Some(v);
-                                } else if is_le {
-                                    spec.max_indep = Some(v);
-                                }
-                            }
-                        }
-                        "chromatic_number" | "chi" => {
-                            if let Some(v) = val_u {
-                                if is_eq {
-                                    spec.exact_chromatic = Some(v);
-                                } else if is_le {
-                                    spec.max_chromatic = Some(v);
-                                }
-                            }
-                        }
-                        "chromatic_index" if is_eq => {
-                            if let Some(v) = val_u {
-                                spec.exact_chromatic_index = Some(v);
-                            }
-                        }
-                        "spectral_gap" if (is_ge || is_eq) => {
-                            if let Some(v) = val_f {
-                                spec.min_spectral_gap = Some(v);
-                            }
-                        }
-                        "num_triangles" | "triangles" if is_eq && val_u == Some(0) => {
-                            spec.triangle_free = true;
-                        }
-                        "num_bridges" | "bridges" if is_eq && val_u == Some(0) => {
-                            spec.bridgeless = true;
-                        }
-                        _ => {}
-                    }
-                    break;
-                }
-            }
+    if value < 0.0 || value.fract() != 0.0 || value > 1e6 {
+        return;
+    }
+    let v = value as usize;
+    match (name, op) {
+        ("girth", CmpOp::Ge | CmpOp::Eq) => {
+            spec.min_girth = Some(spec.min_girth.map_or(v, |cur| cur.max(v)));
         }
+        ("diameter", CmpOp::Eq) => spec.exact_diameter = Some(v),
+        ("diameter", CmpOp::Le) => spec.max_diameter = Some(v),
+        ("vertex_connectivity", CmpOp::Ge | CmpOp::Eq) => spec.min_vertex_conn = Some(v),
+        ("max_degree", CmpOp::Le | CmpOp::Eq) => spec.max_degree = Some(v),
+        ("clique_number", CmpOp::Eq) => spec.exact_clique = Some(v),
+        ("clique_number", CmpOp::Le) => spec.max_clique = Some(v),
+        ("independence_number", CmpOp::Eq) => spec.exact_indep = Some(v),
+        ("independence_number", CmpOp::Le) => spec.max_indep = Some(v),
+        ("chromatic_number", CmpOp::Eq) => spec.exact_chromatic = Some(v),
+        ("chromatic_number", CmpOp::Le) => spec.max_chromatic = Some(v),
+        ("chromatic_index", CmpOp::Eq) => spec.exact_chromatic_index = Some(v),
+        ("num_triangles", CmpOp::Eq) if v == 0 => spec.triangle_free = true,
+        ("num_bridges", CmpOp::Eq) if v == 0 => spec.bridgeless = true,
+        _ => {}
     }
 }
 
-fn build_spec(pr: &ParsedRequest) -> Spec {
+fn build_spec(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Spec {
     let mut spec = Spec {
         n: pr.n,
         m: pr.target_m,
@@ -535,14 +497,19 @@ fn build_spec(pr: &ParsedRequest) -> Spec {
         max_degree: pr.max_deg,
         ..Spec::default()
     };
-    for fsrc in &pr.formulas {
-        for part in fsrc.split("&&") {
-            for sub in part.split(" and ") {
-                apply_formula_atom_to_spec(&mut spec, sub);
-            }
-        }
+    for conjunct in conjuncts {
+        apply_conjunct_to_spec(&mut spec, conjunct.expr());
     }
     spec
+}
+
+/// Prove that no graph matches the request, if the direct rules or the theorems show it.
+fn check_request(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Option<SearchResult> {
+    let mut formulas: Vec<Requirement> = conjuncts.iter().map(|c| requirement(c.expr().clone())).collect();
+    if let Some(d) = pr.min_deg {
+        formulas.push(requirement(compare_property("min_degree", CmpOp::Ge, d as f64)));
+    }
+    check_feasibility_with(&build_spec(pr, conjuncts), &formulas)
 }
 
 fn write_unsat_json(reason: &str, conflicting: &[String], derivation: &[String]) {
@@ -567,7 +534,7 @@ fn write_unsat_json(reason: &str, conflicting: &[String], derivation: &[String])
     set_result(out.into_bytes());
 }
 
-/// Fast mathematical feasibility check using `propagator::check_feasibility`.
+/// Fast mathematical feasibility check using `propagator::check_feasibility_with`.
 /// Returns JSON `{ ok: true, unsat: true, reason, conflicting, derivation }` when
 /// a contradiction is mathematically proven, or `{ ok: true, unsat: false }`.
 #[no_mangle]
@@ -582,12 +549,18 @@ pub unsafe extern "C" fn wasm_check_feasibility(ptr: *const u8, len: usize) -> i
             return 0;
         }
     };
-    let spec = build_spec(&pr);
+    let conjuncts = match parse_formulas(&pr.formulas) {
+        Ok(conjuncts) => conjuncts,
+        Err(e) => {
+            write_error_json(&e);
+            return 0;
+        }
+    };
     if let Some(SearchResult::Unsat {
         reason,
         conflicting,
         derivation,
-    }) = check_feasibility(&spec)
+    }) = check_request(&pr, &conjuncts)
     {
         write_unsat_json(&reason, &conflicting, &derivation);
         return 1;
@@ -616,25 +589,26 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
 }
 
 fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
-    let n = pr.n;
-    let regular = pr.regular;
-    let target_m = pr.target_m;
-    let connected = pr.connected;
-    let bridgeless = pr.bridgeless;
-    let triangle_free = pr.triangle_free;
-    let bipartite = pr.bipartite;
-    let girth_min = pr.girth_min;
-    let diam_max = pr.diam_max;
-    let diam_eq = pr.diam_eq;
-    let min_deg = pr.min_deg;
-    let max_deg = pr.max_deg;
-    let max_iters = pr.max_iters;
-    let restarts = pr.restarts;
-    let seed = pr.seed;
-    let formulas = pr.formulas;
+    let conjuncts = match parse_formulas(&pr.formulas) {
+        Ok(conjuncts) => conjuncts,
+        Err(e) => {
+            write_error_json(&e);
+            return 0;
+        }
+    };
 
-    // 1. Run exact mathematical impossibility propagator BEFORE spending any SA steps.
-    let spec = build_spec(&ParsedRequest {
+    // Run the exact mathematical impossibility propagator BEFORE spending any SA steps.
+    if let Some(SearchResult::Unsat {
+        reason,
+        conflicting,
+        derivation,
+    }) = check_request(&pr, &conjuncts)
+    {
+        write_unsat_json(&reason, &conflicting, &derivation);
+        return 1;
+    }
+
+    let ParsedRequest {
         n,
         regular,
         target_m,
@@ -650,17 +624,8 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
         max_iters,
         restarts,
         seed,
-        formulas: formulas.clone(),
-    });
-    if let Some(SearchResult::Unsat {
-        reason,
-        conflicting,
-        derivation,
-    }) = check_feasibility(&spec)
-    {
-        write_unsat_json(&reason, &conflicting, &derivation);
-        return 1;
-    }
+        formulas: _,
+    } = pr;
 
     let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
     if connected {
@@ -691,18 +656,8 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
         constraints.push(Box::new(MaxDegreeConstraint(d)));
     }
 
-    for fsrc in &formulas {
-        match FormulaConstraint::split_conjuncts(fsrc) {
-            Ok(parts) => {
-                for fc in parts {
-                    constraints.push(Box::new(fc));
-                }
-            }
-            Err(err) => {
-                write_error_json(&format!("Formula error in '{fsrc}': {err}"));
-                return 0;
-            }
-        }
+    for conjunct in conjuncts {
+        constraints.push(Box::new(conjunct));
     }
 
     if constraints.is_empty() {
@@ -814,6 +769,18 @@ mod tests {
     }
 
     #[test]
+    fn formulas_are_checked_against_the_theorems() {
+        for f in [wasm_synthesize, wasm_check_feasibility] {
+            let (status, json) = call(f, "n=12\nconnected=1\nformula=is_planar and chromatic_number == 5");
+            assert_eq!(status, 1, "{json}");
+            assert!(json.contains("\"unsat\":true"), "{json}");
+            assert!(json.contains("No graph has: Planar with χ ≥ 5 (result 118). "), "{json}");
+        }
+        let (_, json) = call(wasm_check_feasibility, "n=10\nmin_deg=6\nformula=is_planar");
+        assert!(json.contains("min_degree >= 6"), "{json}");
+    }
+
+    #[test]
     fn synthesizes_past_128_vertices() {
         for req in [
             "n=300\nregular=3\nconnected=1\ngirth_min=5",
@@ -823,6 +790,48 @@ mod tests {
             assert_eq!(status, 1, "{json}");
             assert!(json.contains("\"found\":true"), "{json}");
         }
+    }
+
+    #[test]
+    fn invalid_formulas_are_errors() {
+        for f in [wasm_synthesize, wasm_check_feasibility] {
+            let (status, json) = call(f, "n=8\nregular=3\nformula=girht >= 3");
+            assert_eq!(status, 0, "{json}");
+            assert!(json.contains("unknown property 'girht'"), "{json}");
+        }
+    }
+
+    #[test]
+    fn formulas_can_use_aliases_booleans_and_functions() {
+        for formula in [
+            "chi >= 3",
+            "is_hamiltonian == true",
+            "is_bipartite == false && floor(sqrt(n)) == 2",
+        ] {
+            let (status, json) = call(wasm_synthesize, &format!("n=8\nregular=3\nformula={formula}"));
+            assert_eq!(status, 1, "{json}");
+            assert!(json.contains("\"found\":true"), "{formula}: {json}");
+        }
+    }
+
+    #[test]
+    fn only_required_conjuncts_reach_the_impossibility_check() {
+        // K6 (m = 15) is not planar.
+        let unsat = |formula: &str| {
+            let (_, json) = call(wasm_check_feasibility, &format!("n=6\nm=15\nformula={formula}"));
+            json.contains("\"unsat\":true")
+        };
+        assert!(unsat("is_planar"));
+        assert!(unsat("order == 6 && (planar == true and girth >= 3)"));
+        assert!(!unsat("is_complete || is_connected && is_planar"));
+        assert!(!unsat("!(is_cubic && is_planar && is_tree)"));
+    }
+
+    #[test]
+    fn infinite_property_values_give_valid_json() {
+        let (_, json) = call(wasm_synthesize, "n=5\nmax_iters=200\nformula=is_tree && girth <= 4");
+        assert!(json.contains("\"found\":false"), "{json}");
+        assert!(!json.contains("inf"), "{json}");
     }
 
     #[test]

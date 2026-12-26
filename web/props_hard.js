@@ -292,11 +292,11 @@ export const HARD_CATALOG = [
   },
   {
     id: 'is_perfect_small',
-    label: 'Perfect (Small)',
+    label: 'Perfect',
     category: 'hard',
     kind: 'bool',
     group: 'Forbidden & Structural',
-    desc: 'No induced C₅, C₇, C̄₅, or C̄₇ (exact perfection for n ≤ 8).',
+    desc: 'χ = ω in every induced subgraph; equivalently, no odd hole or odd antihole.',
   },
 ];
 
@@ -2573,6 +2573,48 @@ function hasInducedCycle(rows, n, len) {
   return false;
 }
 
+/**
+ * Whether the graph has an induced cycle of odd length at least 5, or null if the step budget runs
+ * out. Grows induced paths from the lowest vertex of the cycle, as `has_odd_hole` in Rust does.
+ */
+function hasOddHole(rows, n) {
+  const budget = makeBudget();
+  let startNbrs = 0n;
+  let closing = 0n;
+
+  // `length` counts the path's vertices without the start; `blocked` may not appear any more.
+  const extend = (last, length, next, blocked) => {
+    for (; next !== 0n; next &= next - 1n) {
+      if (++budget.steps > budget.maxSteps) {
+        budget.exceeded = true;
+        return false;
+      }
+      const v = ctzBig(next);
+      const nowBlocked = blocked | rows[last] | (1n << BigInt(v));
+      const candidates = rows[v] & ~nowBlocked;
+      if (length % 2 === 0 && (candidates & closing) !== 0n) return true;
+      if (extend(v, length + 1, candidates & ~startNbrs, nowBlocked)) return true;
+      if (budget.exceeded) return false;
+    }
+    return false;
+  };
+
+  for (let start = 0; start < n; start++) {
+    startNbrs = rows[start];
+    const before = (2n << BigInt(start)) - 1n;
+    let firsts = startNbrs & ~before;
+    while (firsts !== 0n) {
+      const first = ctzBig(firsts);
+      firsts &= firsts - 1n;
+      closing = firsts;
+      const blocked = before | (1n << BigInt(first));
+      if (extend(first, 1, rows[first] & ~blocked & ~startNbrs, blocked)) return true;
+      if (budget.exceeded) return null;
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Lazy context cache & public evaluators
 // ---------------------------------------------------------------------------
@@ -2758,20 +2800,14 @@ export function evalHardBool(g, name, ctx) {
       return isBipartiteBig(c.compRows, n);
     }
     case 'is_perfect_small': {
-      const hC5 = memo(c, 'hasC5', () => hasInducedCycle(c.rows, n, 5));
-      if (hC5 === true) return false;
-      if (hC5 === null) return null;
-      const hC7 = hasInducedCycle(c.rows, n, 7);
-      if (hC7 === true) return false;
-      if (hC7 === null) return null;
+      // Strong perfect graph theorem: no odd hole in the graph or its complement.
       getComp(c);
-      const hcC5 = hasInducedCycle(c.compRows, n, 5);
-      if (hcC5 === true) return false;
-      if (hcC5 === null) return null;
-      const hcC7 = hasInducedCycle(c.compRows, n, 7);
-      if (hcC7 === true) return false;
-      if (hcC7 === null) return null;
-      return true;
+      if (isBipartiteBig(c.rows, n) || isBipartiteBig(c.compRows, n)) return true;
+      const hole = hasOddHole(c.rows, n);
+      if (hole === true) return false;
+      const antihole = hasOddHole(c.compRows, n);
+      if (antihole === true) return false;
+      return hole === null || antihole === null ? null : true;
     }
     default:
       return null;

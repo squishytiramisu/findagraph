@@ -1,4 +1,6 @@
+use crate::formula::{BoolExpr, CmpOp};
 use crate::schema::{SearchResult, Spec};
+use crate::theory::{compare_property, refute, Requirement};
 
 fn unsat(reason: String, conflicting: Vec<&str>, derivation: Vec<String>) -> Option<SearchResult> {
     Some(SearchResult::Unsat {
@@ -66,8 +68,99 @@ fn is_graphical(seq: &[usize]) -> bool {
 /// Fast necessary-condition feasibility check for simple graphs.
 ///
 /// Returns `Some(SearchResult::Unsat { .. })` when a contradiction is proven,
-/// or `None` when no contradiction is found by these rules.
+/// or `None` when no contradiction is found.
 pub fn check_feasibility(spec: &Spec) -> Option<SearchResult> {
+    check_feasibility_with(spec, &[])
+}
+
+/// Like [`check_feasibility`], for graphs that must also satisfy `formulas`.
+///
+/// The direct rules come first, because their explanations are shorter. The theorems in
+/// [`crate::theory`] then look for contradictions that take more than one of them.
+pub fn check_feasibility_with(spec: &Spec, formulas: &[Requirement]) -> Option<SearchResult> {
+    check_direct_rules(spec).or_else(|| {
+        let mut query = formulas.to_vec();
+        query.extend(spec_requirements(spec));
+        let found = refute(spec.n, &query)?;
+        Some(SearchResult::Unsat {
+            reason: found.reason,
+            conflicting: found.conflicting,
+            derivation: found.derivation,
+        })
+    })
+}
+
+/// The fields of `spec` as formulas over registered properties, labelled as in a query.
+fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
+    use CmpOp::{Eq, Ge, Le};
+    let mut out = Vec::new();
+    let mut add = |label: String, expr: BoolExpr| out.push(Requirement { label, expr });
+
+    for (wanted, label, name) in [
+        (spec.connected, "connected", "is_connected"),
+        (spec.bridgeless, "bridgeless", "is_bridgeless"),
+        (spec.bipartite, "bipartite", "is_bipartite"),
+        (spec.planar, "planar", "is_planar"),
+        (spec.triangle_free, "triangle-free", "is_triangle_free"),
+    ] {
+        if wanted {
+            add(label.to_string(), BoolExpr::BoolProp(name.to_string()));
+        }
+    }
+    if let Some(want) = spec.hamiltonian {
+        let is = BoolExpr::BoolProp("is_hamiltonian".to_string());
+        if want {
+            add("hamiltonian".to_string(), is);
+        } else {
+            add("non-hamiltonian".to_string(), BoolExpr::Not(Box::new(is)));
+        }
+    }
+    for (value, label, name, op) in [
+        (spec.m, "m=", "size", Eq),
+        (spec.regular, "regular=", "max_degree", Eq),
+        (spec.regular, "regular=", "min_degree", Eq),
+        (spec.min_vertex_conn, "conn>=", "vertex_connectivity", Ge),
+        (spec.min_girth, "girth>=", "girth", Ge),
+        (spec.max_diameter, "diameter<=", "diameter", Le),
+        (spec.exact_diameter, "diameter=", "diameter", Eq),
+        (spec.max_degree, "max_degree=", "max_degree", Le),
+        (spec.max_clique, "omega<=", "clique_number", Le),
+        (spec.exact_clique, "omega=", "clique_number", Eq),
+        (spec.max_indep, "alpha<=", "independence_number", Le),
+        (spec.exact_indep, "alpha=", "independence_number", Eq),
+        (spec.max_chromatic, "chi<=", "chromatic_number", Le),
+        (spec.exact_chromatic, "chi=", "chromatic_number", Eq),
+        (spec.exact_chromatic_index, "chromatic_index=", "chromatic_index", Eq),
+        (spec.max_degeneracy, "degeneracy<=", "degeneracy", Le),
+        (spec.max_domination, "domination<=", "domination_number", Le),
+    ] {
+        if let Some(x) = value {
+            add(format!("{label}{x}"), compare_property(name, op, x as f64));
+        }
+    }
+    if let Some(gap) = spec.min_spectral_gap {
+        add(format!("spectral_gap>={gap}"), compare_property("spectral_gap", Ge, gap));
+    }
+    if let Some(seq) = &spec.degree_seq {
+        let count = |d: usize| seq.iter().filter(|x| **x == d).count();
+        let sum = |power: u32| seq.iter().map(|d| (*d as f64).powi(power as i32)).sum::<f64>();
+        for (name, x) in [
+            ("max_degree", seq.iter().copied().max().unwrap_or(0) as f64),
+            ("min_degree", seq.iter().copied().min().unwrap_or(0) as f64),
+            ("size", sum(1) / 2.0),
+            ("num_isolated", count(0) as f64),
+            ("num_leaves", count(1) as f64),
+            ("num_universal", seq.iter().filter(|d| **d + 1 == spec.n).count() as f64),
+            ("first_zagreb_index", sum(2)),
+            ("forgotten_index", sum(3)),
+        ] {
+            add("degrees".to_string(), compare_property(name, Eq, x));
+        }
+    }
+    out
+}
+
+fn check_direct_rules(spec: &Spec) -> Option<SearchResult> {
     let n = spec.n;
     let n_u = n as u128;
 

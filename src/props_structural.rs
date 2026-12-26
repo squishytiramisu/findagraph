@@ -310,7 +310,7 @@ fn is_complete_bipartite<B: Bits>(g: &Graph<B>) -> bool {
 }
 
 /// Exact chordality test using Maximum Cardinality Search (MCS) + PEO verification.
-fn is_chordal<B: Bits>(g: &Graph<B>) -> bool {
+pub(crate) fn is_chordal<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 3 {
         return true;

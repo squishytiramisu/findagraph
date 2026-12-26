@@ -153,7 +153,8 @@ function serializeSynthRequest(req) {
   if (Array.isArray(req.formulas)) {
     for (const f of req.formulas) {
       if (f && String(f).trim()) {
-        lines.push(`formula=${String(f).trim()}`);
+        // The request is line-based, and a formula may span several lines.
+        lines.push(`formula=${String(f).trim().replace(/\s+/g, ' ')}`);
       }
     }
   }

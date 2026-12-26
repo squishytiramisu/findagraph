@@ -2,7 +2,7 @@
  * Safe, zero-dependency, zero-eval() recursive-descent formula parser & evaluator
  * for arbitrary arithmetic and boolean expressions over all 121+ findagraph properties.
  *
- * Pure ES module mirroring `src/formula.rs` with extended support for:
+ * Pure ES module accepting the same language as `src/formula.rs`:
  * - Literals: ints, floats, scientific notation, `true`, `false`, identifiers & aliases
  * - Unary: `-`, `+`, `!`, `not`
  * - Power: `^` (right-associative, binds tighter than unary `-`: `-2^2 === -4`, `2^-3 === 0.125`)
@@ -14,6 +14,7 @@
  *
  * Exports:
  * - `parseFormula(src)` -> `{ ok, ast, variables, error? }`
+ * - `checkFormula(ast, kindOf)` -> `{ ok, type: 'bool'|'num', error? }`, independent of any graph
  * - `evalFormula(astOrSrc, valuesMap)` -> `{ ok, value, penalty, type: 'bool'|'num', error? }`
  * - `FORMULA_PRESETS`: 16 mathematical conjecture/query presets using exact registered IDs
  * - `FORMULA_ALIASES`: shorthand alias -> registered property ID mapping
@@ -21,6 +22,9 @@
 
 const EPS = 1e-9;
 const MISSING_PENALTY = 1e6;
+
+/** Properties whose value is infinite, rather than undefined, on some graphs. */
+const INFINITE_PROPERTIES = new Set(['girth', 'kirchhoff_index']);
 
 /** Shorthand identifier aliases mapped to canonical registered property IDs. */
 export const FORMULA_ALIASES = Object.freeze({
@@ -666,7 +670,7 @@ function compareValues(op, l, r) {
 
   let satisfied = false;
   switch (op) {
-    case '==': satisfied = Math.abs(l - r) <= EPS; break;
+    case '==': satisfied = l === r || Math.abs(l - r) <= EPS; break;
     case '!=': satisfied = Math.abs(l - r) > EPS; break;
     case '<': satisfied = l < r; break;
     case '<=': satisfied = l <= r + EPS; break;
@@ -689,7 +693,7 @@ function compareValues(op, l, r) {
     case '>': penalty = Math.max(0.01, r - l + 0.01); break;
     default: penalty = 1;
   }
-  return { ok: true, value: false, penalty };
+  return { ok: true, value: false, penalty: Math.min(penalty, MISSING_PENALTY) };
 }
 
 function evalNumNode(node, valuesMap) {
@@ -727,7 +731,11 @@ function evalNode(node, valuesMap) {
         return { ok: true, type: 'bool', value: hit.value, penalty: hit.value ? 0 : 1 };
       }
       if (typeof hit.value === 'number') {
-        if (!Number.isFinite(hit.value)) {
+        const canonical = Object.prototype.hasOwnProperty.call(FORMULA_ALIASES, node.name)
+          ? FORMULA_ALIASES[node.name]
+          : node.name;
+        const infinite = hit.value === Infinity && INFINITE_PROPERTIES.has(canonical);
+        if (!Number.isFinite(hit.value) && !infinite) {
           return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `property '${node.name}' is not finite (${hit.value})` };
         }
         return { ok: true, type: 'num', value: hit.value, penalty: 0 };
@@ -777,8 +785,8 @@ function evalNode(node, valuesMap) {
         default:
           return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `unknown operator '${node.op}'` };
       }
-      if (!Number.isFinite(val)) {
-        return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `non-finite result for '${a} ${node.op} ${b}'` };
+      if (Number.isNaN(val)) {
+        return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `undefined result for '${a} ${node.op} ${b}'` };
       }
       return { ok: true, type: 'num', value: val, penalty: 0 };
     }
@@ -795,8 +803,8 @@ function evalNode(node, valuesMap) {
       if (typeof out === 'object' && out !== null && 'error' in out) {
         return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: out.error };
       }
-      if (!Number.isFinite(out)) {
-        return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `${node.name}() returned non-finite value` };
+      if (Number.isNaN(out)) {
+        return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `${node.name}() is undefined for these arguments` };
       }
       return { ok: true, type: 'num', value: out, penalty: 0 };
     }
@@ -872,6 +880,73 @@ function evalNode(node, valuesMap) {
 
     default:
       return { ok: false, type: 'num', value: null, penalty: MISSING_PENALTY, error: `unknown AST node '${node.kind}'` };
+  }
+}
+
+/**
+ * Check that every property in `ast` exists and that operands have the right type, without
+ * needing a graph. A formula that passes is accepted by the Rust solver as well.
+ * @param {object} ast
+ * @param {(id: string) => 'bool'|'num'|undefined} kindOf kind of a registered property ID
+ * @returns {{ ok: boolean, type?: 'bool'|'num', error?: string }}
+ */
+export function checkFormula(ast, kindOf) {
+  const typeOf = (node) => {
+    switch (node.kind) {
+      case 'num':
+      case 'bool':
+        return node.kind;
+      case 'var': {
+        const alias = Object.prototype.hasOwnProperty.call(FORMULA_ALIASES, node.name)
+          ? FORMULA_ALIASES[node.name]
+          : undefined;
+        const kind = kindOf(node.name) ?? (alias && kindOf(alias));
+        if (!kind) throw new Error(`unknown property '${node.name}'`);
+        return kind;
+      }
+      case 'neg':
+        return expect(node.expr, 'num');
+      case 'bin':
+        expect(node.lhs, 'num');
+        return expect(node.rhs, 'num');
+      case 'call':
+        for (const arg of node.args) expect(arg, 'num');
+        return 'num';
+      case 'not':
+        return expect(node.expr, 'bool');
+      case 'and':
+      case 'or':
+        expect(node.lhs, 'bool');
+        return expect(node.rhs, 'bool');
+      case 'cmp': {
+        const type = typeOf(node.lhs);
+        if (typeOf(node.rhs) !== type) {
+          throw new Error(`'${node.op}' compares a number with a true/false value`);
+        }
+        if (type === 'bool' && node.op !== '==' && node.op !== '!=') {
+          throw new Error(`'${node.op}' needs numbers; compare true/false values with == or !=`);
+        }
+        return 'bool';
+      }
+      default:
+        throw new Error(`unknown AST node '${node.kind}'`);
+    }
+  };
+  const expect = (node, type) => {
+    if (typeOf(node) !== type) {
+      const what = node.kind === 'var' ? `'${node.name}'` : 'part of the formula';
+      throw new Error(
+        type === 'num'
+          ? `${what} is true or false and cannot be used as a number`
+          : `${what} is a number, not a condition; compare it with something`,
+      );
+    }
+    return type;
+  };
+  try {
+    return { ok: true, type: typeOf(ast) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 

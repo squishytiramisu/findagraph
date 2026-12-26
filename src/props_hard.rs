@@ -6,6 +6,7 @@ use crate::graph::Graph;
 use crate::invariants::{
     domination_number, feedback_vertex_set_size, max_matching_size, min_vertex_cover_size,
 };
+use crate::props_structural::is_chordal;
 use crate::snark::{chromatic_index, is_bridgeless};
 use crate::topology::{is_k_vertex_connected, is_planar};
 use crate::witness::{chromatic_number, clique_number, has_clique_of_size, independence_number};
@@ -562,6 +563,69 @@ fn induced_cycle_bt<B: Bits>(
     false
 }
 
+/// Exact perfection check by the strong perfect graph theorem: no odd hole in `G` or its complement.
+/// Bipartite and chordal graphs and their complements are perfect, and are recognized first
+/// because the search for holes takes exponential time in the worst case.
+fn is_perfect<B: Bits>(g: &Graph<B>) -> bool {
+    if g.is_bipartite() || is_chordal(g) {
+        return true;
+    }
+    let comp = complement(g);
+    if comp.is_bipartite() || is_chordal(&comp) {
+        return true;
+    }
+    !has_odd_hole(g) && !has_odd_hole(&comp)
+}
+
+/// Whether `g` has an induced cycle of odd length at least 5. Grows induced paths from the lowest
+/// vertex of the cycle, with an explicit stack because a path can be as long as the graph.
+fn has_odd_hole<B: Bits>(g: &Graph<B>) -> bool {
+    struct Step<B> {
+        /// Vertices still to try after this one, none adjacent to an earlier path vertex
+        /// except possibly the start.
+        next: B,
+        /// Vertices that may not appear later: before the start, on the path, or adjacent to an
+        /// inner path vertex other than the last.
+        blocked: B,
+    }
+
+    let n = g.n();
+    for start in 0..n {
+        let start_nbrs = g.row(start);
+        let before = !B::at_least(start) | B::bit(start);
+        let mut firsts = start_nbrs & !before;
+        while firsts != B::ZERO {
+            let first = firsts.trailing_zeros() as usize;
+            firsts.clear_lowest();
+            // Each cycle is met in both directions, so its last vertex can be required to come
+            // after `first`.
+            let closing = firsts;
+            let blocked = before | B::bit(first);
+            let mut path = vec![first];
+            let mut steps = vec![Step { next: g.row(first) & !blocked & !start_nbrs, blocked }];
+            while let Some(step) = steps.last_mut() {
+                if step.next == B::ZERO {
+                    steps.pop();
+                    path.pop();
+                    continue;
+                }
+                let v = step.next.trailing_zeros() as usize;
+                step.next.clear_lowest();
+                let last = *path.last().expect("a path vertex per step");
+                let blocked = step.blocked | g.row(last) | B::bit(v);
+                let candidates = g.row(v) & !blocked;
+                path.push(v);
+                // start + path + the closing vertex is odd when the path is.
+                if path.len() % 2 == 1 && candidates & closing != B::ZERO {
+                    return true;
+                }
+                steps.push(Step { next: candidates & !start_nbrs, blocked });
+            }
+        }
+    }
+    false
+}
+
 /// Evaluate a numeric property from `HARD_PROPERTIES`.
 pub fn eval_hard_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
@@ -635,14 +699,7 @@ pub fn eval_hard_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
         "is_p4_free" => Some(!has_induced_p4(g)),
         "is_gem_free" => Some(!has_induced_gem(g)),
         "is_co_bipartite" => Some(complement(g).is_bipartite()),
-        "is_perfect_small" => {
-            let comp = complement(g);
-            let bad = has_induced_cycle(g, 5)
-                || has_induced_cycle(g, 7)
-                || has_induced_cycle(&comp, 5)
-                || has_induced_cycle(&comp, 7);
-            Some(!bad)
-        }
+        "is_perfect_small" => Some(is_perfect(g)),
         _ => None,
     }
 }
@@ -766,5 +823,58 @@ mod tests {
         assert_eq!(eval_hard_bool(&gk4, "is_perfect_small"), Some(true));
         assert_eq!(eval_hard_bool(&gc5, "is_perfect_small"), Some(false));
         assert_eq!(eval_hard_bool(&gp, "is_perfect_small"), Some(false));
+    }
+
+    fn cycle(n: usize) -> BitGraph {
+        let mut g = BitGraph::empty(n);
+        for u in 0..n {
+            g.add_edge(u, (u + 1) % n);
+        }
+        g
+    }
+
+    #[test]
+    fn odd_holes_and_antiholes_of_any_length_are_not_perfect() {
+        for n in 4..=15 {
+            let perfect = n % 2 == 0;
+            assert_eq!(is_perfect(&cycle(n)), perfect, "C{n}");
+            assert_eq!(is_perfect(&complement(&cycle(n))), perfect, "complement of C{n}");
+        }
+    }
+
+    /// Perfection from its definition: `χ = ω` in every induced subgraph.
+    fn is_perfect_by_definition(g: &BitGraph) -> bool {
+        (1u32..1 << g.n()).all(|set| {
+            let kept: Vec<usize> = (0..g.n()).filter(|&u| set >> u & 1 == 1).collect();
+            let mut sub = BitGraph::empty(kept.len());
+            for (i, &u) in kept.iter().enumerate() {
+                for (j, &v) in kept.iter().enumerate().skip(i + 1) {
+                    if g.has_edge(u, v) {
+                        sub.add_edge(i, j);
+                    }
+                }
+            }
+            chromatic_number(&sub) == clique_number(&sub)
+        })
+    }
+
+    #[test]
+    fn perfection_matches_its_definition() {
+        let mut rng = crate::builders::Rng::new(7);
+        let mut perfect = 0;
+        for i in 0..150 {
+            let mut g = BitGraph::empty(9);
+            for u in 0..9 {
+                for v in (u + 1)..9 {
+                    if rng.next_u64() % 10 < 2 + i % 7 {
+                        g.add_edge(u, v);
+                    }
+                }
+            }
+            let expected = is_perfect_by_definition(&g);
+            assert_eq!(is_perfect(&g), expected, "{}", crate::graph6::encode_graph6(&g));
+            perfect += usize::from(expected);
+        }
+        assert!((20..=130).contains(&perfect), "one-sided sample: {perfect} of 150 perfect");
     }
 }
