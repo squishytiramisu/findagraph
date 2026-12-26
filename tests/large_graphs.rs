@@ -153,3 +153,22 @@ fn graph6_round_trips_large_graphs() {
     assert_eq!(decode_graph6(&encoded), Ok(g));
     assert!(decode_graph6::<u128>(&encoded).unwrap_err().contains("n=500 exceeds"));
 }
+
+/// Browsers give WebAssembly about 1 MB of call stack.
+#[test]
+fn long_searches_fit_a_small_call_stack() {
+    let run = || {
+        let n = 3000;
+        let path: Graph<Wide<64>> = from_edges(n, (1..n).map(|v| (v - 1, v)));
+        assert_eq!(eval_num(&path, "num_bridges"), Some(n as f64 - 1.0));
+        assert_eq!(eval_num(&path, "num_articulation_points"), Some(n as f64 - 2.0));
+        assert_eq!(eval_num(&path, "chromatic_index"), Some(2.0));
+
+        let cycle: Graph<Wide<64>> = from_edges(n, (0..n).map(|v| (v, (v + 1) % n)));
+        assert_eq!(eval_bool(&cycle, "is_biconnected"), Some(true));
+        assert_eq!(eval_bool(&cycle, "is_planar"), Some(true));
+        assert_eq!(eval_num(&cycle, "chromatic_number"), Some(2.0));
+    };
+    let thread = std::thread::Builder::new().stack_size(512 << 10);
+    thread.spawn(run).unwrap().join().unwrap();
+}

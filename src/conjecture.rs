@@ -1,5 +1,8 @@
+use std::cell::RefCell;
+
 use crate::builders::Rng;
 use crate::bits::Bits;
+use crate::formula::{eval_formula, parse_formula, validate_formula};
 use crate::graph::Graph;
 use crate::planar_moves::{bipartite_two_switch, planar_edge_swap_preserving};
 use crate::propagator::check_feasibility;
@@ -207,6 +210,58 @@ pub fn find_smallest_counterexample<B: Bits>(
         unsat_n,
         exhausted_n,
     }
+}
+
+/// Result of [`find_formula_counterexample`].
+#[derive(Clone, Debug)]
+pub struct FormulaSearch<B: Bits = u128> {
+    pub outcome: ConjectureOutcome<B>,
+    /// How many times the claim had no truth value on a checked graph.
+    pub undefined_checks: usize,
+    /// Why the claim had no truth value the first time that happened.
+    pub undefined_reason: Option<String>,
+}
+
+/// Search for the smallest graph satisfying `assume` on which the formula `claim` is false.
+///
+/// Returns `Err` without searching when `claim` does not parse, names an unknown property, or
+/// uses a property with the wrong type. A graph on which the claim is undefined (for example the
+/// diameter of a disconnected graph) is counted, never reported as a counterexample.
+pub fn find_formula_counterexample<B: Bits>(
+    min_n: usize,
+    max_n: usize,
+    assume: &Spec,
+    claim: &str,
+    max_iters_per_n: usize,
+    seed: u64,
+) -> Result<FormulaSearch<B>, String> {
+    let expr = parse_formula(claim)?;
+    validate_formula(&expr)?;
+
+    let undefined: RefCell<(usize, Option<String>)> = RefCell::new((0, None));
+    let outcome = find_smallest_counterexample::<B>(
+        min_n,
+        max_n,
+        assume,
+        |g| match eval_formula(g, &expr) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("claim '{claim}' is false")),
+            Err(reason) => {
+                let mut seen = undefined.borrow_mut();
+                seen.0 += 1;
+                seen.1.get_or_insert(reason);
+                Ok(())
+            }
+        },
+        max_iters_per_n,
+        seed,
+    );
+    let (undefined_checks, undefined_reason) = undefined.into_inner();
+    Ok(FormulaSearch {
+        outcome,
+        undefined_checks,
+        undefined_reason,
+    })
 }
 
 /// Perturb a valid graph satisfying `spec` using degree-preserving `two_switch` moves (for regular
@@ -596,6 +651,60 @@ mod tests {
         let text = format_conjecture(&outcome);
         assert!(text.contains("COUNTEREXAMPLE FOUND at n=10, m=15"));
         assert!(text.contains("REFUTED"));
+    }
+
+    #[test]
+    fn invalid_formula_claims_are_errors() {
+        let assume = Spec {
+            regular: Some(3),
+            connected: true,
+            ..Default::default()
+        };
+        for claim in ["girht >= 3", "is_hamiltonian == true", "order", "girth >="] {
+            let res = find_formula_counterexample::<u128>(4, 8, &assume, claim, 1_000, 42);
+            assert!(res.is_err(), "claim '{claim}' gave {res:?}");
+        }
+    }
+
+    #[test]
+    fn valid_formula_claims_are_still_refuted() {
+        let assume = Spec {
+            regular: Some(3),
+            connected: true,
+            ..Default::default()
+        };
+        let res = find_formula_counterexample::<u128>(4, 8, &assume, "is_bipartite", 1_000, 42)
+            .expect("valid claim");
+        match res.outcome {
+            ConjectureOutcome::Counterexample { n, graph, .. } => {
+                assert_eq!(n, 4);
+                assert!(!graph.is_bipartite());
+            }
+            other => panic!("expected Counterexample at n=4, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn undefined_claims_are_counted_not_refuted() {
+        // Two edges on four vertices are never connected, so the diameter is always undefined.
+        let assume = Spec {
+            m: Some(2),
+            ..Default::default()
+        };
+        let res = find_formula_counterexample::<u128>(4, 4, &assume, "diameter <= 9", 1_000, 42)
+            .expect("valid claim");
+        assert!(matches!(
+            res.outcome,
+            ConjectureOutcome::NoCounterexampleInRange { .. }
+        ));
+        assert!(res.undefined_checks > 0);
+        assert!(res.undefined_reason.unwrap().contains("diameter"));
+
+        // The claim is false whatever the diameter, so this is a real counterexample.
+        let claim = "diameter <= 9 && is_connected";
+        let res = find_formula_counterexample::<u128>(4, 4, &assume, claim, 1_000, 42)
+            .expect("valid claim");
+        assert!(matches!(res.outcome, ConjectureOutcome::Counterexample { .. }));
     }
 
     #[test]
