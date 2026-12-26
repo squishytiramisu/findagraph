@@ -45,8 +45,8 @@ import {
   initWasm,
   isWasmReady,
   wasmCheckFeasibility,
-  wasmSynthesize,
 } from './wasm_bridge.js';
+import { cancelWasmSearch, runWasmSearch } from './synth_client.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -900,6 +900,10 @@ function stopSynthesizer(markStopped = false) {
     cancelAnimationFrame(state.synth.rafId);
     state.synth.rafId = null;
   }
+  if (cancelWasmSearch()) {
+    // The WASM solver reports nothing until it finishes, so the current graph stays.
+    setSynthStatus('idle', 'Stopped', 0, null, null);
+  }
   const wasRunning = state.synth.running;
   state.synth.running = false;
 
@@ -1202,6 +1206,62 @@ function runLiveFeasibilityCheck() {
   return null;
 }
 
+async function startWasmSynthesizer(spec, cfg) {
+  state.synth.engineState = null;
+  state.synth.customState = null;
+  state.synth.running = true;
+  $('btn-synth-run') && ($('btn-synth-run').disabled = true);
+  $('btn-synth-stop') && ($('btn-synth-stop').disabled = false);
+  setSynthStatus('running', 'Solving (Rust WASM)…', 0, null, null);
+
+  let outcome;
+  try {
+    outcome = await runWasmSearch(buildWasmSynthRequest(spec, cfg));
+  } catch (ex) {
+    outcome = { res: { ok: false, error: ex instanceof Error ? ex.message : String(ex) }, elapsedMs: 0 };
+  }
+  if (!outcome) return; // Stopped, reset, or replaced by a newer search.
+  stopSynthesizer(false);
+  const { res, elapsedMs } = outcome;
+
+  if (!res || !res.ok) {
+    const msg = res?.error || 'WASM solver error';
+    runLiveFeasibilityCheck();
+    setSynthStatus('error', msg, 0, null, null);
+    showToast(msg, 3200);
+    return;
+  }
+
+  if (res.unsat) {
+    const msLabel = elapsedMs < 1 ? `${elapsedMs.toFixed(2)} ms` : `${elapsedMs.toFixed(1)} ms`;
+    renderUnsatProofCard(res);
+    setSynthStatus('unsat', `Proven impossible (WASM · ${msLabel})`, 0, null, null);
+    showToast(`Mathematically impossible (${msLabel}) — see proof card`, 3200);
+    return;
+  }
+
+  runLiveFeasibilityCheck();
+  try {
+    const g = decodeGraph6(res.graph6);
+    const msLabel = elapsedMs < 10 ? `${elapsedMs.toFixed(1)} ms` : `${Math.round(elapsedMs)} ms`;
+    if (res.found) {
+      setSynthStatus('solved', `Witness found (WASM · ${msLabel})`, res.iterations, 0, 0);
+      setGraph(g, { name: `Witness (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
+      showToast(`Rust WASM witness in ${res.iterations} steps (${msLabel})`);
+    } else {
+      setSynthStatus('unsat', `Limit reached (WASM · ${msLabel})`, res.iterations, res.energy, res.energy);
+      setGraph(g, { name: `Best candidate (E=${fmtNum(res.energy, 2)})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
+      showToast(`WASM ran ${res.iterations} steps (${msLabel}) — showing best candidate`, 2800);
+    }
+    return;
+  } catch (ex) {
+    const msg = ex instanceof Error ? ex.message : String(ex);
+    setSynthStatus('error', msg, 0, null, null);
+    showToast(msg, 3000);
+    return;
+  }
+}
+
 function startSynthesizer() {
   stopSynthesizer(false);
   const spec = readConstraintsFromForm();
@@ -1210,47 +1270,8 @@ function startSynthesizer() {
 
   // Prefer the real optimized Rust WASM engine whenever loaded.
   if (isWasmReady()) {
-    setSynthStatus('running', 'Solving (Rust WASM)…', 0, null, null);
-    const t0 = performance.now();
-    const res = wasmSynthesize(buildWasmSynthRequest(spec, cfg));
-    const elapsedMs = performance.now() - t0;
-
-    if (!res || !res.ok) {
-      const msg = res?.error || 'WASM solver error';
-      renderUnsatProofCard(null);
-      setSynthStatus('error', msg, 0, null, null);
-      showToast(msg, 3200);
-      return;
-    }
-
-    if (res.unsat) {
-      const msLabel = elapsedMs < 1 ? `${elapsedMs.toFixed(2)} ms` : `${elapsedMs.toFixed(1)} ms`;
-      renderUnsatProofCard(res);
-      setSynthStatus('unsat', `Proven impossible (WASM · ${msLabel})`, 0, null, null);
-      showToast(`Mathematically impossible (${msLabel}) — see proof card`, 3200);
-      return;
-    }
-
-    renderUnsatProofCard(null);
-    try {
-      const g = decodeGraph6(res.graph6);
-      const msLabel = elapsedMs < 10 ? `${elapsedMs.toFixed(1)} ms` : `${Math.round(elapsedMs)} ms`;
-      if (res.found) {
-        setSynthStatus('solved', `Witness found (WASM · ${msLabel})`, res.iterations, 0, 0);
-        setGraph(g, { name: `Witness (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-        showToast(`Rust WASM witness in ${res.iterations} steps (${msLabel})`);
-      } else {
-        setSynthStatus('unsat', `Limit reached (WASM · ${msLabel})`, res.iterations, res.energy, res.energy);
-        setGraph(g, { name: `Best candidate (E=${fmtNum(res.energy, 2)})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-        showToast(`WASM ran ${res.iterations} steps (${msLabel}) — showing best candidate`, 2800);
-      }
-      return;
-    } catch (ex) {
-      const msg = ex instanceof Error ? ex.message : String(ex);
-      setSynthStatus('error', msg, 0, null, null);
-      showToast(msg, 3000);
-      return;
-    }
+    startWasmSynthesizer(spec, cfg);
+    return;
   }
 
   if (!hasCustom) {
