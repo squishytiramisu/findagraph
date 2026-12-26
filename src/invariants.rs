@@ -1,18 +1,8 @@
-use crate::graph::BitGraph;
-
-#[inline]
-fn all_mask(n: usize) -> u128 {
-    if n == 0 {
-        0
-    } else if n >= 128 {
-        u128::MAX
-    } else {
-        (1u128 << n) - 1
-    }
-}
+use crate::bits::Bits;
+use crate::graph::Graph;
 
 /// Exact degeneracy (k-core number) of an undirected graph via O(n + m) bucket peeling.
-pub fn degeneracy(g: &BitGraph) -> usize {
+pub fn degeneracy<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
@@ -47,7 +37,7 @@ pub fn degeneracy(g: &BitGraph) -> usize {
             degen = cur_min;
         }
         let mut mask = g.row(u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if !removed[v] {
                 deg[v] -= 1;
@@ -57,7 +47,7 @@ pub fn degeneracy(g: &BitGraph) -> usize {
                     cur_min = nd;
                 }
             }
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
 
@@ -67,7 +57,7 @@ pub fn degeneracy(g: &BitGraph) -> usize {
 /// Exact maximum matching size for an undirected graph.
 /// Uses Kuhn's augmenting-path algorithm for bipartite graphs, and greedy-initialized
 /// branch-and-bound with degree-1 reduction for general graphs.
-pub fn max_matching_size(g: &BitGraph) -> usize {
+pub fn max_matching_size<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 1 || g.m() == 0 {
         return 0;
@@ -86,7 +76,7 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
         while let Some(u) = stack.pop() {
             let next_c = 3 - color[u];
             let mut mask = g.row(u);
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
                 if color[v] == 0 {
                     color[v] = next_c;
@@ -95,7 +85,7 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
                     is_bip = false;
                     break;
                 }
-                mask &= mask - 1;
+                mask.clear_lowest();
             }
             if !is_bip {
                 break;
@@ -106,7 +96,7 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
         }
     }
 
-    let adj: Vec<u128> = (0..n).map(|u| g.row(u)).collect();
+    let adj: Vec<B> = (0..n).map(|u| g.row(u)).collect();
 
     if is_bip {
         let mut left = Vec::new();
@@ -118,7 +108,7 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
         let mut match_r = vec![usize::MAX; n];
         let mut matched = 0usize;
         for u in left {
-            let mut visited = 0u128;
+            let mut visited = B::ZERO;
             if bip_augment(u, &adj, &mut match_r, &mut visited) {
                 matched += 1;
             }
@@ -126,7 +116,7 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
         return matched;
     }
 
-    let rem = all_mask(n);
+    let rem = B::first(n);
     let mut best = greedy_matching_size(&adj, rem);
     let max_possible = n / 2;
     if best == max_possible {
@@ -136,31 +126,31 @@ pub fn max_matching_size(g: &BitGraph) -> usize {
     best
 }
 
-fn bip_augment(u: usize, adj: &[u128], match_r: &mut [usize], visited: &mut u128) -> bool {
+fn bip_augment<B: Bits>(u: usize, adj: &[B], match_r: &mut [usize], visited: &mut B) -> bool {
     let mut mask = adj[u] & !*visited;
-    while mask != 0 {
+    while mask != B::ZERO {
         let v = mask.trailing_zeros() as usize;
-        *visited |= 1u128 << v;
+        *visited |= B::bit(v);
         if match_r[v] == usize::MAX || bip_augment(match_r[v], adj, match_r, visited) {
             match_r[v] = u;
             return true;
         }
-        mask &= mask - 1;
+        mask.clear_lowest();
     }
     false
 }
 
-fn greedy_matching_size(adj: &[u128], mut rem: u128) -> usize {
+fn greedy_matching_size<B: Bits>(adj: &[B], mut rem: B) -> usize {
     let mut count = 0usize;
     loop {
         let mut pick_u = usize::MAX;
         let mut pick_deg = usize::MAX;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let d = (adj[u] & rem).count_ones() as usize;
             if d == 0 {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
             } else if d < pick_deg {
                 pick_deg = d;
                 pick_u = u;
@@ -168,7 +158,7 @@ fn greedy_matching_size(adj: &[u128], mut rem: u128) -> usize {
                     break;
                 }
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if pick_u == usize::MAX {
             break;
@@ -176,24 +166,24 @@ fn greedy_matching_size(adj: &[u128], mut rem: u128) -> usize {
         let mut nbrs = adj[pick_u] & rem;
         let mut pick_v = nbrs.trailing_zeros() as usize;
         let mut best_vdeg = (adj[pick_v] & rem).count_ones() as usize;
-        nbrs &= nbrs - 1;
-        while nbrs != 0 {
+        nbrs.clear_lowest();
+        while nbrs != B::ZERO {
             let v = nbrs.trailing_zeros() as usize;
             let vd = (adj[v] & rem).count_ones() as usize;
             if vd < best_vdeg {
                 best_vdeg = vd;
                 pick_v = v;
             }
-            nbrs &= nbrs - 1;
+            nbrs.clear_lowest();
         }
-        rem &= !(1u128 << pick_u);
-        rem &= !(1u128 << pick_v);
+        rem &= !B::bit(pick_u);
+        rem &= !B::bit(pick_v);
         count += 1;
     }
     count
 }
 
-fn mm_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize, global_max: usize) {
+fn mm_bnb<B: Bits>(adj: &[B], mut rem: B, mut cur: usize, best: &mut usize, global_max: usize) {
     // Strip isolated vertices and force-match degree-1 vertices.
     let mut active_count;
     let mut min_u;
@@ -204,16 +194,16 @@ fn mm_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize, global_
         min_u = usize::MAX;
         min_deg = usize::MAX;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let nbrs = adj[u] & rem;
             let d = nbrs.count_ones() as usize;
             if d == 0 {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
             } else if d == 1 {
                 let v = nbrs.trailing_zeros() as usize;
-                rem &= !(1u128 << u);
-                rem &= !(1u128 << v);
+                rem &= !B::bit(u);
+                rem &= !B::bit(v);
                 cur += 1;
                 reduced = true;
                 break;
@@ -224,7 +214,7 @@ fn mm_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize, global_
                     min_u = u;
                 }
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if !reduced {
             break;
@@ -242,15 +232,15 @@ fn mm_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize, global_
     }
 
     let u = min_u;
-    let rem_no_u = rem & !(1u128 << u);
+    let rem_no_u = rem & !B::bit(u);
     let mut nbrs = adj[u] & rem;
-    while nbrs != 0 {
+    while nbrs != B::ZERO {
         let v = nbrs.trailing_zeros() as usize;
-        mm_bnb(adj, rem_no_u & !(1u128 << v), cur + 1, best, global_max);
+        mm_bnb(adj, rem_no_u & !B::bit(v), cur + 1, best, global_max);
         if *best == global_max {
             return;
         }
-        nbrs &= nbrs - 1;
+        nbrs.clear_lowest();
     }
     // Option: leave u unmatched.
     mm_bnb(adj, rem_no_u, cur, best, global_max);
@@ -258,45 +248,45 @@ fn mm_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize, global_
 
 /// Exact minimum vertex cover size via bitset branch-and-bound with edge branching
 /// and degree-1 reduction.
-pub fn min_vertex_cover_size(g: &BitGraph) -> usize {
+pub fn min_vertex_cover_size<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 1 || g.m() == 0 {
         return 0;
     }
-    let adj: Vec<u128> = (0..n).map(|u| g.row(u)).collect();
-    let rem = all_mask(n);
+    let adj: Vec<B> = (0..n).map(|u| g.row(u)).collect();
+    let rem = B::first(n);
     let mut best = greedy_vertex_cover_size(&adj, rem);
     vc_bnb(&adj, rem, 0, &mut best);
     best
 }
 
-fn greedy_vertex_cover_size(adj: &[u128], mut rem: u128) -> usize {
+fn greedy_vertex_cover_size<B: Bits>(adj: &[B], mut rem: B) -> usize {
     let mut count = 0usize;
     loop {
         let mut best_u = usize::MAX;
         let mut best_deg = 0usize;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let d = (adj[u] & rem).count_ones() as usize;
             if d == 0 {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
             } else if d > best_deg {
                 best_deg = d;
                 best_u = u;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if best_u == usize::MAX {
             break;
         }
-        rem &= !(1u128 << best_u);
+        rem &= !B::bit(best_u);
         count += 1;
     }
     count
 }
 
-fn vc_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize) {
+fn vc_bnb<B: Bits>(adj: &[B], mut rem: B, mut cur: usize, best: &mut usize) {
     // Strip isolated vertices and apply degree-1 reduction (always take the neighbor).
     let mut max_u;
     let mut max_deg;
@@ -307,16 +297,16 @@ fn vc_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize) {
         max_deg = 0;
         edge_sum = 0;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let nbrs = adj[u] & rem;
             let d = nbrs.count_ones() as usize;
             if d == 0 {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
             } else if d == 1 {
                 let v = nbrs.trailing_zeros() as usize;
-                rem &= !(1u128 << u);
-                rem &= !(1u128 << v);
+                rem &= !B::bit(u);
+                rem &= !B::bit(v);
                 cur += 1;
                 if cur >= *best {
                     return;
@@ -330,7 +320,7 @@ fn vc_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize) {
                     max_u = u;
                 }
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if !reduced {
             break;
@@ -357,7 +347,7 @@ fn vc_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize) {
     // Branch on max-degree vertex u: either include u, or exclude u and include all N(u).
     let u = max_u;
     let nbrs = adj[u] & rem;
-    let rem_no_u = rem & !(1u128 << u);
+    let rem_no_u = rem & !B::bit(u);
 
     vc_bnb(adj, rem_no_u, cur + 1, best);
 
@@ -368,21 +358,21 @@ fn vc_bnb(adj: &[u128], mut rem: u128, mut cur: usize, best: &mut usize) {
 }
 
 /// Exact domination number γ(G) via bitset branch-and-bound over closed neighborhoods N[u].
-pub fn domination_number(g: &BitGraph) -> usize {
+pub fn domination_number<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
     }
-    let closed: Vec<u128> = (0..n).map(|u| g.row(u) | (1u128 << u)).collect();
-    let mut undom = all_mask(n);
+    let closed: Vec<B> = (0..n).map(|u| g.row(u) | B::bit(u)).collect();
+    let mut undom = B::first(n);
     let mut avail = undom;
     let mut forced = 0usize;
 
     // Isolated vertices must dominate themselves.
     for u in 0..n {
-        if g.row(u) == 0 {
-            undom &= !(1u128 << u);
-            avail &= !(1u128 << u);
+        if g.row(u) == B::ZERO {
+            undom &= !B::bit(u);
+            avail &= !B::bit(u);
             forced += 1;
         }
     }
@@ -392,33 +382,33 @@ pub fn domination_number(g: &BitGraph) -> usize {
     best
 }
 
-fn greedy_domination_size(closed: &[u128], mut undom: u128, mut avail: u128) -> usize {
+fn greedy_domination_size<B: Bits>(closed: &[B], mut undom: B, mut avail: B) -> usize {
     let mut count = 0usize;
-    while undom != 0 {
+    while undom != B::ZERO {
         let mut best_v = usize::MAX;
         let mut best_cov = 0usize;
         let mut scan = avail;
-        while scan != 0 {
+        while scan != B::ZERO {
             let v = scan.trailing_zeros() as usize;
             let cov = (closed[v] & undom).count_ones() as usize;
             if cov > best_cov {
                 best_cov = cov;
                 best_v = v;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if best_v == usize::MAX {
             break;
         }
         undom &= !closed[best_v];
-        avail &= !(1u128 << best_v);
+        avail &= !B::bit(best_v);
         count += 1;
     }
     count
 }
 
-fn dom_bnb(closed: &[u128], undom: u128, avail: u128, cur: usize, best: &mut usize) {
-    if undom == 0 {
+fn dom_bnb<B: Bits>(closed: &[B], undom: B, avail: B, cur: usize, best: &mut usize) {
+    if undom == B::ZERO {
         if cur < *best {
             *best = cur;
         }
@@ -431,18 +421,18 @@ fn dom_bnb(closed: &[u128], undom: u128, avail: u128, cur: usize, best: &mut usi
 
     // Compute maximum coverage of any available vertex for lower bound pruning.
     let mut max_cov = 0usize;
-    let mut useful = 0u128;
+    let mut useful = B::ZERO;
     let mut scan_a = avail;
-    while scan_a != 0 {
+    while scan_a != B::ZERO {
         let v = scan_a.trailing_zeros() as usize;
         let cov = (closed[v] & undom).count_ones() as usize;
         if cov > 0 {
-            useful |= 1u128 << v;
+            useful |= B::bit(v);
             if cov > max_cov {
                 max_cov = cov;
             }
         }
-        scan_a &= scan_a - 1;
+        scan_a.clear_lowest();
     }
     if max_cov == 0 {
         return;
@@ -455,10 +445,10 @@ fn dom_bnb(closed: &[u128], undom: u128, avail: u128, cur: usize, best: &mut usi
 
     // Pick undominated vertex u with the fewest available closed-neighborhood candidates.
     let mut pick_u = usize::MAX;
-    let mut pick_cands = 0u128;
+    let mut pick_cands = B::ZERO;
     let mut min_cnt = usize::MAX;
     let mut scan_u = undom;
-    while scan_u != 0 {
+    while scan_u != B::ZERO {
         let u = scan_u.trailing_zeros() as usize;
         let cands = closed[u] & useful;
         let cnt = cands.count_ones() as usize;
@@ -473,63 +463,63 @@ fn dom_bnb(closed: &[u128], undom: u128, avail: u128, cur: usize, best: &mut usi
                 break;
             }
         }
-        scan_u &= scan_u - 1;
+        scan_u.clear_lowest();
     }
 
     if pick_u == usize::MAX {
         return;
     }
 
-    // Collect candidates sorted by descending coverage of `undom` on stack (zero heap alloc).
-    let mut cands = [(0usize, 0usize); 128];
+    // Collect candidates sorted by descending coverage of `undom`.
+    let mut cands = vec![(0usize, 0usize); pick_cands.count_ones() as usize];
     let mut ncands = 0usize;
     let mut cm = pick_cands;
-    while cm != 0 {
+    while cm != B::ZERO {
         let v = cm.trailing_zeros() as usize;
         let cov = (closed[v] & undom).count_ones() as usize;
         cands[ncands] = (cov, v);
         ncands += 1;
-        cm &= cm - 1;
+        cm.clear_lowest();
     }
     cands[..ncands].sort_unstable_by(|a, b| b.0.cmp(&a.0));
 
     let mut next_avail = useful;
     for &(_, v) in &cands[..ncands] {
-        next_avail &= !(1u128 << v);
+        next_avail &= !B::bit(v);
         dom_bnb(closed, undom & !closed[v], next_avail, cur + 1, best);
     }
 }
 
 /// Exact feedback vertex set size: minimum number of vertices to remove to make `g` acyclic.
-pub fn feedback_vertex_set_size(g: &BitGraph) -> usize {
+pub fn feedback_vertex_set_size<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 2 || g.m() <= 2 {
         return 0;
     }
-    let adj: Vec<u128> = (0..n).map(|u| g.row(u)).collect();
-    let rem = peel_leaves(&adj, all_mask(n));
-    if rem == 0 {
+    let adj: Vec<B> = (0..n).map(|u| g.row(u)).collect();
+    let rem = peel_leaves(&adj, B::first(n));
+    if rem == B::ZERO {
         return 0;
     }
     let mut best = greedy_fvs_size(&adj, rem);
     let mut dist = vec![usize::MAX; n];
     let mut parent = vec![usize::MAX; n];
     let mut queue = Vec::with_capacity(n);
-    fvs_bnb(&adj, rem, 0, 0, &mut best, &mut dist, &mut parent, &mut queue);
+    fvs_bnb(&adj, rem, B::ZERO, 0, &mut best, &mut dist, &mut parent, &mut queue);
     best
 }
 
-fn peel_leaves(adj: &[u128], mut rem: u128) -> u128 {
+fn peel_leaves<B: Bits>(adj: &[B], mut rem: B) -> B {
     loop {
         let mut changed = false;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             if (adj[u] & rem).count_ones() <= 1 {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
                 changed = true;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if !changed {
             break;
@@ -538,47 +528,47 @@ fn peel_leaves(adj: &[u128], mut rem: u128) -> u128 {
     rem
 }
 
-fn greedy_fvs_size(adj: &[u128], mut rem: u128) -> usize {
+fn greedy_fvs_size<B: Bits>(adj: &[B], mut rem: B) -> usize {
     let mut count = 0usize;
     loop {
         rem = peel_leaves(adj, rem);
-        if rem == 0 {
+        if rem == B::ZERO {
             break;
         }
         let mut best_u = usize::MAX;
         let mut best_deg = 0usize;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let d = (adj[u] & rem).count_ones() as usize;
             if d > best_deg {
                 best_deg = d;
                 best_u = u;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if best_u == usize::MAX {
             break;
         }
-        rem &= !(1u128 << best_u);
+        rem &= !B::bit(best_u);
         count += 1;
     }
     count
 }
 
 /// Finds a shortest cycle in the induced subgraph `adj[rem]`, returning its vertex bitmask.
-fn find_short_cycle(
-    adj: &[u128],
-    rem: u128,
+fn find_short_cycle<B: Bits>(
+    adj: &[B],
+    rem: B,
     dist: &mut [usize],
     parent: &mut [usize],
     queue: &mut Vec<usize>,
-) -> Option<u128> {
+) -> Option<B> {
     let mut best_len = usize::MAX;
-    let mut best_mask = 0u128;
+    let mut best_mask = B::ZERO;
 
     let mut scan = rem;
-    while scan != 0 {
+    while scan != B::ZERO {
         let s = scan.trailing_zeros() as usize;
         queue.clear();
         dist[s] = 0;
@@ -593,7 +583,7 @@ fn find_short_cycle(
                 break;
             }
             let mut nbrs = adj[u] & rem;
-            while nbrs != 0 {
+            while nbrs != B::ZERO {
                 let v = nbrs.trailing_zeros() as usize;
                 if dist[v] == usize::MAX {
                     dist[v] = dist[u] + 1;
@@ -602,23 +592,23 @@ fn find_short_cycle(
                 } else if parent[u] != v {
                     let cyc_len = dist[u] + dist[v] + 1;
                     if cyc_len < best_len {
-                        let mut mask = 0u128;
+                        let mut mask = B::ZERO;
                         let mut a = u;
                         let mut b = v;
                         while dist[a] > dist[b] {
-                            mask |= 1u128 << a;
+                            mask |= B::bit(a);
                             a = parent[a];
                         }
                         while dist[b] > dist[a] {
-                            mask |= 1u128 << b;
+                            mask |= B::bit(b);
                             b = parent[b];
                         }
                         while a != b {
-                            mask |= (1u128 << a) | (1u128 << b);
+                            mask |= B::bit(a) | B::bit(b);
                             a = parent[a];
                             b = parent[b];
                         }
-                        mask |= 1u128 << a;
+                        mask |= B::bit(a);
                         // Verify it is a simple cycle (no repeated ancestor before LCA).
                         if mask.count_ones() as usize == cyc_len {
                             best_len = cyc_len;
@@ -626,7 +616,7 @@ fn find_short_cycle(
                         }
                     }
                 }
-                nbrs &= nbrs - 1;
+                nbrs.clear_lowest();
             }
         }
         for &w in queue.iter() {
@@ -636,7 +626,7 @@ fn find_short_cycle(
         if best_len == 3 {
             return Some(best_mask);
         }
-        scan &= scan - 1;
+        scan.clear_lowest();
     }
 
     if best_len == usize::MAX {
@@ -647,10 +637,10 @@ fn find_short_cycle(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fvs_bnb(
-    adj: &[u128],
-    mut rem: u128,
-    mut fixed: u128,
+fn fvs_bnb<B: Bits>(
+    adj: &[B],
+    mut rem: B,
+    mut fixed: B,
     cur: usize,
     best: &mut usize,
     dist: &mut [usize],
@@ -658,7 +648,7 @@ fn fvs_bnb(
     queue: &mut Vec<usize>,
 ) {
     rem = peel_leaves(adj, rem);
-    if rem == 0 {
+    if rem == B::ZERO {
         if cur < *best {
             *best = cur;
         }
@@ -672,19 +662,19 @@ fn fvs_bnb(
     // Sound degree-based lower bound: deleting k vertices removes at most sum(top-k degrees)
     // edges and k vertices; remainder must satisfy remaining_edges <= remaining_vertices - 1.
     let nv = rem.count_ones() as usize;
-    let mut degs = [0usize; 128];
+    let mut degs = vec![0usize; nv];
     let mut ndegs = 0usize;
     let mut edge_sum = 0usize;
     let mut scan = rem;
-    while scan != 0 {
+    while scan != B::ZERO {
         let u = scan.trailing_zeros() as usize;
         let d = (adj[u] & rem).count_ones() as usize;
         edge_sum += d;
-        if (fixed >> u) & 1 == 0 {
+        if !fixed.has(u) {
             degs[ndegs] = d;
             ndegs += 1;
         }
-        scan &= scan - 1;
+        scan.clear_lowest();
     }
     let ne = edge_sum / 2;
     if ne >= nv {
@@ -715,26 +705,26 @@ fn fvs_bnb(
     };
 
     let branchable = cyc & !fixed;
-    if branchable == 0 {
+    if branchable == B::ZERO {
         return; // Entire cycle is fixed in the forest -> infeasible.
     }
 
-    let mut cands = [(0usize, 0usize); 128];
+    let mut cands = vec![(0usize, 0usize); branchable.count_ones() as usize];
     let mut ncands = 0usize;
     let mut bm = branchable;
-    while bm != 0 {
+    while bm != B::ZERO {
         let u = bm.trailing_zeros() as usize;
         let d = (adj[u] & rem).count_ones() as usize;
         cands[ncands] = (d, u);
         ncands += 1;
-        bm &= bm - 1;
+        bm.clear_lowest();
     }
     cands[..ncands].sort_unstable_by(|a, b| b.0.cmp(&a.0));
 
     let mut next_fixed = fixed;
     for &(_, u) in &cands[..ncands] {
-        fvs_bnb(adj, rem & !(1u128 << u), next_fixed, cur + 1, best, dist, parent, queue);
-        next_fixed |= 1u128 << u;
+        fvs_bnb(adj, rem & !B::bit(u), next_fixed, cur + 1, best, dist, parent, queue);
+        next_fixed |= B::bit(u);
     }
 }
 
@@ -920,6 +910,7 @@ impl BitDigraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
 
     fn path(n: usize) -> BitGraph {
         let mut g = BitGraph::empty(n);

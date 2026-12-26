@@ -1,7 +1,8 @@
 //! Spectral, algebraic, chemical/topological-index, and symmetry properties
 //! on `BitGraph` in pure Rust `std` (36 unique properties).
 
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::spectral::{
     adjacency_spectrum, algebraic_connectivity, graph_energy, laplacian_spectrum, spectral_gap,
 };
@@ -49,7 +50,7 @@ pub const SPECTRAL_CHEM_PROPERTIES: &[&str] = &[
     "is_walk_regular_small",
 ];
 
-fn all_pairs_distances(g: &BitGraph) -> Vec<usize> {
+fn all_pairs_distances<B: Bits>(g: &Graph<B>) -> Vec<usize> {
     let n = g.n();
     let mut dist = vec![usize::MAX; n * n];
     let mut queue = Vec::with_capacity(n);
@@ -64,9 +65,9 @@ fn all_pairs_distances(g: &BitGraph) -> Vec<usize> {
             head += 1;
             let du = dist[row + u] + 1;
             let mut mask = g.row(u);
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
+                mask.clear_lowest();
                 if dist[row + v] == usize::MAX {
                     dist[row + v] = du;
                     queue.push(v);
@@ -77,7 +78,7 @@ fn all_pairs_distances(g: &BitGraph) -> Vec<usize> {
     dist
 }
 
-fn eccentricities(g: &BitGraph) -> Vec<usize> {
+fn eccentricities<B: Bits>(g: &Graph<B>) -> Vec<usize> {
     let n = g.n();
     let dist = all_pairs_distances(g);
     let mut ecc = vec![0usize; n];
@@ -94,7 +95,7 @@ fn eccentricities(g: &BitGraph) -> Vec<usize> {
     ecc
 }
 
-fn is_regular_degree(g: &BitGraph) -> Option<usize> {
+fn is_regular_degree<B: Bits>(g: &Graph<B>) -> Option<usize> {
     let n = g.n();
     if n == 0 {
         return Some(0);
@@ -122,7 +123,7 @@ fn num_distinct_eigs(spec: &[f64], tol: f64) -> usize {
     count
 }
 
-fn is_strongly_regular(g: &BitGraph) -> bool {
+fn is_strongly_regular<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return false;
@@ -153,7 +154,7 @@ fn is_strongly_regular(g: &BitGraph) -> bool {
     true
 }
 
-fn is_distance_regular(g: &BitGraph) -> bool {
+fn is_distance_regular<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return true;
@@ -178,9 +179,9 @@ fn is_distance_regular(g: &BitGraph) -> bool {
             let mut a_d = 0usize;
             let mut b_d = 0usize;
             let mut mask = g.row(v);
-            while mask != 0 {
+            while mask != B::ZERO {
                 let w = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
+                mask.clear_lowest();
                 let dw = row_u[w];
                 if dw + 1 == d {
                     c_d += 1;
@@ -201,7 +202,7 @@ fn is_distance_regular(g: &BitGraph) -> bool {
     true
 }
 
-fn is_ramanujan_like(g: &BitGraph) -> bool {
+fn is_ramanujan_like<B: Bits>(g: &Graph<B>) -> bool {
     let Some(d) = is_regular_degree(g) else {
         return false;
     };
@@ -221,13 +222,13 @@ fn is_ramanujan_like(g: &BitGraph) -> bool {
     true
 }
 
-fn is_walk_regular_small(g: &BitGraph) -> bool {
+fn is_walk_regular_small<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return true;
     }
     let max_k = n.min(6);
-    let mut adj = [0u128; 128];
+    let mut adj = vec![B::ZERO; n];
     for i in 0..n {
         adj[i] = g.row(i);
     }
@@ -248,9 +249,9 @@ fn is_walk_regular_small(g: &BitGraph) -> bool {
                     continue;
                 }
                 let mut mask = adj[w];
-                while mask != 0 {
+                while mask != B::ZERO {
                     let j = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                     next[next_row + j] = next[next_row + j].wrapping_add(c);
                 }
             }
@@ -267,7 +268,7 @@ fn is_walk_regular_small(g: &BitGraph) -> bool {
 }
 
 /// Evaluate a numeric spectral or chemical/topological-index property by name.
-pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
+pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
     match name {
         // Spectral numeric
@@ -347,30 +348,30 @@ pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
             Some(spec.into_iter().map(|x| x * x).sum())
         }
 
-        // Chemical / topological indices (zero heap allocations via stack degree cache & bitset iteration)
+        // Chemical / topological indices
         "first_zagreb_index" => {
             let sum: usize = (0..n).map(|u| { let d = g.degree(u); d * d }).sum();
             Some(sum as f64)
         }
         "second_zagreb_index" => {
-            let mut degs = [0usize; 128];
+            let mut degs = vec![0usize; n];
             for u in 0..n {
                 degs[u] = g.degree(u);
             }
             let mut sum = 0usize;
             for u in 0..n {
                 let du = degs[u];
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     sum += du * degs[v];
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum as f64)
         }
         "randic_index" => {
-            let mut degs = [0.0f64; 128];
+            let mut degs = vec![0.0f64; n];
             for u in 0..n {
                 degs[u] = g.degree(u) as f64;
             }
@@ -380,49 +381,49 @@ pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
                 if du == 0.0 {
                     continue;
                 }
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     sum += 1.0 / (du * degs[v]).sqrt();
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum)
         }
         "harmonic_index" => {
-            let mut degs = [0usize; 128];
+            let mut degs = vec![0usize; n];
             for u in 0..n {
                 degs[u] = g.degree(u);
             }
             let mut sum = 0.0f64;
             for u in 0..n {
                 let du = degs[u];
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     let s = (du + degs[v]) as f64;
                     if s > 0.0 {
                         sum += 2.0 / s;
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum)
         }
         "sombor_index" => {
-            let mut degs = [0.0f64; 128];
+            let mut degs = vec![0.0f64; n];
             for u in 0..n {
                 degs[u] = g.degree(u) as f64;
             }
             let mut sum = 0.0f64;
             for u in 0..n {
                 let du2 = degs[u] * degs[u];
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     let dv = degs[v];
                     sum += (du2 + dv * dv).sqrt();
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum)
@@ -437,7 +438,7 @@ pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
             Some(sum as f64)
         }
         "abc_index" => {
-            let mut degs = [0.0f64; 128];
+            let mut degs = vec![0.0f64; n];
             for u in 0..n {
                 degs[u] = g.degree(u) as f64;
             }
@@ -447,54 +448,54 @@ pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
                 if du == 0.0 {
                     continue;
                 }
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     let dv = degs[v];
                     let num = du + dv - 2.0;
                     if num > 0.0 {
                         sum += (num / (du * dv)).sqrt();
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum)
         }
         "ga_index" => {
-            let mut degs = [0.0f64; 128];
+            let mut degs = vec![0.0f64; n];
             for u in 0..n {
                 degs[u] = g.degree(u) as f64;
             }
             let mut sum = 0.0f64;
             for u in 0..n {
                 let du = degs[u];
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     let dv = degs[v];
                     let s = du + dv;
                     if s > 0.0 {
                         sum += 2.0 * (du * dv).sqrt() / s;
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum)
         }
         "hyper_zagreb_index" => {
-            let mut degs = [0usize; 128];
+            let mut degs = vec![0usize; n];
             for u in 0..n {
                 degs[u] = g.degree(u);
             }
             let mut sum = 0usize;
             for u in 0..n {
                 let du = degs[u];
-                let mut mask = g.row(u) & if u + 1 >= 128 { 0 } else { !0u128 << (u + 1) };
-                while mask != 0 {
+                let mut mask = g.row(u) & B::at_least(u + 1);
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     let s = du + degs[v];
                     sum += s * s;
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             Some(sum as f64)
@@ -529,7 +530,7 @@ pub fn eval_spectral_chem_num(g: &BitGraph, name: &str) -> Option<f64> {
 }
 
 /// Evaluate a boolean algebraic or symmetry property by name.
-pub fn eval_spectral_chem_bool(g: &BitGraph, name: &str) -> Option<bool> {
+pub fn eval_spectral_chem_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     match name {
         "is_integral_spectrum" => {
             let spec = adjacency_spectrum(g);
@@ -551,6 +552,7 @@ pub fn eval_spectral_chem_bool(g: &BitGraph, name: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use std::collections::HashSet;
 
     fn k4() -> BitGraph {

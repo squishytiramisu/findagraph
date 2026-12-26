@@ -1,4 +1,5 @@
 pub mod adaptive;
+pub mod bits;
 pub mod builders;
 pub mod cli;
 pub mod conjecture;

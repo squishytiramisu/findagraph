@@ -1,4 +1,5 @@
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 
 /// Minimal orthogonal graph domain record matching ARCHITECTURE.md.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,9 +71,9 @@ pub struct Certificate {
 }
 
 #[derive(Clone, Debug)]
-pub enum SearchResult {
+pub enum SearchResult<B: Bits = u128> {
     Found {
-        graph: BitGraph,
+        graph: Graph<B>,
         certificates: Vec<Certificate>,
     },
     Unsat {
@@ -82,7 +83,7 @@ pub enum SearchResult {
     },
     BudgetExhausted {
         iterations: usize,
-        best_graph: Option<BitGraph>,
+        best_graph: Option<Graph<B>>,
         best_energy: f64,
         violated: Vec<String>,
     },

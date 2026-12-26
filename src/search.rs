@@ -1,11 +1,12 @@
 use crate::adaptive::{
-    fast_total_c4, fast_total_triangles, solve_adaptive, BipartiteConstraint, BridgelessConstraint,
+    fast_total_triangles, solve_adaptive, BipartiteConstraint, BridgelessConstraint,
     ConnectedConstraint, Constraint, ExactDiameterConstraint, MaxCliqueConstraint,
     MaxDegeneracyConstraint, MaxDegreeConstraint, MaxDominationConstraint, MaxIndepConstraint,
     MinGirthConstraint, MinSpectralGapConstraint, PlanarConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{seed_for_spec, Rng};
-use crate::graph::{check_vertex_count, BitGraph};
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::propagator::check_feasibility;
 use crate::schema::{Certificate, SearchResult, Spec};
 
@@ -18,28 +19,28 @@ fn norm(u: usize, v: usize) -> (usize, usize) {
     }
 }
 
-fn count_components(g: &BitGraph) -> usize {
+fn count_components<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
     }
-    let mut visited: u128 = 0;
+    let mut visited: B = B::ZERO;
     let mut comps = 0usize;
     for start in 0..n {
-        if (visited >> start) & 1 == 1 {
+        if visited.has(start) {
             continue;
         }
         comps += 1;
-        let bit = 1u128 << start;
+        let bit = B::bit(start);
         visited |= bit;
         let mut frontier = bit;
-        while frontier != 0 {
-            let mut next = 0u128;
+        while frontier != B::ZERO {
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= g.row(u);
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
             visited |= next;
@@ -55,7 +56,7 @@ fn all_satisfied(certs: &[Certificate]) -> bool {
 }
 
 /// Produce a verification certificate for every active constraint in `spec`.
-pub fn verify_spec(g: &BitGraph, spec: &Spec) -> Vec<Certificate> {
+pub fn verify_spec<B: Bits>(g: &Graph<B>, spec: &Spec) -> Vec<Certificate> {
     let mut certs = Vec::new();
 
     certs.push(Certificate {
@@ -346,27 +347,27 @@ pub fn verify_spec(g: &BitGraph, spec: &Spec) -> Vec<Certificate> {
 /// Smooth pairwise distance penalty for pairs exceeding `target` distance.
 /// Returns the sum over unordered pairs `(u, v)` of `(dist - target)^2` for `dist > target`,
 /// plus a large finite penalty per unreachable unordered pair.
-fn diameter_excess_penalty(g: &BitGraph, target: usize) -> f64 {
+fn diameter_excess_penalty<B: Bits>(g: &Graph<B>, target: usize) -> f64 {
     let n = g.n();
     if n <= 1 {
         return 0.0;
     }
     let mut total = 0.0f64;
     for s in 0..n {
-        let mut visited: u128 = 1u128 << s;
-        let mut frontier: u128 = visited;
+        let mut visited: B = B::bit(s);
+        let mut frontier: B = visited;
         let mut d = 0usize;
-        while frontier != 0 {
+        while frontier != B::ZERO {
             d += 1;
-            let mut next = 0u128;
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= g.row(u);
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
-            if next != 0 && d > target {
+            if next != B::ZERO && d > target {
                 let excess = (d - target) as f64;
                 total += (next.count_ones() as f64) * excess * excess;
             }
@@ -382,11 +383,11 @@ fn diameter_excess_penalty(g: &BitGraph, target: usize) -> f64 {
 }
 
 /// Smooth non-negative penalty energy. Equals `0.0` iff all evaluated constraints in `spec` hold.
-pub fn energy(g: &BitGraph, spec: &Spec) -> f64 {
+pub fn energy<B: Bits>(g: &Graph<B>, spec: &Spec) -> f64 {
     energy_with_cache(g, spec, None)
 }
 
-fn energy_with_cache(g: &BitGraph, spec: &Spec, sorted_target_deg: Option<&[usize]>) -> f64 {
+fn energy_with_cache<B: Bits>(g: &Graph<B>, spec: &Spec, sorted_target_deg: Option<&[usize]>) -> f64 {
     let mut e = 0.0f64;
 
     if spec.connected {
@@ -412,7 +413,7 @@ fn energy_with_cache(g: &BitGraph, spec: &Spec, sorted_target_deg: Option<&[usiz
 
     if let Some(min_g) = spec.min_girth {
         if min_g >= 5 {
-            let c4 = fast_total_c4(g);
+            let c4 = g.total_c4();
             if c4 > 0 {
                 e += 2.0 * c4 as f64;
             }
@@ -463,7 +464,7 @@ fn energy_with_cache(g: &BitGraph, spec: &Spec, sorted_target_deg: Option<&[usiz
 
     if let Some(ref target_deg) = spec.degree_seq {
         let n = g.n();
-        let mut cur_buf = [0usize; 128];
+        let mut cur_buf = vec![0usize; n];
         for u in 0..n {
             cur_buf[u] = g.degree(u);
         }
@@ -558,8 +559,8 @@ fn energy_with_cache(g: &BitGraph, spec: &Spec, sorted_target_deg: Option<&[usiz
 
 /// Map all supported `Spec` properties into composable [`Constraint`] objects
 /// for [`solve_adaptive`]. Returns `(constraints, fully_covered)`.
-fn build_adaptive_constraints(spec: &Spec) -> (Vec<Box<dyn Constraint>>, bool) {
-    let mut constraints: Vec<Box<dyn Constraint>> = Vec::new();
+fn build_adaptive_constraints<B: Bits>(spec: &Spec) -> (Vec<Box<dyn Constraint<B>>>, bool) {
+    let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
     if spec.connected {
         constraints.push(Box::new(ConnectedConstraint));
     }
@@ -615,18 +616,32 @@ fn build_adaptive_constraints(spec: &Spec) -> (Vec<Box<dyn Constraint>>, bool) {
 
 /// Solve a graph specification via feasibility propagation, adaptive GLS/SA, and multi-restart simulated annealing.
 ///
-/// Impossibility proofs work for any `n`, but only sizes accepted by [`check_vertex_count`] are
-/// searched. Larger ones return `BudgetExhausted` with the size error in `violated`.
-pub fn solve(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult {
-    if let Some(unsat) = check_feasibility(spec) {
-        return unsat;
+/// Impossibility proofs work for any `n`, but a search needs `n <= B::CAPACITY`; pick `B` with
+/// [`with_row_type!`](crate::with_row_type). Larger sizes return `BudgetExhausted` with the size
+/// error in `violated`.
+pub fn solve<B: Bits>(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult<B> {
+    if let Some(SearchResult::Unsat {
+        reason,
+        conflicting,
+        derivation,
+    }) = check_feasibility(spec)
+    {
+        return SearchResult::Unsat {
+            reason,
+            conflicting,
+            derivation,
+        };
     }
-    if let Err(msg) = check_vertex_count(spec.n) {
+    if spec.n > B::CAPACITY {
         return SearchResult::BudgetExhausted {
             iterations: 0,
             best_graph: None,
             best_energy: f64::INFINITY,
-            violated: vec![msg],
+            violated: vec![format!(
+                "n={} is too large: this graph type holds up to {} vertices",
+                spec.n,
+                B::CAPACITY
+            )],
         };
     }
 
@@ -716,7 +731,7 @@ pub fn solve(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult {
         0.5
     };
 
-    let mut global_best_graph: Option<BitGraph> = None;
+    let mut global_best_graph: Option<Graph<B>> = None;
     let mut global_best_energy = f64::INFINITY;
     let mut total_iters = 0usize;
     let sorted_target_deg: Option<Vec<usize>> = spec.degree_seq.as_ref().map(|seq| {
@@ -956,7 +971,7 @@ mod tests {
             bipartite: true,
             ..Default::default()
         };
-        match solve(&spec, 500, 42) {
+        match solve::<u128>(&spec, 500, 42) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 6);
                 assert!(certificates.iter().all(|c| c.satisfied));
@@ -972,7 +987,7 @@ mod tests {
             regular: Some(3),
             ..Default::default()
         };
-        match solve(&spec, 100, 42) {
+        match solve::<u128>(&spec, 100, 42) {
             SearchResult::Unsat { .. } => {}
             other => panic!("expected Unsat for B2, got {:?}", other),
         }
@@ -987,7 +1002,7 @@ mod tests {
             min_girth: Some(5),
             ..Default::default()
         };
-        match solve(&spec, 20_000, 7) {
+        match solve::<u128>(&spec, 20_000, 7) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 10);
                 assert!(graph.girth().unwrap_or(usize::MAX) >= 5);
@@ -1007,7 +1022,7 @@ mod tests {
             max_domination: Some(3),
             ..Default::default()
         };
-        match solve(&spec, 50_000, 123) {
+        match solve::<u128>(&spec, 50_000, 123) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 10);
                 assert!(graph.degrees().into_iter().all(|d| d == 3));
@@ -1051,7 +1066,7 @@ mod tests {
             exact_chromatic_index: Some(4),
             ..Default::default()
         };
-        match solve(&spec, 50_000, 42) {
+        match solve::<u128>(&spec, 50_000, 42) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 10);
                 assert!(all_satisfied(&certificates));
@@ -1069,7 +1084,7 @@ mod tests {
             connected: true,
             ..Default::default()
         };
-        match solve(&spec, 200_000, 42) {
+        match solve::<u128>(&spec, 200_000, 42) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 13);
                 assert!(all_satisfied(&certificates));
@@ -1087,7 +1102,7 @@ mod tests {
             min_spectral_gap: Some(1.2),
             ..Default::default()
         };
-        match solve(&spec, 40_000, 42) {
+        match solve::<u128>(&spec, 40_000, 42) {
             SearchResult::Found { graph, certificates } => {
                 assert_eq!(graph.n(), 12);
                 assert!(all_satisfied(&certificates));

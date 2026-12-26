@@ -1,7 +1,8 @@
 //! NP-hard, matching/covering, coloring, domination, minor, and forbidden-subgraph
 //! graph properties on `BitGraph` in pure Rust `std`.
 
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::invariants::{
     domination_number, feedback_vertex_set_size, max_matching_size, min_vertex_cover_size,
 };
@@ -48,9 +49,9 @@ pub const HARD_PROPERTIES: &[&str] = &[
     "is_perfect_small",
 ];
 
-fn complement(g: &BitGraph) -> BitGraph {
+fn complement<B: Bits>(g: &Graph<B>) -> Graph<B> {
     let n = g.n();
-    let mut c = BitGraph::empty(n);
+    let mut c = Graph::empty(n);
     for u in 0..n {
         for v in (u + 1)..n {
             if !g.has_edge(u, v) {
@@ -62,7 +63,7 @@ fn complement(g: &BitGraph) -> BitGraph {
 }
 
 /// Exact vertex connectivity `κ(G)` (using `is_k_vertex_connected` up to `δ(G)`).
-fn vertex_connectivity(g: &BitGraph) -> usize {
+fn vertex_connectivity<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 1 || !g.is_connected() {
         return 0;
@@ -83,19 +84,19 @@ fn vertex_connectivity(g: &BitGraph) -> usize {
 }
 
 /// Exact edge connectivity `λ(G)` via Edmonds–Karp max-flow with bitset BFS and early cutoff.
-fn edge_connectivity(g: &BitGraph) -> usize {
+fn edge_connectivity<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 1 || !g.is_connected() {
         return 0;
     }
     let mut best = (0..n).map(|u| g.degree(u)).min().unwrap_or(0);
-    let mut orig_adj = [0u128; 128];
+    let mut orig_adj = vec![B::ZERO; n];
     for u in 0..n {
         orig_adj[u] = g.row(u);
     }
     let mut cap = vec![0i32; n * n];
-    let mut res_adj = [0u128; 128];
-    let mut parent = [usize::MAX; 128];
+    let mut res_adj = vec![B::ZERO; n];
+    let mut parent = vec![usize::MAX; n];
     let mut queue = Vec::with_capacity(n);
 
     for t in 1..n {
@@ -104,10 +105,10 @@ fn edge_connectivity(g: &BitGraph) -> usize {
             let mut mask = orig_adj[u];
             res_adj[u] = mask;
             let row = u * n;
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
                 cap[row + v] = 1;
-                mask &= mask - 1;
+                mask.clear_lowest();
             }
         }
         let flow = st_edge_max_flow_fast(n, 0, t, best, &mut cap, &mut res_adj, &mut parent, &mut queue);
@@ -122,18 +123,18 @@ fn edge_connectivity(g: &BitGraph) -> usize {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn st_edge_max_flow_fast(
+fn st_edge_max_flow_fast<B: Bits>(
     n: usize,
     s: usize,
     t: usize,
     limit: usize,
     cap: &mut [i32],
-    res_adj: &mut [u128],
+    res_adj: &mut [B],
     parent: &mut [usize],
     queue: &mut Vec<usize>,
 ) -> usize {
     let mut flow = 0usize;
-    let s_bit = 1u128 << s;
+    let s_bit = B::bit(s);
 
     while flow < limit {
         queue.clear();
@@ -147,11 +148,11 @@ fn st_edge_max_flow_fast(
             let u = queue[head];
             head += 1;
             let mut mask = res_adj[u] & !visited;
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
+                mask.clear_lowest();
                 parent[v] = u;
-                visited |= 1u128 << v;
+                visited |= B::bit(v);
                 if v == t {
                     found = true;
                     break;
@@ -174,10 +175,10 @@ fn st_edge_max_flow_fast(
             let vu = v * n + u;
             cap[uv] -= 1;
             if cap[uv] == 0 {
-                res_adj[u] &= !(1u128 << v);
+                res_adj[u] &= !B::bit(v);
             }
             if cap[vu] == 0 {
-                res_adj[v] |= 1u128 << u;
+                res_adj[v] |= B::bit(u);
             }
             cap[vu] += 1;
             v = u;
@@ -189,49 +190,54 @@ fn st_edge_max_flow_fast(
 }
 
 /// Exact outerplanarity check: `G` is outerplanar iff `G + K_1` (apex connected to all) is planar.
-fn is_outerplanar(g: &BitGraph) -> Option<bool> {
+fn is_outerplanar<B: Bits>(g: &Graph<B>) -> Option<bool> {
     let n = g.n();
     if n <= 3 {
         return Some(true);
     }
-    if n >= 128 {
-        return None;
+    if n < B::CAPACITY {
+        Some(is_planar(&with_apex::<B, B>(g)))
+    } else if n < B::Wider::CAPACITY {
+        Some(is_planar(&with_apex::<B, B::Wider>(g)))
+    } else {
+        None
     }
-    let mut apex = BitGraph::empty(n + 1);
+}
+
+/// `G + K_1`: a copy of `g` with an extra vertex adjacent to all others.
+fn with_apex<B: Bits, W: Bits>(g: &Graph<B>) -> Graph<W> {
+    let n = g.n();
+    let mut apex = Graph::empty(n + 1);
     for (u, v) in g.edge_list() {
         apex.add_edge(u, v);
     }
     for u in 0..n {
         apex.add_edge(u, n);
     }
-    Some(is_planar(&apex))
+    apex
 }
 
 /// Exact series-parallel (`K_4`-minor-free) check via O(n) work-stack degree-0/1 removal
 /// and degree-2 suppression.
-fn is_series_parallel(g: &BitGraph) -> bool {
+fn is_series_parallel<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 3 {
         return true;
     }
-    let mut adj = [0u128; 128];
-    let mut rem = if n == 128 { !0u128 } else { (1u128 << n) - 1 };
-    let mut stack = [0usize; 128];
-    let mut sp = 0usize;
+    let mut adj = vec![B::ZERO; n];
+    let mut rem = B::first(n);
+    let mut stack = Vec::with_capacity(n);
     for u in 0..n {
         let r = g.row(u);
         adj[u] = r;
         if r.count_ones() <= 2 {
-            stack[sp] = u;
-            sp += 1;
+            stack.push(u);
         }
     }
 
-    while sp > 0 {
-        sp -= 1;
-        let u = stack[sp];
-        let u_bit = 1u128 << u;
-        if (rem & u_bit) == 0 {
+    while let Some(u) = stack.pop() {
+        let u_bit = B::bit(u);
+        if (rem & u_bit) == B::ZERO {
             continue;
         }
         let nbrs = adj[u];
@@ -240,35 +246,32 @@ fn is_series_parallel(g: &BitGraph) -> bool {
             continue;
         }
         rem &= !u_bit;
-        adj[u] = 0;
+        adj[u] = B::ZERO;
         if d == 1 {
             let v = nbrs.trailing_zeros() as usize;
             adj[v] &= !u_bit;
             if adj[v].count_ones() <= 2 {
-                stack[sp] = v;
-                sp += 1;
+                stack.push(v);
             }
         } else if d == 2 {
             let a = nbrs.trailing_zeros() as usize;
-            let b = (nbrs & !(1u128 << a)).trailing_zeros() as usize;
-            adj[a] = (adj[a] & !u_bit) | (1u128 << b);
-            adj[b] = (adj[b] & !u_bit) | (1u128 << a);
+            let b = (nbrs & !B::bit(a)).trailing_zeros() as usize;
+            adj[a] = (adj[a] & !u_bit) | B::bit(b);
+            adj[b] = (adj[b] & !u_bit) | B::bit(a);
             if adj[a].count_ones() <= 2 {
-                stack[sp] = a;
-                sp += 1;
+                stack.push(a);
             }
             if adj[b].count_ones() <= 2 {
-                stack[sp] = b;
-                sp += 1;
+                stack.push(b);
             }
         }
     }
 
-    rem == 0
+    rem == B::ZERO
 }
 
 /// Exact check for whether `G` contains `K_{3,3}` as a (not necessarily induced) subgraph.
-fn has_k33_subgraph(g: &BitGraph) -> bool {
+fn has_k33_subgraph<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 6 {
         return false;
@@ -291,7 +294,7 @@ fn has_k33_subgraph(g: &BitGraph) -> bool {
                 let c = cand[k];
                 let mut common = rab & g.row(c);
                 // Exclude {a, b, c} themselves from the opposite part.
-                common &= !((1u128 << a) | (1u128 << b) | (1u128 << c));
+                common &= !(B::bit(a) | B::bit(b) | B::bit(c));
                 if common.count_ones() >= 3 {
                     return true;
                 }
@@ -302,7 +305,7 @@ fn has_k33_subgraph(g: &BitGraph) -> bool {
 }
 
 /// Induced diamond (`K_4 - e`): 4 vertices with 5 edges.
-fn has_induced_diamond(g: &BitGraph) -> bool {
+fn has_induced_diamond<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 4 {
         return false;
@@ -322,17 +325,17 @@ fn has_induced_diamond(g: &BitGraph) -> bool {
                 continue;
             }
             let mut m1 = common;
-            while m1 != 0 {
+            while m1 != B::ZERO {
                 let a = m1.trailing_zeros() as usize;
-                let mut m2 = m1 & (m1 - 1);
-                while m2 != 0 {
+                let mut m2 = m1.without_lowest();
+                while m2 != B::ZERO {
                     let b = m2.trailing_zeros() as usize;
                     if !g.has_edge(a, b) {
                         return true;
                     }
-                    m2 &= m2 - 1;
+                    m2.clear_lowest();
                 }
-                m1 &= m1 - 1;
+                m1.clear_lowest();
             }
         }
     }
@@ -340,7 +343,7 @@ fn has_induced_diamond(g: &BitGraph) -> bool {
 }
 
 /// Induced paw: triangle (a, b, c) plus a leaf d adjacent only to c.
-fn has_induced_paw(g: &BitGraph) -> bool {
+fn has_induced_paw<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 4 {
         return false;
@@ -351,28 +354,28 @@ fn has_induced_paw(g: &BitGraph) -> bool {
             continue;
         }
         let mut ma = rc;
-        while ma != 0 {
+        while ma != B::ZERO {
             let a = ma.trailing_zeros() as usize;
-            let mut mb = ma & (ma - 1);
-            while mb != 0 {
+            let mut mb = ma.without_lowest();
+            while mb != B::ZERO {
                 let b = mb.trailing_zeros() as usize;
                 if g.has_edge(a, b) {
                     // Find d adjacent to c but neither a nor b.
-                    let leaves = rc & !g.row(a) & !g.row(b) & !((1u128 << a) | (1u128 << b));
-                    if leaves != 0 {
+                    let leaves = rc & !g.row(a) & !g.row(b) & !(B::bit(a) | B::bit(b));
+                    if leaves != B::ZERO {
                         return true;
                     }
                 }
-                mb &= mb - 1;
+                mb.clear_lowest();
             }
-            ma &= ma - 1;
+            ma.clear_lowest();
         }
     }
     false
 }
 
 /// Induced `P_4`: path `a - b - c - d` with no chords.
-fn has_induced_p4(g: &BitGraph) -> bool {
+fn has_induced_p4<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 4 {
         return false;
@@ -384,18 +387,18 @@ fn has_induced_p4(g: &BitGraph) -> bool {
             }
             let rb = g.row(b);
             let rc = g.row(c);
-            let only_b = rb & !rc & !(1u128 << c);
-            let only_c = rc & !rb & !(1u128 << b);
-            if only_b == 0 || only_c == 0 {
+            let only_b = rb & !rc & !B::bit(c);
+            let only_c = rc & !rb & !B::bit(b);
+            if only_b == B::ZERO || only_c == B::ZERO {
                 continue;
             }
             let mut ma = only_b;
-            while ma != 0 {
+            while ma != B::ZERO {
                 let a = ma.trailing_zeros() as usize;
-                if (only_c & !g.row(a)) != 0 {
+                if (only_c & !g.row(a)) != B::ZERO {
                     return true;
                 }
-                ma &= ma - 1;
+                ma.clear_lowest();
             }
         }
     }
@@ -403,7 +406,7 @@ fn has_induced_p4(g: &BitGraph) -> bool {
 }
 
 /// Induced bull: triangle (a, b, c) with leaf x attached only to a and leaf y attached only to b.
-fn has_induced_bull(g: &BitGraph) -> bool {
+fn has_induced_bull<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 5 {
         return false;
@@ -422,23 +425,23 @@ fn has_induced_bull(g: &BitGraph) -> bool {
                 continue;
             }
             let mut mc = ra & rb;
-            while mc != 0 {
+            while mc != B::ZERO {
                 let c = mc.trailing_zeros() as usize;
                 let rc = g.row(c);
-                let tri = (1u128 << a) | (1u128 << b) | (1u128 << c);
+                let tri = B::bit(a) | B::bit(b) | B::bit(c);
                 let only_a = ra & !rb & !rc & !tri;
                 let only_b = rb & !ra & !rc & !tri;
-                if only_a != 0 && only_b != 0 {
+                if only_a != B::ZERO && only_b != B::ZERO {
                     let mut mx = only_a;
-                    while mx != 0 {
+                    while mx != B::ZERO {
                         let x = mx.trailing_zeros() as usize;
-                        if (only_b & !g.row(x)) != 0 {
+                        if (only_b & !g.row(x)) != B::ZERO {
                             return true;
                         }
-                        mx &= mx - 1;
+                        mx.clear_lowest();
                     }
                 }
-                mc &= mc - 1;
+                mc.clear_lowest();
             }
         }
     }
@@ -446,7 +449,7 @@ fn has_induced_bull(g: &BitGraph) -> bool {
 }
 
 /// Induced gem: universal vertex v adjacent to an induced `P_4` inside `N(v)`.
-fn has_induced_gem(g: &BitGraph) -> bool {
+fn has_induced_gem<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 5 {
         return false;
@@ -457,85 +460,85 @@ fn has_induced_gem(g: &BitGraph) -> bool {
             continue;
         }
         let mut mb = rv;
-        while mb != 0 {
+        while mb != B::ZERO {
             let b = mb.trailing_zeros() as usize;
-            let mut mc = mb & (mb - 1);
-            while mc != 0 {
+            let mut mc = mb.without_lowest();
+            while mc != B::ZERO {
                 let c = mc.trailing_zeros() as usize;
                 if g.has_edge(b, c) {
                     let rb = g.row(b) & rv;
                     let rc = g.row(c) & rv;
-                    let only_b = rb & !rc & !(1u128 << c);
-                    let only_c = rc & !rb & !(1u128 << b);
-                    if only_b != 0 && only_c != 0 {
+                    let only_b = rb & !rc & !B::bit(c);
+                    let only_c = rc & !rb & !B::bit(b);
+                    if only_b != B::ZERO && only_c != B::ZERO {
                         let mut ma = only_b;
-                        while ma != 0 {
+                        while ma != B::ZERO {
                             let a = ma.trailing_zeros() as usize;
-                            if (only_c & !g.row(a)) != 0 {
+                            if (only_c & !g.row(a)) != B::ZERO {
                                 return true;
                             }
-                            ma &= ma - 1;
+                            ma.clear_lowest();
                         }
                     }
                 }
-                mc &= mc - 1;
+                mc.clear_lowest();
             }
-            mb &= mb - 1;
+            mb.clear_lowest();
         }
     }
     false
 }
 
 /// Exact check for an induced cycle of length `len` (`len >= 5`) via backtracking.
-fn has_induced_cycle(g: &BitGraph, len: usize) -> bool {
+fn has_induced_cycle<B: Bits>(g: &Graph<B>, len: usize) -> bool {
     let n = g.n();
     if n < len {
         return false;
     }
-    let mut adj = [0u128; 128];
+    let mut adj = vec![B::ZERO; n];
     for u in 0..n {
         adj[u] = g.row(u);
     }
-    let all = if n == 128 { !0u128 } else { (1u128 << n) - 1 };
-    let mut path = [0usize; 128];
+    let all = B::first(n);
+    let mut path = vec![0usize; n];
     for start in 0..=(n - len) {
-        let allowed = all & (!0u128 << start);
+        let allowed = all & B::at_least(start);
         path[0] = start;
-        let start_bit = 1u128 << start;
+        let start_bit = B::bit(start);
         let mut nbrs = adj[start] & allowed & !start_bit;
-        while nbrs != 0 {
+        while nbrs != B::ZERO {
             let v = nbrs.trailing_zeros() as usize;
             path[1] = v;
-            if induced_cycle_bt(&adj, len, start, &mut path, 2, allowed, start_bit, start_bit | (1u128 << v)) {
+            if induced_cycle_bt(&adj, len, start, &mut path, 2, allowed, start_bit, start_bit | B::bit(v)) {
                 return true;
             }
-            nbrs &= nbrs - 1;
+            nbrs.clear_lowest();
         }
     }
     false
 }
 
 #[allow(clippy::too_many_arguments)]
-fn induced_cycle_bt(
-    adj: &[u128],
+fn induced_cycle_bt<B: Bits>(
+    adj: &[B],
     target_len: usize,
     start: usize,
-    path: &mut [usize; 128],
+    path: &mut [usize],
     depth: usize,
-    allowed: u128,
-    forbidden_adj: u128,
-    used: u128,
+    allowed: B,
+    forbidden_adj: B,
+    used: B,
 ) -> bool {
     let cur = path[depth - 1];
     if depth == target_len {
-        return (adj[cur] >> start) & 1 == 1;
+        return adj[cur].has(start);
     }
 
     // For all steps except the final vertex, candidate must not be adjacent to any earlier
     // vertex except `cur` itself. For the final vertex, it MUST be adjacent to `start` and
     // no other earlier vertex except `cur`.
     let prev = path[depth - 2];
-    let forb = forbidden_adj | (adj[prev] & !(1u128 << cur));
+    let forb = forbidden_adj | (adj[prev] & !B::bit(cur));
 
     let mut next_mask = adj[cur] & allowed & !used;
     if depth + 1 < target_len {
@@ -548,19 +551,19 @@ fn induced_cycle_bt(
         }
     }
 
-    while next_mask != 0 {
+    while next_mask != B::ZERO {
         let v = next_mask.trailing_zeros() as usize;
         path[depth] = v;
-        if induced_cycle_bt(adj, target_len, start, path, depth + 1, allowed, forb, used | (1u128 << v)) {
+        if induced_cycle_bt(adj, target_len, start, path, depth + 1, allowed, forb, used | B::bit(v)) {
             return true;
         }
-        next_mask &= next_mask - 1;
+        next_mask.clear_lowest();
     }
     false
 }
 
 /// Evaluate a numeric property from `HARD_PROPERTIES`.
-pub fn eval_hard_num(g: &BitGraph, name: &str) -> Option<f64> {
+pub fn eval_hard_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
     match name {
         "clique_number" => Some(clique_number(g) as f64),
@@ -605,7 +608,7 @@ pub fn eval_hard_num(g: &BitGraph, name: &str) -> Option<f64> {
 }
 
 /// Evaluate a boolean property from `HARD_PROPERTIES`.
-pub fn eval_hard_bool(g: &BitGraph, name: &str) -> Option<bool> {
+pub fn eval_hard_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     let n = g.n();
     match name {
         "is_class_1" => {
@@ -647,6 +650,7 @@ pub fn eval_hard_bool(g: &BitGraph, name: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use std::collections::HashSet;
 
     fn k4() -> BitGraph {

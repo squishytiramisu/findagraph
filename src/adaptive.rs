@@ -7,7 +7,8 @@
 //! shortcuts.
 
 use crate::builders::Rng;
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::invariants::{degeneracy, domination_number};
 use crate::schema::Certificate;
 use crate::snark::is_bridgeless;
@@ -19,17 +20,17 @@ use crate::witness::{clique_number, independence_number};
 ///
 /// Contract: `penalty(g) == 0.0` if and only if the constraint is satisfied on `g`.
 /// Positive penalties should preferably decrease smoothly as `g` moves closer to feasibility.
-pub trait Constraint {
+pub trait Constraint<B: Bits = u128> {
     fn name(&self) -> &str;
-    fn penalty(&self, g: &BitGraph) -> f64;
-    fn verify(&self, g: &BitGraph) -> Certificate;
+    fn penalty(&self, g: &Graph<B>) -> f64;
+    fn verify(&self, g: &Graph<B>) -> Certificate;
 }
 
 /// Result returned by [`solve_adaptive`].
 #[derive(Clone, Debug)]
-pub struct AdaptiveResult {
+pub struct AdaptiveResult<B: Bits = u128> {
     pub found: bool,
-    pub graph: BitGraph,
+    pub graph: Graph<B>,
     pub iterations: usize,
     pub weights: Vec<(String, f64)>,
     pub certificates: Vec<Certificate>,
@@ -39,36 +40,25 @@ pub struct AdaptiveResult {
 // Internal helpers (pure std, O(1) bitset ops)
 // ---------------------------------------------------------------------------
 
-#[inline]
-fn all_mask(n: usize) -> u128 {
-    if n == 0 {
-        0
-    } else if n >= 128 {
-        !0u128
-    } else {
-        (1u128 << n) - 1
-    }
-}
-
-fn count_components(g: &BitGraph) -> usize {
+fn count_components<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
     }
-    let all = all_mask(n);
+    let all = B::first(n);
     let mut unvisited = all;
     let mut comps = 0usize;
-    while unvisited != 0 {
+    while unvisited != B::ZERO {
         let start = unvisited.trailing_zeros() as usize;
-        let mut visited = 1u128 << start;
+        let mut visited = B::bit(start);
         let mut frontier = visited;
-        while frontier != 0 {
-            let mut next = 0u128;
+        while frontier != B::ZERO {
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= g.row(u);
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
             visited |= next;
@@ -81,7 +71,7 @@ fn count_components(g: &BitGraph) -> usize {
 }
 
 #[inline]
-pub(crate) fn fast_total_triangles(g: &BitGraph) -> usize {
+pub(crate) fn fast_total_triangles<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n < 3 {
         return 0;
@@ -89,61 +79,41 @@ pub(crate) fn fast_total_triangles(g: &BitGraph) -> usize {
     let mut sum = 0usize;
     for u in 0..(n - 1) {
         let row_u = g.row(u);
-        let mut mask = row_u & (!0u128 << (u + 1));
-        while mask != 0 {
+        let mut mask = row_u & B::at_least(u + 1);
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             sum += (row_u & g.row(v)).count_ones() as usize;
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
     sum / 3
 }
 
-#[inline]
-pub(crate) fn fast_total_c4(g: &BitGraph) -> usize {
-    let n = g.n();
-    if n < 4 {
-        return 0;
-    }
-    let mut sum = 0usize;
-    for u in 0..(n - 1) {
-        let row_u = g.row(u);
-        if row_u == 0 {
-            continue;
-        }
-        for v in (u + 1)..n {
-            let c = (row_u & g.row(v)).count_ones() as usize;
-            sum += (c * c.saturating_sub(1)) >> 1;
-        }
-    }
-    sum / 2
-}
-
 /// Count odd-cycle conflict edges under a deterministic BFS 2-coloring.
-/// Returns `0` iff `g` is bipartite. Zero heap allocations via `u128` bitsets.
-fn bipartite_conflicts(g: &BitGraph) -> usize {
+/// Returns `0` iff `g` is bipartite.
+fn bipartite_conflicts<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
-    let mut unvisited = all_mask(n);
-    let mut side_a = 0u128;
-    let mut side_b = 0u128;
+    let mut unvisited = B::first(n);
+    let mut side_a = B::ZERO;
+    let mut side_b = B::ZERO;
 
-    while unvisited != 0 {
+    while unvisited != B::ZERO {
         let start = unvisited.trailing_zeros() as usize;
-        let mut frontier = 1u128 << start;
+        let mut frontier = B::bit(start);
         let mut visited = frontier;
         let mut in_a = true;
-        while frontier != 0 {
+        while frontier != B::ZERO {
             if in_a {
                 side_a |= frontier;
             } else {
                 side_b |= frontier;
             }
-            let mut next = 0u128;
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= g.row(u);
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
             visited |= next;
@@ -155,47 +125,47 @@ fn bipartite_conflicts(g: &BitGraph) -> usize {
 
     let mut conflicts = 0usize;
     let mut a = side_a;
-    while a != 0 {
+    while a != B::ZERO {
         let u = a.trailing_zeros() as usize;
         conflicts += (g.row(u) & side_a).count_ones() as usize;
-        a &= a - 1;
+        a.clear_lowest();
     }
     let mut b = side_b;
-    while b != 0 {
+    while b != B::ZERO {
         let u = b.trailing_zeros() as usize;
         conflicts += (g.row(u) & side_b).count_ones() as usize;
-        b &= b - 1;
+        b.clear_lowest();
     }
     conflicts / 2
 }
 
-/// Count bridges via Tarjan's O(n + m) DFS. Zero heap allocations for `n <= 128`.
-fn count_bridges(g: &BitGraph) -> usize {
+/// Count bridges via Tarjan's O(n + m) DFS.
+fn count_bridges<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n <= 1 {
         return 0;
     }
-    let mut disc = [0u8; 128];
-    let mut low = [0u8; 128];
-    let mut timer = 0u8;
+    let mut disc = vec![0u16; n];
+    let mut low = vec![0u16; n];
+    let mut timer = 0u16;
     let mut bridges = 0usize;
 
-    fn dfs(
-        g: &BitGraph,
+    fn dfs<B: Bits>(
+        g: &Graph<B>,
         u: usize,
         parent: usize,
-        timer: &mut u8,
-        disc: &mut [u8; 128],
-        low: &mut [u8; 128],
+        timer: &mut u16,
+        disc: &mut [u16],
+        low: &mut [u16],
         bridges: &mut usize,
     ) {
         *timer += 1;
         disc[u] = *timer;
         low[u] = *timer;
         let mut mask = g.row(u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
+            mask.clear_lowest();
             if disc[v] == 0 {
                 dfs(g, v, u, timer, disc, low, bridges);
                 if low[v] < low[u] {
@@ -219,7 +189,7 @@ fn count_bridges(g: &BitGraph) -> usize {
 }
 
 /// Count cliques of exact size `size` within `adj[cand]`, stopping early once `total >= cap`.
-fn count_cliques_capped(adj: &[u128], mut cand: u128, size: usize, cap: usize, total: &mut usize) {
+fn count_cliques_capped<B: Bits>(adj: &[B], mut cand: B, size: usize, cap: usize, total: &mut usize) {
     if *total >= cap {
         return;
     }
@@ -236,9 +206,9 @@ fn count_cliques_capped(adj: &[u128], mut cand: u128, size: usize, cap: usize, t
         return;
     }
     if size == 2 {
-        while cand != 0 {
+        while cand != B::ZERO {
             let w = cand.trailing_zeros() as usize;
-            cand &= !(1u128 << w);
+            cand &= !B::bit(w);
             *total += (adj[w] & cand).count_ones() as usize;
             if *total >= cap {
                 *total = cap;
@@ -249,7 +219,7 @@ fn count_cliques_capped(adj: &[u128], mut cand: u128, size: usize, cap: usize, t
     }
     while (cand.count_ones() as usize) >= size {
         let w = cand.trailing_zeros() as usize;
-        cand &= !(1u128 << w);
+        cand &= !B::bit(w);
         let next = cand & adj[w];
         if (next.count_ones() as usize) >= size - 1 {
             count_cliques_capped(adj, next, size - 1, cap, total);
@@ -261,7 +231,7 @@ fn count_cliques_capped(adj: &[u128], mut cand: u128, size: usize, cap: usize, t
 }
 
 /// Smooth penalty for cycles strictly shorter than `min_girth` (assuming `min_girth >= 4`).
-fn short_cycle_penalty(g: &BitGraph, min_girth: usize) -> f64 {
+fn short_cycle_penalty<B: Bits>(g: &Graph<B>, min_girth: usize) -> f64 {
     if min_girth <= 3 {
         return 0.0;
     }
@@ -269,23 +239,22 @@ fn short_cycle_penalty(g: &BitGraph, min_girth: usize) -> f64 {
     if min_girth == 4 {
         return tri as f64;
     }
-    let c4 = fast_total_c4(g);
+    let c4 = g.total_c4();
     let base = (tri * 3 + c4) as f64;
     if min_girth == 5 {
         return base;
     }
     // For min_girth >= 6, add per-vertex BFS shortest-cycle violations (< min_girth).
-    // Uses stack buffers for zero heap allocation (n <= 128).
     let n = g.n();
     let mut extra = 0usize;
-    let mut dist = [u8::MAX; 128];
-    let mut parent = [u8::MAX; 128];
-    let mut queue = [0u8; 128];
+    let mut dist = vec![u16::MAX; n];
+    let mut parent = vec![u16::MAX; n];
+    let mut queue = vec![0u16; n];
     for s in 0..n {
-        dist[..n].fill(u8::MAX);
-        parent[..n].fill(u8::MAX);
+        dist[..n].fill(u16::MAX);
+        parent[..n].fill(u16::MAX);
         dist[s] = 0;
-        queue[0] = s as u8;
+        queue[0] = s as u16;
         let mut head = 0usize;
         let mut tail = 1usize;
         let mut best_len = min_girth;
@@ -297,12 +266,12 @@ fn short_cycle_penalty(g: &BitGraph, min_girth: usize) -> f64 {
                 break;
             }
             let mut mask = g.row(u);
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
-                if dist[v] == u8::MAX {
-                    dist[v] = (du + 1) as u8;
-                    parent[v] = u as u8;
-                    queue[tail] = v as u8;
+                if dist[v] == u16::MAX {
+                    dist[v] = (du + 1) as u16;
+                    parent[v] = u as u16;
+                    queue[tail] = v as u16;
                     tail += 1;
                 } else if parent[u] as usize != v {
                     let cyc = du + dist[v] as usize + 1;
@@ -310,7 +279,7 @@ fn short_cycle_penalty(g: &BitGraph, min_girth: usize) -> f64 {
                         best_len = cyc;
                     }
                 }
-                mask &= mask - 1;
+                mask.clear_lowest();
             }
         }
         if best_len < min_girth {
@@ -321,19 +290,19 @@ fn short_cycle_penalty(g: &BitGraph, min_girth: usize) -> f64 {
 }
 
 /// Number of vertices remaining in the `(k + 1)`-core after peeling vertices of degree `<= k`.
-fn core_excess_size(g: &BitGraph, k: usize) -> usize {
+fn core_excess_size<B: Bits>(g: &Graph<B>, k: usize) -> usize {
     let n = g.n();
-    let mut rem = all_mask(n);
+    let mut rem = B::first(n);
     loop {
         let mut changed = false;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             if (g.row(u) & rem).count_ones() as usize <= k {
-                rem &= !(1u128 << u);
+                rem &= !B::bit(u);
                 changed = true;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if !changed {
             break;
@@ -344,36 +313,36 @@ fn core_excess_size(g: &BitGraph, k: usize) -> usize {
 
 /// After greedily selecting `k` vertices maximizing newly dominated coverage,
 /// return how many vertices remain undominated.
-fn greedy_undominated_after_k(g: &BitGraph, k: usize) -> usize {
+fn greedy_undominated_after_k<B: Bits>(g: &Graph<B>, k: usize) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
     }
-    let mut undom = all_mask(n);
+    let mut undom = B::first(n);
     let mut avail = undom;
     for _ in 0..k {
-        if undom == 0 {
+        if undom == B::ZERO {
             break;
         }
         let mut best_v = usize::MAX;
         let mut best_cov = 0usize;
         let mut scan = avail;
-        while scan != 0 {
+        while scan != B::ZERO {
             let v = scan.trailing_zeros() as usize;
-            let closed = g.row(v) | (1u128 << v);
+            let closed = g.row(v) | B::bit(v);
             let cov = (closed & undom).count_ones() as usize;
             if cov > best_cov {
                 best_cov = cov;
                 best_v = v;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         if best_v == usize::MAX {
             break;
         }
-        let closed = g.row(best_v) | (1u128 << best_v);
+        let closed = g.row(best_v) | B::bit(best_v);
         undom &= !closed;
-        avail &= !(1u128 << best_v);
+        avail &= !B::bit(best_v);
     }
     undom.count_ones() as usize
 }
@@ -386,12 +355,12 @@ fn greedy_undominated_after_k(g: &BitGraph, k: usize) -> usize {
 #[derive(Clone, Debug, Default)]
 pub struct ConnectedConstraint;
 
-impl Constraint for ConnectedConstraint {
+impl<B: Bits> Constraint<B> for ConnectedConstraint {
     fn name(&self) -> &str {
         "connected"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         if g.n() <= 1 {
             return 0.0;
         }
@@ -399,11 +368,11 @@ impl Constraint for ConnectedConstraint {
         comps.saturating_sub(1) as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let ok = g.is_connected();
         let comps = count_components(g);
         Certificate {
-            property: self.name().to_string(),
+            property: Constraint::<B>::name(self).to_string(),
             satisfied: ok,
             evidence: format!("components={comps}"),
         }
@@ -414,19 +383,19 @@ impl Constraint for ConnectedConstraint {
 #[derive(Clone, Debug, Default)]
 pub struct BipartiteConstraint;
 
-impl Constraint for BipartiteConstraint {
+impl<B: Bits> Constraint<B> for BipartiteConstraint {
     fn name(&self) -> &str {
         "bipartite"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         bipartite_conflicts(g) as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let ok = g.is_bipartite();
         Certificate {
-            property: self.name().to_string(),
+            property: Constraint::<B>::name(self).to_string(),
             satisfied: ok,
             evidence: if ok {
                 "2-colorable".to_string()
@@ -441,19 +410,19 @@ impl Constraint for BipartiteConstraint {
 #[derive(Clone, Debug, Default)]
 pub struct TriangleFreeConstraint;
 
-impl Constraint for TriangleFreeConstraint {
+impl<B: Bits> Constraint<B> for TriangleFreeConstraint {
     fn name(&self) -> &str {
         "triangle_free"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         fast_total_triangles(g) as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let t = fast_total_triangles(g);
         Certificate {
-            property: self.name().to_string(),
+            property: Constraint::<B>::name(self).to_string(),
             satisfied: t == 0,
             evidence: format!("triangles={t}"),
         }
@@ -464,16 +433,16 @@ impl Constraint for TriangleFreeConstraint {
 #[derive(Clone, Debug)]
 pub struct MinGirthConstraint(pub usize);
 
-impl Constraint for MinGirthConstraint {
+impl<B: Bits> Constraint<B> for MinGirthConstraint {
     fn name(&self) -> &str {
         "min_girth"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         short_cycle_penalty(g, self.0)
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let girth = g.girth();
         let ok = match girth {
             None => true,
@@ -494,12 +463,12 @@ impl Constraint for MinGirthConstraint {
 #[derive(Clone, Debug)]
 pub struct MaxDegreeConstraint(pub usize);
 
-impl Constraint for MaxDegreeConstraint {
+impl<B: Bits> Constraint<B> for MaxDegreeConstraint {
     fn name(&self) -> &str {
         "max_degree"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let max_d = self.0;
         let mut excess = 0usize;
         for u in 0..g.n() {
@@ -508,7 +477,7 @@ impl Constraint for MaxDegreeConstraint {
         excess as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let actual = (0..g.n()).map(|u| g.degree(u)).max().unwrap_or(0);
         Certificate {
             property: format!("max_degree<={}", self.0),
@@ -522,19 +491,19 @@ impl Constraint for MaxDegreeConstraint {
 #[derive(Clone, Debug)]
 pub struct ExactDiameterConstraint(pub usize);
 
-impl Constraint for ExactDiameterConstraint {
+impl<B: Bits> Constraint<B> for ExactDiameterConstraint {
     fn name(&self) -> &str {
         "exact_diameter"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let n = g.n();
         let target = self.0;
         if n <= 1 {
             return target as f64;
         }
-        let all = all_mask(n);
-        let mut adj = [0u128; 128];
+        let all = B::first(n);
+        let mut adj = vec![B::ZERO; n];
         for u in 0..n {
             adj[u] = g.row(u);
         }
@@ -544,9 +513,9 @@ impl Constraint for ExactDiameterConstraint {
         let mut far_pairs = 0usize;
 
         for s in 0..n {
-            let bit_s = 1u128 << s;
+            let bit_s = B::bit(s);
             let n1 = adj[s];
-            if n1 == 0 {
+            if n1 == B::ZERO {
                 unreach_pairs += n - 1;
                 continue;
             }
@@ -562,16 +531,16 @@ impl Constraint for ExactDiameterConstraint {
             }
             let mut frontier = n1;
             let mut d = 1usize;
-            while frontier != 0 {
-                let mut next = 0u128;
+            while frontier != B::ZERO {
+                let mut next = B::ZERO;
                 let mut f = frontier;
-                while f != 0 {
+                while f != B::ZERO {
                     let u = f.trailing_zeros() as usize;
                     next |= adj[u];
-                    f &= f - 1;
+                    f.clear_lowest();
                 }
                 next &= !visited;
-                if next == 0 {
+                if next == B::ZERO {
                     break;
                 }
                 d += 1;
@@ -603,7 +572,7 @@ impl Constraint for ExactDiameterConstraint {
         }
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let d = g.diameter();
         let ok = d == Some(self.0);
         Certificate {
@@ -621,12 +590,12 @@ impl Constraint for ExactDiameterConstraint {
 #[derive(Clone, Debug, Default)]
 pub struct BridgelessConstraint;
 
-impl Constraint for BridgelessConstraint {
+impl<B: Bits> Constraint<B> for BridgelessConstraint {
     fn name(&self) -> &str {
         "bridgeless"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         if g.n() <= 1 {
             return 0.0;
         }
@@ -635,11 +604,11 @@ impl Constraint for BridgelessConstraint {
         (comps.saturating_sub(1) * 2 + bridges) as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let ok = is_bridgeless(g);
         let bridges = count_bridges(g);
         Certificate {
-            property: self.name().to_string(),
+            property: Constraint::<B>::name(self).to_string(),
             satisfied: ok,
             evidence: format!("connected={}, bridges={bridges}", g.is_connected()),
         }
@@ -650,12 +619,12 @@ impl Constraint for BridgelessConstraint {
 #[derive(Clone, Debug)]
 pub struct MaxCliqueConstraint(pub usize);
 
-impl Constraint for MaxCliqueConstraint {
+impl<B: Bits> Constraint<B> for MaxCliqueConstraint {
     fn name(&self) -> &str {
         "max_clique"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let forbid = self.0 + 1;
         let n = g.n();
         if forbid > n {
@@ -666,18 +635,18 @@ impl Constraint for MaxCliqueConstraint {
             2 => g.m() as f64,
             3 => fast_total_triangles(g) as f64,
             _ => {
-                let mut adj = [0u128; 128];
+                let mut adj = vec![B::ZERO; n];
                 for u in 0..n {
                     adj[u] = g.row(u);
                 }
                 let mut total = 0usize;
-                count_cliques_capped(&adj[..n], all_mask(n), forbid, 256, &mut total);
+                count_cliques_capped(&adj[..n], B::first(n), forbid, 256, &mut total);
                 total as f64
             }
         }
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let omega = clique_number(g);
         Certificate {
             property: format!("max_clique<={}", self.0),
@@ -691,12 +660,12 @@ impl Constraint for MaxCliqueConstraint {
 #[derive(Clone, Debug)]
 pub struct MaxIndepConstraint(pub usize);
 
-impl Constraint for MaxIndepConstraint {
+impl<B: Bits> Constraint<B> for MaxIndepConstraint {
     fn name(&self) -> &str {
         "max_indep"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let forbid = self.0 + 1;
         let n = g.n();
         if forbid > n {
@@ -709,17 +678,17 @@ impl Constraint for MaxIndepConstraint {
         if forbid == 2 {
             return max_edges.saturating_sub(g.m()) as f64;
         }
-        let all = all_mask(n);
-        let mut comp = [0u128; 128];
+        let all = B::first(n);
+        let mut comp = vec![B::ZERO; n];
         for u in 0..n {
-            comp[u] = all & !g.row(u) & !(1u128 << u);
+            comp[u] = all & !g.row(u) & !B::bit(u);
         }
         let mut total = 0usize;
         count_cliques_capped(&comp[..n], all, forbid, 256, &mut total);
         total as f64
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let alpha = independence_number(g);
         Certificate {
             property: format!("max_indep<={}", self.0),
@@ -733,12 +702,12 @@ impl Constraint for MaxIndepConstraint {
 #[derive(Clone, Debug)]
 pub struct MaxDominationConstraint(pub usize);
 
-impl Constraint for MaxDominationConstraint {
+impl<B: Bits> Constraint<B> for MaxDominationConstraint {
     fn name(&self) -> &str {
         "max_domination"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let dom = domination_number(g);
         if dom <= self.0 {
             return 0.0;
@@ -747,7 +716,7 @@ impl Constraint for MaxDominationConstraint {
         (dom - self.0) as f64 + (resid as f64) / (g.n().max(1) as f64)
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let dom = domination_number(g);
         Certificate {
             property: format!("max_domination<={}", self.0),
@@ -761,12 +730,12 @@ impl Constraint for MaxDominationConstraint {
 #[derive(Clone, Debug)]
 pub struct MaxDegeneracyConstraint(pub usize);
 
-impl Constraint for MaxDegeneracyConstraint {
+impl<B: Bits> Constraint<B> for MaxDegeneracyConstraint {
     fn name(&self) -> &str {
         "max_degeneracy"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let deg = degeneracy(g);
         if deg <= self.0 {
             return 0.0;
@@ -775,7 +744,7 @@ impl Constraint for MaxDegeneracyConstraint {
         (deg - self.0) as f64 + (core as f64) / (g.n().max(1) as f64)
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let deg = degeneracy(g);
         Certificate {
             property: format!("max_degeneracy<={}", self.0),
@@ -789,12 +758,12 @@ impl Constraint for MaxDegeneracyConstraint {
 #[derive(Clone, Debug)]
 pub struct MinSpectralGapConstraint(pub f64);
 
-impl Constraint for MinSpectralGapConstraint {
+impl<B: Bits> Constraint<B> for MinSpectralGapConstraint {
     fn name(&self) -> &str {
         "min_spectral_gap"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let gap = spectral_gap(g);
         if gap >= self.0 {
             0.0
@@ -803,7 +772,7 @@ impl Constraint for MinSpectralGapConstraint {
         }
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let gap = spectral_gap(g);
         Certificate {
             property: format!("min_spectral_gap>={:.4}", self.0),
@@ -817,12 +786,12 @@ impl Constraint for MinSpectralGapConstraint {
 #[derive(Clone, Debug, Default)]
 pub struct PlanarConstraint;
 
-impl Constraint for PlanarConstraint {
+impl<B: Bits> Constraint<B> for PlanarConstraint {
     fn name(&self) -> &str {
         "planar"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         if is_planar(g) {
             return 0.0;
         }
@@ -831,10 +800,10 @@ impl Constraint for PlanarConstraint {
         g.m().saturating_sub(euler_cap) as f64 + 1.0
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let ok = is_planar(g);
         Certificate {
-            property: self.name().to_string(),
+            property: Constraint::<B>::name(self).to_string(),
             satisfied: ok,
             evidence: format!("planar={ok}, n={}, m={}", g.n(), g.m()),
         }
@@ -872,7 +841,7 @@ enum Move {
     },
 }
 
-fn eval_penalties(g: &BitGraph, constraints: &[Box<dyn Constraint>], out: &mut [f64]) -> f64 {
+fn eval_penalties<B: Bits>(g: &Graph<B>, constraints: &[Box<dyn Constraint<B>>], out: &mut [f64]) -> f64 {
     let mut sum = 0.0_f64;
     for (c, slot) in constraints.iter().zip(out.iter_mut()) {
         let p = c.penalty(g);
@@ -890,7 +859,7 @@ fn weighted_energy(penalties: &[f64], weights: &[f64]) -> f64 {
         .sum()
 }
 
-fn format_weights(constraints: &[Box<dyn Constraint>], weights: &[f64]) -> Vec<(String, f64)> {
+fn format_weights<B: Bits>(constraints: &[Box<dyn Constraint<B>>], weights: &[f64]) -> Vec<(String, f64)> {
     constraints
         .iter()
         .zip(weights.iter())
@@ -898,7 +867,7 @@ fn format_weights(constraints: &[Box<dyn Constraint>], weights: &[f64]) -> Vec<(
         .collect()
 }
 
-fn verify_all(g: &BitGraph, constraints: &[Box<dyn Constraint>]) -> Vec<Certificate> {
+fn verify_all<B: Bits>(g: &Graph<B>, constraints: &[Box<dyn Constraint<B>>]) -> Vec<Certificate> {
     constraints.iter().map(|c| c.verify(g)).collect()
 }
 
@@ -911,13 +880,13 @@ fn verify_all(g: &BitGraph, constraints: &[Box<dyn Constraint>]) -> Vec<Certific
 ///   by `1.15` (capped at `50.0`), while satisfied constraints decay slightly toward `1.0`.
 /// - Terminates immediately once all constraints have `penalty == 0.0` and all `verify`
 ///   certificates report `satisfied == true`.
-pub fn solve_adaptive(
-    initial: BitGraph,
-    constraints: &[Box<dyn Constraint>],
+pub fn solve_adaptive<B: Bits>(
+    initial: Graph<B>,
+    constraints: &[Box<dyn Constraint<B>>],
     preserve_degrees: bool,
     max_iters: usize,
     seed: u64,
-) -> AdaptiveResult {
+) -> AdaptiveResult<B> {
     let k = constraints.len();
     let mut weights = vec![1.0_f64; k];
     let mut cur_pen = vec![0.0_f64; k];
@@ -1133,6 +1102,7 @@ pub fn solve_adaptive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use crate::builders::regular_circulant;
 
     #[test]

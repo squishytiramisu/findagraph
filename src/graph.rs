@@ -1,5 +1,8 @@
-/// Largest vertex count the solver supports (one `u128` adjacency row per vertex).
-pub const MAX_VERTICES: usize = 128;
+use crate::bits::Bits;
+
+/// Largest vertex count accepted from users. An adjacency matrix this size takes 32 MB, and
+/// memory grows with the square of the vertex count.
+pub const MAX_VERTICES: usize = 16_000;
 
 /// Reject a requested vertex count the solver cannot represent, with a message fit for users.
 pub fn check_vertex_count(n: usize) -> Result<(), String> {
@@ -11,21 +14,24 @@ pub fn check_vertex_count(n: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Compact undirected simple graph using `u128` adjacency bitsets (supports n <= 128).
+/// Undirected simple graph with one [`Bits`] adjacency row per vertex (`n <= B::CAPACITY`).
 /// Gives O(1) edge queries, O(1) 2-switches, and O(1) common-neighbor counts via POPCNT.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BitGraph {
+pub struct Graph<B: Bits> {
     n: usize,
-    adj: Vec<u128>,
+    adj: Vec<B>,
     edges: usize,
 }
 
-impl BitGraph {
+/// Compact graph on up to 128 vertices.
+pub type BitGraph = Graph<u128>;
+
+impl<B: Bits> Graph<B> {
     pub fn empty(n: usize) -> Self {
-        assert!(n <= MAX_VERTICES, "BitGraph currently supports n <= {MAX_VERTICES}");
+        assert!(n <= B::CAPACITY, "this graph type supports n <= {}", B::CAPACITY);
         Self {
             n,
-            adj: vec![0; n],
+            adj: vec![B::ZERO; n],
             edges: 0,
         }
     }
@@ -41,13 +47,13 @@ impl BitGraph {
     }
 
     #[inline]
-    pub fn row(&self, u: usize) -> u128 {
+    pub fn row(&self, u: usize) -> B {
         self.adj[u]
     }
 
     #[inline]
     pub fn has_edge(&self, u: usize, v: usize) -> bool {
-        (self.adj[u] >> v) & 1 == 1
+        self.adj[u].has(v)
     }
 
     #[inline]
@@ -63,8 +69,8 @@ impl BitGraph {
         if u == v || self.has_edge(u, v) {
             return false;
         }
-        self.adj[u] |= 1u128 << v;
-        self.adj[v] |= 1u128 << u;
+        self.adj[u] |= B::bit(v);
+        self.adj[v] |= B::bit(u);
         self.edges += 1;
         true
     }
@@ -73,8 +79,8 @@ impl BitGraph {
         if !self.has_edge(u, v) {
             return false;
         }
-        self.adj[u] &= !(1u128 << v);
-        self.adj[v] &= !(1u128 << u);
+        self.adj[u] &= !B::bit(v);
+        self.adj[v] &= !B::bit(u);
         self.edges -= 1;
         true
     }
@@ -116,11 +122,11 @@ impl BitGraph {
             if u + 1 >= self.n {
                 continue;
             }
-            let mut mask = self.adj[u] & (!0u128 << (u + 1));
-            while mask != 0 {
+            let mut mask = self.adj[u] & B::at_least(u + 1);
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
                 out.push((u, v));
-                mask &= mask - 1;
+                mask.clear_lowest();
             }
         }
         out
@@ -134,13 +140,62 @@ impl BitGraph {
         sum / 3
     }
 
+    /// Number of 4-cycles: every pair of vertices with `c` common neighbors closes `c(c-1)/2`.
     pub fn total_c4(&self) -> usize {
+        // Paths of length two to walk in the sparse count, against row pairs in the dense one.
+        let two_paths: usize = (0..self.n).map(|u| self.degree(u).pow(2)).sum();
+        if two_paths < self.n * self.n / 4 {
+            self.total_c4_sparse()
+        } else {
+            self.total_c4_dense()
+        }
+    }
+
+    fn total_c4_dense(&self) -> usize {
         let mut sum = 0usize;
         for u in 0..self.n {
+            let row_u = self.adj[u];
+            if row_u == B::ZERO {
+                continue;
+            }
             for v in (u + 1)..self.n {
-                let c = self.common_neighbors(u, v);
-                if c >= 2 {
-                    sum += c * (c - 1) / 2;
+                let c = (row_u & self.adj[v]).count_ones() as usize;
+                sum += (c * c.saturating_sub(1)) / 2;
+            }
+        }
+        sum / 2
+    }
+
+    /// Counts common neighbors by walking `u - w - v` paths, so cost follows the edge count
+    /// rather than `n^2`.
+    fn total_c4_sparse(&self) -> usize {
+        let mut starts = Vec::with_capacity(self.n + 1);
+        let mut nbrs = Vec::with_capacity(2 * self.edges);
+        for row in &self.adj {
+            starts.push(nbrs.len());
+            let mut mask = *row;
+            while mask != B::ZERO {
+                nbrs.push(mask.trailing_zeros() as usize);
+                mask.clear_lowest();
+            }
+        }
+        starts.push(nbrs.len());
+
+        let mut sum = 0usize;
+        // `(last u that touched v, common neighbors of u and v found so far)`
+        let mut common = vec![(usize::MAX, 0usize); self.n];
+        for u in 0..self.n {
+            for &w in &nbrs[starts[u]..starts[u + 1]] {
+                for &v in &nbrs[starts[w]..starts[w + 1]] {
+                    if v >= u {
+                        break;
+                    }
+                    let slot = &mut common[v];
+                    if slot.0 != u {
+                        *slot = (u, 0);
+                    }
+                    sum += slot.1;
+                    slot.1 += 1;
                 }
             }
         }
@@ -151,15 +206,15 @@ impl BitGraph {
         if self.n <= 1 {
             return true;
         }
-        let mut visited: u128 = 1;
-        let mut frontier: u128 = 1;
-        while frontier != 0 {
-            let mut next = 0u128;
+        let mut visited = B::bit(0);
+        let mut frontier = B::bit(0);
+        while frontier != B::ZERO {
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= self.adj[u];
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
             visited |= next;
@@ -180,7 +235,7 @@ impl BitGraph {
             while let Some(u) = stack.pop() {
                 let next_c = 3 - color[u];
                 let mut mask = self.adj[u];
-                while mask != 0 {
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     if color[v] == 0 {
                         color[v] = next_c;
@@ -188,7 +243,7 @@ impl BitGraph {
                     } else if color[v] != next_c {
                         return false;
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
         }
@@ -215,7 +270,7 @@ impl BitGraph {
                     break;
                 }
                 let mut mask = self.adj[u];
-                while mask != 0 {
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     if dist[v] == usize::MAX {
                         dist[v] = dist[u] + 1;
@@ -224,7 +279,7 @@ impl BitGraph {
                     } else if parent[u] != v {
                         best = best.min(dist[u] + dist[v] + 1);
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
         }
@@ -249,14 +304,14 @@ impl BitGraph {
                 let u = queue[head];
                 head += 1;
                 let mut mask = self.adj[u];
-                while mask != 0 {
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     if dist[v] == usize::MAX {
                         dist[v] = dist[u] + 1;
                         diam = diam.max(dist[v]);
                         queue.push(v);
                     }
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
             }
             if queue.len() < self.n {

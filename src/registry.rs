@@ -5,7 +5,8 @@
 //! - `props_spectral_chem` (`SPECTRAL_CHEM_PROPERTIES`, 36 properties)
 //! - `props_hard` (`HARD_PROPERTIES`, 34 properties)
 
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::{BitGraph, Graph};
 use crate::props_hard::{eval_hard_bool, eval_hard_num, HARD_PROPERTIES};
 use crate::props_spectral_chem::{
     eval_spectral_chem_bool, eval_spectral_chem_num, SPECTRAL_CHEM_PROPERTIES,
@@ -62,14 +63,14 @@ pub fn property_kind(name: &str) -> Option<PropertyKind> {
 }
 
 /// Evaluate a numeric property by name across all registered modules.
-pub fn eval_num(g: &BitGraph, name: &str) -> Option<f64> {
+pub fn eval_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     eval_structural_num(g, name)
         .or_else(|| eval_spectral_chem_num(g, name))
         .or_else(|| eval_hard_num(g, name))
 }
 
 /// Evaluate a boolean property by name across all registered modules.
-pub fn eval_bool(g: &BitGraph, name: &str) -> Option<bool> {
+pub fn eval_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     eval_structural_bool(g, name)
         .or_else(|| eval_spectral_chem_bool(g, name))
         .or_else(|| eval_hard_bool(g, name))

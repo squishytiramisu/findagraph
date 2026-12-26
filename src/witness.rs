@@ -1,20 +1,12 @@
 use crate::builders::Rng;
-use crate::graph::BitGraph;
-
-#[inline]
-fn all_vertices_mask(n: usize) -> u128 {
-    if n == 128 {
-        !0u128
-    } else {
-        (1u128 << n) - 1
-    }
-}
+use crate::bits::Bits;
+use crate::graph::Graph;
 
 /// Returns `true` if `g` contains a clique of size `k`.
 ///
 /// Uses bitset branch-and-bound with candidate-size pruning and exits
 /// immediately upon finding a clique of size `k`.
-pub fn has_clique_of_size(g: &BitGraph, k: usize) -> bool {
+pub fn has_clique_of_size<B: Bits>(g: &Graph<B>, k: usize) -> bool {
     let n = g.n();
     if k == 0 {
         return true;
@@ -30,27 +22,27 @@ pub fn has_clique_of_size(g: &BitGraph, k: usize) -> bool {
     }
     if k == 3 {
         for u in 0..n {
-            let mut nbrs = g.row(u) & (!0u128 << (u + 1));
-            while nbrs != 0 {
+            let mut nbrs = g.row(u) & B::at_least(u + 1);
+            while nbrs != B::ZERO {
                 let v = nbrs.trailing_zeros() as usize;
-                if (g.row(u) & g.row(v)) != 0 {
+                if (g.row(u) & g.row(v)) != B::ZERO {
                     return true;
                 }
-                nbrs &= nbrs - 1;
+                nbrs.clear_lowest();
             }
         }
         return false;
     }
-    search_clique_of_size(g, all_vertices_mask(n), k)
+    search_clique_of_size(g, B::first(n), k)
 }
 
-fn search_clique_of_size(g: &BitGraph, mut cand: u128, needed: usize) -> bool {
+fn search_clique_of_size<B: Bits>(g: &Graph<B>, mut cand: B, needed: usize) -> bool {
     if needed == 0 {
         return true;
     }
     while (cand.count_ones() as usize) >= needed {
         let v = cand.trailing_zeros() as usize;
-        cand &= !(1u128 << v);
+        cand &= !B::bit(v);
         if needed == 1 {
             return true;
         }
@@ -64,7 +56,7 @@ fn search_clique_of_size(g: &BitGraph, mut cand: u128, needed: usize) -> bool {
 }
 
 /// Returns the exact clique number ω(g) (size of the largest clique).
-pub fn clique_number(g: &BitGraph) -> usize {
+pub fn clique_number<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
@@ -73,13 +65,13 @@ pub fn clique_number(g: &BitGraph) -> usize {
         return 1;
     }
     let mut best = 2usize;
-    let all = all_vertices_mask(n);
+    let all = B::first(n);
     max_clique_bnb(g, all, 0, &mut best);
     best
 }
 
-fn max_clique_bnb(g: &BitGraph, mut cand: u128, size: usize, best: &mut usize) {
-    if cand == 0 {
+fn max_clique_bnb<B: Bits>(g: &Graph<B>, mut cand: B, size: usize, best: &mut usize) {
+    if cand == B::ZERO {
         if size > *best {
             *best = size;
         }
@@ -87,9 +79,9 @@ fn max_clique_bnb(g: &BitGraph, mut cand: u128, size: usize, best: &mut usize) {
     }
     while size + (cand.count_ones() as usize) > *best {
         let v = cand.trailing_zeros() as usize;
-        cand &= !(1u128 << v);
+        cand &= !B::bit(v);
         let next = cand & g.row(v);
-        if next == 0 {
+        if next == B::ZERO {
             if size + 1 > *best {
                 *best = size + 1;
             }
@@ -100,12 +92,12 @@ fn max_clique_bnb(g: &BitGraph, mut cand: u128, size: usize, best: &mut usize) {
 }
 
 /// Returns the exact independence number α(g) via `clique_number` of the complement graph.
-pub fn independence_number(g: &BitGraph) -> usize {
+pub fn independence_number<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
     }
-    let mut comp = BitGraph::empty(n);
+    let mut comp: Graph<B> = Graph::empty(n);
     for u in 0..n {
         for v in (u + 1)..n {
             if !g.has_edge(u, v) {
@@ -118,7 +110,7 @@ pub fn independence_number(g: &BitGraph) -> usize {
 
 /// Returns a valid proper `k`-coloring of `g` if one exists, using DSATUR backtracking
 /// with bitset saturation tracking and color symmetry breaking.
-pub fn is_k_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
+pub fn is_k_colorable<B: Bits>(g: &Graph<B>, k: usize) -> Option<Vec<usize>> {
     let n = g.n();
     if n == 0 {
         return Some(Vec::new());
@@ -135,8 +127,8 @@ pub fn is_k_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
 
     let degrees = g.degrees();
     let mut colors = vec![usize::MAX; n];
-    let mut sat_mask = vec![0u128; n];
-    let all = all_vertices_mask(n);
+    let mut sat_mask = vec![B::ZERO; n];
+    let all = B::first(n);
 
     if dsatur_backtrack(g, k, &degrees, all, 0, &mut colors, &mut sat_mask) {
         Some(colors)
@@ -145,16 +137,16 @@ pub fn is_k_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
     }
 }
 
-fn dsatur_backtrack(
-    g: &BitGraph,
+fn dsatur_backtrack<B: Bits>(
+    g: &Graph<B>,
     k: usize,
     degrees: &[usize],
-    uncolored: u128,
+    uncolored: B,
     num_used: usize,
     colors: &mut [usize],
-    sat_mask: &mut [u128],
+    sat_mask: &mut [B],
 ) -> bool {
-    if uncolored == 0 {
+    if uncolored == B::ZERO {
         return true;
     }
 
@@ -164,7 +156,7 @@ fn dsatur_backtrack(
     let mut best_deg = 0usize;
     let mut first = true;
     let mut rem = uncolored;
-    while rem != 0 {
+    while rem != B::ZERO {
         let u = rem.trailing_zeros() as usize;
         let sat = sat_mask[u].count_ones();
         let deg = degrees[u];
@@ -174,7 +166,7 @@ fn dsatur_backtrack(
             best_sat = sat;
             best_deg = deg;
         }
-        rem &= rem - 1;
+        rem.clear_lowest();
     }
 
     // Immediate dead-end if saturation already covers all k colors.
@@ -182,26 +174,26 @@ fn dsatur_backtrack(
         return false;
     }
 
-    let next_uncolored = uncolored & !(1u128 << best_u);
+    let next_uncolored = uncolored & !B::bit(best_u);
     let max_c = num_used.min(k - 1);
     let forbidden = sat_mask[best_u];
 
     for c in 0..=max_c {
-        let bit = 1u128 << c;
-        if (forbidden & bit) != 0 {
+        let bit = B::bit(c);
+        if (forbidden & bit) != B::ZERO {
             continue;
         }
         colors[best_u] = c;
 
-        let mut changed: u128 = 0;
+        let mut changed: B = B::ZERO;
         let mut nbrs = g.row(best_u) & next_uncolored;
-        while nbrs != 0 {
+        while nbrs != B::ZERO {
             let v = nbrs.trailing_zeros() as usize;
-            if (sat_mask[v] & bit) == 0 {
+            if (sat_mask[v] & bit) == B::ZERO {
                 sat_mask[v] |= bit;
-                changed |= 1u128 << v;
+                changed |= B::bit(v);
             }
-            nbrs &= nbrs - 1;
+            nbrs.clear_lowest();
         }
 
         let next_used = if c == num_used { num_used + 1 } else { num_used };
@@ -210,10 +202,10 @@ fn dsatur_backtrack(
         }
 
         let mut ch = changed;
-        while ch != 0 {
+        while ch != B::ZERO {
             let v = ch.trailing_zeros() as usize;
             sat_mask[v] &= !bit;
-            ch &= ch - 1;
+            ch.clear_lowest();
         }
     }
 
@@ -222,7 +214,7 @@ fn dsatur_backtrack(
 }
 
 /// Returns the exact chromatic number χ(g): the smallest `k` for which `is_k_colorable(g, k)` returns `Some`.
-pub fn chromatic_number(g: &BitGraph) -> usize {
+pub fn chromatic_number<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     if n == 0 {
         return 0;
@@ -247,19 +239,19 @@ pub fn chromatic_number(g: &BitGraph) -> usize {
 /// - `2n`: apex vertex (connected to all shadow vertices `n..2n`)
 ///
 /// Preserves triangle-freeness (ω = 2) while strictly increasing χ by 1.
-pub fn mycielski(g: &BitGraph) -> BitGraph {
+pub fn mycielski<B: Bits>(g: &Graph<B>) -> Graph<B> {
     let n = g.n();
     let total = 2 * n + 1;
-    let mut out = BitGraph::empty(total);
+    let mut out = Graph::empty(total);
 
     for u in 0..n {
-        let mut nbrs = g.row(u) & (!0u128 << (u + 1));
-        while nbrs != 0 {
+        let mut nbrs = g.row(u) & B::at_least(u + 1);
+        while nbrs != B::ZERO {
             let v = nbrs.trailing_zeros() as usize;
             out.add_edge(u, v);
             out.add_edge(u, n + v);
             out.add_edge(v, n + u);
-            nbrs &= nbrs - 1;
+            nbrs.clear_lowest();
         }
     }
 
@@ -272,7 +264,7 @@ pub fn mycielski(g: &BitGraph) -> BitGraph {
 }
 
 /// Counts cliques of exact size `size` contained in the vertex bitset `cand`.
-fn count_cliques(adj: &[u128], mut cand: u128, size: usize) -> usize {
+fn count_cliques<B: Bits>(adj: &[B], mut cand: B, size: usize) -> usize {
     if size == 0 {
         return 1;
     }
@@ -285,9 +277,9 @@ fn count_cliques(adj: &[u128], mut cand: u128, size: usize) -> usize {
     }
     if size == 2 {
         let mut total = 0usize;
-        while cand != 0 {
+        while cand != B::ZERO {
             let w = cand.trailing_zeros() as usize;
-            cand &= !(1u128 << w);
+            cand &= !B::bit(w);
             total += (adj[w] & cand).count_ones() as usize;
         }
         return total;
@@ -295,7 +287,7 @@ fn count_cliques(adj: &[u128], mut cand: u128, size: usize) -> usize {
     let mut total = 0usize;
     while (cand.count_ones() as usize) >= size {
         let w = cand.trailing_zeros() as usize;
-        cand &= !(1u128 << w);
+        cand &= !B::bit(w);
         let next = cand & adj[w];
         if (next.count_ones() as usize) >= size - 1 {
             total += count_cliques(adj, next, size - 1);
@@ -309,19 +301,19 @@ fn count_cliques(adj: &[u128], mut cand: u128, size: usize) -> usize {
 ///
 /// Minimizes the total count of forbidden cliques of size `max_clique + 1` and
 /// forbidden independent sets of size `max_indep + 1` using O(1)-amortized bitset delta updates.
-pub fn find_ramsey_witness(
+pub fn find_ramsey_witness<B: Bits>(
     n: usize,
     max_clique: usize,
     max_indep: usize,
     max_iters: usize,
     seed: u64,
-) -> Option<BitGraph> {
+) -> Option<Graph<B>> {
     if n == 0 {
-        return Some(BitGraph::empty(0));
+        return Some(Graph::empty(0));
     }
     let forbid_c = max_clique + 1;
     let forbid_i = max_indep + 1;
-    let all = all_vertices_mask(n);
+    let all = B::first(n);
 
     // Precompute all unordered vertex pairs (u, v) with u < v.
     let mut pairs = Vec::with_capacity(n * (n.saturating_sub(1)) / 2);
@@ -331,7 +323,7 @@ pub fn find_ramsey_witness(
         }
     }
     if pairs.is_empty() {
-        let g = BitGraph::empty(n);
+        let g = Graph::empty(n);
         return if clique_number(&g) <= max_clique && independence_number(&g) <= max_indep {
             Some(g)
         } else {
@@ -340,20 +332,20 @@ pub fn find_ramsey_witness(
     }
 
     let mut rng = Rng::new(seed);
-    let mut adj = vec![0u128; n];
-    let mut comp = vec![0u128; n];
+    let mut adj = vec![B::ZERO; n];
+    let mut comp = vec![B::ZERO; n];
     for u in 0..n {
-        comp[u] = all & !(1u128 << u);
+        comp[u] = all & !B::bit(u);
     }
 
     // Bias initial density slightly lower when forbidding small cliques (e.g. triangles).
     let init_p = if max_clique <= 2 { 0.35 } else { 0.5 };
     for &(u, v) in &pairs {
         if rng.next_f64() < init_p {
-            adj[u] |= 1u128 << v;
-            adj[v] |= 1u128 << u;
-            comp[u] &= !(1u128 << v);
-            comp[v] &= !(1u128 << u);
+            adj[u] |= B::bit(v);
+            adj[v] |= B::bit(u);
+            comp[u] &= !B::bit(v);
+            comp[v] &= !B::bit(u);
         }
     }
 
@@ -374,7 +366,7 @@ pub fn find_ramsey_witness(
         let temp = t_start * (t_min / t_start).powf(phase);
 
         let (u, v) = pairs[rng.next_usize(pairs.len())];
-        let edge_exists = ((adj[u] >> v) & 1) == 1;
+        let edge_exists = adj[u].has(v);
 
         let dc = count_cliques(&adj, adj[u] & adj[v], forbid_c.saturating_sub(2)) as isize;
         let di = count_cliques(&comp, comp[u] & comp[v], forbid_i.saturating_sub(2)) as isize;
@@ -388,8 +380,8 @@ pub fn find_ramsey_witness(
 
         let accept = delta_e <= 0 || rng.next_f64() < (-(delta_e as f64) / temp).exp();
         if accept {
-            let bu = 1u128 << u;
-            let bv = 1u128 << v;
+            let bu = B::bit(u);
+            let bv = B::bit(v);
             if edge_exists {
                 adj[u] &= !bv;
                 adj[v] &= !bu;
@@ -412,14 +404,14 @@ pub fn find_ramsey_witness(
     None
 }
 
-fn graph_from_adj(n: usize, adj: &[u128]) -> BitGraph {
-    let mut g = BitGraph::empty(n);
+fn graph_from_adj<B: Bits>(n: usize, adj: &[B]) -> Graph<B> {
+    let mut g = Graph::empty(n);
     for u in 0..n {
-        let mut mask = adj[u] & (!0u128 << (u + 1));
-        while mask != 0 {
+        let mut mask = adj[u] & B::at_least(u + 1);
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             g.add_edge(u, v);
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
     g
@@ -428,6 +420,7 @@ fn graph_from_adj(n: usize, adj: &[u128]) -> BitGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
 
     fn cycle(n: usize) -> BitGraph {
         let mut g = BitGraph::empty(n);
@@ -512,7 +505,7 @@ mod tests {
 
     #[test]
     fn benchmark_b9_ramsey_r35_witness() {
-        let witness = find_ramsey_witness(13, 2, 4, 200_000, 42)
+        let witness = find_ramsey_witness::<u128>(13, 2, 4, 200_000, 42)
             .expect("should find R(3,5) > 13 witness graph on 13 vertices");
         assert_eq!(witness.n(), 13);
         assert!(clique_number(&witness) <= 2, "witness contains a triangle");

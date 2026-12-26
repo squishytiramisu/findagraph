@@ -1,9 +1,10 @@
 use crate::builders::{regular_circulant, Rng};
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 
 /// Exact O(n + m) check using iterative Tarjan bridge-finding DFS:
 /// returns `true` iff `g` is connected and removing any single edge leaves `g` connected.
-pub fn is_bridgeless(g: &BitGraph) -> bool {
+pub fn is_bridgeless<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return true;
@@ -12,11 +13,11 @@ pub fn is_bridgeless(g: &BitGraph) -> bool {
         return false;
     }
 
-    let mut disc = [0u16; 128];
-    let mut low = [0u16; 128];
-    let mut parent = [u8::MAX; 128];
-    let mut iter_mask = [0u128; 128];
-    let mut stack = [0u8; 128];
+    let mut disc = vec![0u16; n];
+    let mut low = vec![0u16; n];
+    let mut parent = vec![u16::MAX; n];
+    let mut iter_mask = vec![B::ZERO; n];
+    let mut stack = vec![0u16; n];
     let mut timer = 1u16;
     let mut top = 0usize;
 
@@ -30,19 +31,19 @@ pub fn is_bridgeless(g: &BitGraph) -> bool {
     while top > 0 {
         let u = stack[top - 1] as usize;
         let mask = iter_mask[u];
-        if mask != 0 {
+        if mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
-            iter_mask[u] = mask & (mask - 1);
+            iter_mask[u] = mask.without_lowest();
             if v == parent[u] as usize {
                 continue;
             }
             if disc[v] == 0 {
-                parent[v] = u as u8;
+                parent[v] = u as u16;
                 disc[v] = timer;
                 low[v] = timer;
                 timer += 1;
                 iter_mask[v] = g.row(v);
-                stack[top] = v as u8;
+                stack[top] = v as u16;
                 top += 1;
             } else if disc[v] < low[u] {
                 low[u] = disc[v];
@@ -65,8 +66,8 @@ pub fn is_bridgeless(g: &BitGraph) -> bool {
 }
 
 /// Returns a proper `k`-edge-coloring (one color in `0..k` per edge in `g.edge_list()` order)
-/// if one exists, using MRV (most-constrained-edge) backtracking with `u128` bitmask tracking.
-pub fn is_k_edge_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
+/// if one exists, using MRV (most-constrained-edge) backtracking with bitmask tracking.
+pub fn is_k_edge_colorable<B: Bits>(g: &Graph<B>, k: usize) -> Option<Vec<usize>> {
     let edges = g.edge_list();
     if edges.is_empty() {
         return Some(Vec::new());
@@ -89,16 +90,16 @@ pub fn is_k_edge_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
         return None;
     }
 
-    let all_colors: u128 = if k >= 128 { !0u128 } else { (1u128 << k) - 1 };
+    let all_colors: B = B::first(k);
     let mut colors = vec![usize::MAX; edges.len()];
-    let mut used = [0u128; 128];
+    let mut used = vec![B::ZERO; n];
     let mut unassigned = Vec::with_capacity(edges.len());
 
     // Symmetry breaking: fix colors of edges incident to a maximum-degree vertex to 0..deg.
     let mut next_c = 0usize;
     for (idx, &(u, v)) in edges.iter().enumerate() {
         if u == max_v || v == max_v {
-            let bit = 1u128 << next_c;
+            let bit = B::bit(next_c);
             colors[idx] = next_c;
             used[u] |= bit;
             used[v] |= bit;
@@ -115,12 +116,12 @@ pub fn is_k_edge_colorable(g: &BitGraph, k: usize) -> Option<Vec<usize>> {
     }
 }
 
-fn edge_color_bt(
+fn edge_color_bt<B: Bits>(
     edges: &[(usize, usize)],
     colors: &mut [usize],
-    used: &mut [u128; 128],
+    used: &mut [B],
     unassigned: &mut [usize],
-    all_colors: u128,
+    all_colors: B,
 ) -> bool {
     let rem = unassigned.len();
     if rem == 0 {
@@ -129,7 +130,7 @@ fn edge_color_bt(
 
     // MRV: pick the unassigned edge with the fewest available colors.
     let mut best_pos = 0usize;
-    let mut best_avail = 0u128;
+    let mut best_avail = B::ZERO;
     let mut best_count = u32::MAX;
 
     for (pos, &idx) in unassigned.iter().enumerate() {
@@ -154,9 +155,9 @@ fn edge_color_bt(
     let edge_idx = unassigned[last];
     let (u, v) = edges[edge_idx];
     let mut mask = best_avail;
-    while mask != 0 {
+    while mask != B::ZERO {
         let c = mask.trailing_zeros() as usize;
-        let bit = 1u128 << c;
+        let bit = B::bit(c);
         colors[edge_idx] = c;
         used[u] |= bit;
         used[v] |= bit;
@@ -168,21 +169,22 @@ fn edge_color_bt(
         used[u] ^= bit;
         used[v] ^= bit;
         colors[edge_idx] = usize::MAX;
-        mask &= mask - 1;
+        mask.clear_lowest();
     }
     unassigned.swap(best_pos, last);
 
     false
 }
 
-/// Fast zero-allocation boolean 3-edge-colorability test for graphs with `Δ <= 3`.
-fn is_3_edge_colorable_bool(g: &BitGraph) -> bool {
+/// Fast boolean 3-edge-colorability test for graphs with `Δ <= 3`, using byte-sized indices when
+/// the graph is small enough.
+fn is_3_edge_colorable_bool<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     let m = g.m();
     if m == 0 {
         return true;
     }
-    if m > 192 {
+    if m > 192 || n > 128 {
         return is_k_edge_colorable(g, 3).is_some();
     }
     let mut max_deg = 0usize;
@@ -201,14 +203,14 @@ fn is_3_edge_colorable_bool(g: &BitGraph) -> bool {
     let mut edges = [(0u8, 0u8); 192];
     let mut unassigned = [0u8; 192];
     let mut rem = 0usize;
-    let mut used = [0u8; 128];
+    let mut used = vec![0u8; n];
     let mut next_c = 0u8;
     for u in 0..n {
         if u + 1 >= n {
             continue;
         }
-        let mut mask = g.row(u) & (!0u128 << (u + 1));
-        while mask != 0 {
+        let mut mask = g.row(u) & B::at_least(u + 1);
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if u == max_v || v == max_v {
                 let bit = 1u8 << next_c;
@@ -220,11 +222,11 @@ fn is_3_edge_colorable_bool(g: &BitGraph) -> bool {
                 unassigned[rem] = rem as u8;
                 rem += 1;
             }
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
 
-    fn bt3(edges: &[(u8, u8); 192], used: &mut [u8; 128], un: &mut [u8]) -> bool {
+    fn bt3(edges: &[(u8, u8); 192], used: &mut [u8], un: &mut [u8]) -> bool {
         let rem = un.len();
         if rem == 0 {
             return true;
@@ -272,7 +274,7 @@ fn is_3_edge_colorable_bool(g: &BitGraph) -> bool {
 }
 
 /// Returns the chromatic index `χ'(g)` (`Δ` or `Δ + 1` per Vizing's theorem).
-pub fn chromatic_index(g: &BitGraph) -> usize {
+pub fn chromatic_index<B: Bits>(g: &Graph<B>) -> usize {
     let max_deg = (0..g.n()).map(|u| g.degree(u)).max().unwrap_or(0);
     if max_deg == 0 {
         return 0;
@@ -289,14 +291,14 @@ pub fn chromatic_index(g: &BitGraph) -> usize {
     }
 }
 
-fn short_cycle_penalty(g: &BitGraph) -> usize {
+fn short_cycle_penalty<B: Bits>(g: &Graph<B>) -> usize {
     g.total_triangles() * 3 + g.total_c4()
 }
 
 /// Searches connected cubic (3-regular) bridgeless graphs via degree-preserving
 /// `two_switch` mutations for a snark (`χ' == 4`).
-pub fn find_snark(n: usize, max_iters: usize, seed: u64) -> Option<BitGraph> {
-    if n < 4 || n > 128 || n % 2 != 0 {
+pub fn find_snark<B: Bits>(n: usize, max_iters: usize, seed: u64) -> Option<Graph<B>> {
+    if n < 4 || n > B::CAPACITY || n % 2 != 0 {
         return None;
     }
 
@@ -364,6 +366,7 @@ pub fn find_snark(n: usize, max_iters: usize, seed: u64) -> Option<BitGraph> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
 
     #[test]
     fn k4_is_bridgeless_and_3_edge_colorable() {
@@ -408,7 +411,7 @@ mod tests {
 
     #[test]
     fn benchmark_b7_find_snark_n10() {
-        let g = find_snark(10, 50_000, 42).expect("should find Petersen snark for n=10");
+        let g = find_snark::<u128>(10, 50_000, 42).expect("should find Petersen snark for n=10");
         assert_eq!(g.n(), 10);
         assert!(g.is_connected());
         assert!(g.degrees().into_iter().all(|d| d == 3));
