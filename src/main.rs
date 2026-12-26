@@ -2,9 +2,9 @@ use std::env;
 use findagraph::adaptive::{solve_adaptive, Constraint};
 use findagraph::builders::{seed_for_spec, Rng};
 use findagraph::cli::{format_result, parse_spec};
-use findagraph::conjecture::{find_min_n, find_smallest_counterexample, format_conjecture, ConjectureOutcome};
+use findagraph::conjecture::{find_formula_counterexample, find_min_n, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
-use findagraph::formula::{eval_formula, parse_formula, FormulaConstraint};
+use findagraph::formula::FormulaConstraint;
 use findagraph::graph::BitGraph;
 use findagraph::graph6::{decode_graph6, encode_graph6};
 use findagraph::query_planner::{compile_plan, explain_plan};
@@ -187,23 +187,16 @@ fn main() {
         }
         let assume_query = inject_n_if_missing(&raw_assume, min_n);
         let spec = parse_spec(&assume_query).unwrap_or_else(|e| usage_error(&e));
-        let claim_expr = parse_formula(&claim_str)
+        let search = find_formula_counterexample(min_n, max_n, &spec, &claim_str, 100_000, 42)
             .unwrap_or_else(|e| usage_error(&format!("invalid claim formula: {e}")));
-        let outcome = find_smallest_counterexample(
-            min_n,
-            max_n,
-            &spec,
-            |g| match eval_formula(g, &claim_expr) {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(format!("claim '{claim_str}' is false")),
-                Err(e) => Err(e),
-            },
-            100_000,
-            42,
-        );
-        print!("{}", format_conjecture(&outcome));
-        if let ConjectureOutcome::Counterexample { graph, .. } = &outcome {
+        print!("{}", format_conjecture(&search.outcome));
+        if let ConjectureOutcome::Counterexample { graph, .. } = &search.outcome {
             println!("graph6: {}", encode_graph6(graph));
+        } else if let Some(reason) = &search.undefined_reason {
+            println!(
+                "  note: the claim was undefined in {} checks, which were skipped (first reason: {reason})",
+                search.undefined_checks
+            );
         }
         return;
     }
