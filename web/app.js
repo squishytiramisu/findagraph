@@ -5,6 +5,7 @@
  */
 
 import {
+  MAX_N,
   addEdge,
   cloneGraph,
   complement,
@@ -933,6 +934,10 @@ function propConstraintToFormula(c) {
   return `${c.propId} ${c.op} ${c.target}`;
 }
 
+function tooLargeMessage(n) {
+  return `n=${n} is too large: the web app is limited to ${MAX_N} vertices`;
+}
+
 function updateBaseConstraintHint() {
   const el = $('base-constraint-hint');
   if (!el) return;
@@ -945,6 +950,11 @@ function updateBaseConstraintHint() {
   el.dataset.warn = 'false';
   if (n === undefined || n < 2) {
     el.textContent = 'Enter n ≥ 2';
+    el.dataset.warn = 'true';
+    return;
+  }
+  if (n > MAX_N) {
+    el.textContent = tooLargeMessage(n);
     el.dataset.warn = 'true';
     return;
   }
@@ -1207,6 +1217,15 @@ function startSynthesizer() {
   const spec = readConstraintsFromForm();
   const cfg = readSolverSettings();
   const hasCustom = state.activeFormulas.length > 0 || state.activePropConstraints.length > 0;
+
+  // Both engines would otherwise work on a different size than the one asked for.
+  if (spec.n > MAX_N) {
+    const msg = tooLargeMessage(spec.n);
+    renderUnsatProofCard(null);
+    setSynthStatus('error', msg, 0, null, null);
+    showToast(msg, 3200);
+    return;
+  }
 
   // Prefer the real optimized Rust WASM engine whenever loaded.
   if (isWasmReady()) {

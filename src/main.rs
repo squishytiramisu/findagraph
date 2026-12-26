@@ -5,8 +5,9 @@ use findagraph::cli::{format_result, parse_spec};
 use findagraph::conjecture::{find_min_n, find_smallest_counterexample, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
 use findagraph::formula::{eval_formula, parse_formula, FormulaConstraint};
-use findagraph::graph::BitGraph;
+use findagraph::graph::{check_vertex_count, BitGraph};
 use findagraph::graph6::{decode_graph6, encode_graph6};
+use findagraph::propagator::check_feasibility;
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category};
 use findagraph::schema::Spec;
@@ -89,6 +90,11 @@ fn usage_error(msg: &str) -> ! {
     std::process::exit(1);
 }
 
+/// Exit with a clear error if `n` is larger than the solver supports.
+fn require_vertex_count(n: usize) {
+    check_vertex_count(n).unwrap_or_else(|e| usage_error(&e));
+}
+
 fn inject_n_if_missing(raw_query: &str, n: usize) -> String {
     let has_n = raw_query
         .split(|c: char| c.is_whitespace() || c == ',')
@@ -141,6 +147,7 @@ fn main() {
             usage_error("--formula requires <n> <formula>");
         }
         let n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <n> vertex count"));
+        require_vertex_count(n);
         let formula_str = args[2..].join(" ");
         let fcs = FormulaConstraint::split_conjuncts(&formula_str)
             .unwrap_or_else(|e| usage_error(&format!("invalid formula: {e}")));
@@ -175,6 +182,7 @@ fn main() {
         }
         let min_n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <min_n> vertex count"));
         let max_n: usize = args[2].parse().unwrap_or_else(|_| usage_error("invalid <max_n> vertex count"));
+        require_vertex_count(min_n.max(max_n));
         let claim_pos = args[3..]
             .iter()
             .position(|a| a == "--claim")
@@ -214,6 +222,7 @@ fn main() {
         }
         let min_n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <min> vertex count"));
         let max_n: usize = args[2].parse().unwrap_or_else(|_| usage_error("invalid <max> vertex count"));
+        require_vertex_count(min_n.max(max_n));
         let raw_query = args[3..].join(" ");
         let query = inject_n_if_missing(&raw_query, min_n);
         let spec = parse_spec(&query).unwrap_or_else(|e| usage_error(&e));
@@ -239,6 +248,10 @@ fn main() {
 
     match parse_spec(&query) {
         Ok(spec) => {
+            // Impossibility proofs hold at any size, so only reject sizes that need a search.
+            if check_feasibility(&spec).is_none() {
+                require_vertex_count(spec.n);
+            }
             if explain_only {
                 println!("{}", explain_plan(&compile_plan(&spec)));
             } else if adaptive_mode {

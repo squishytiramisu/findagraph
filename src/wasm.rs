@@ -20,6 +20,9 @@ use crate::registry::{all_properties, eval_bool, eval_num};
 use crate::schema::{Certificate, SearchResult, Spec};
 use crate::spectral::adjacency_spectrum;
 
+/// Largest vertex count the web app accepts. Matches `MAX_N` in `web/engine.js`.
+const MAX_WEB_VERTICES: usize = 64;
+
 thread_local! {
     static RESULT_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
@@ -292,7 +295,7 @@ struct ParsedRequest {
     formulas: Vec<String>,
 }
 
-fn parse_request(req: &str) -> ParsedRequest {
+fn parse_request(req: &str) -> Result<ParsedRequest, String> {
     let mut pr = ParsedRequest {
         n: 10,
         regular: None,
@@ -326,9 +329,16 @@ fn parse_request(req: &str) -> ParsedRequest {
         }
         match k {
             "n" => {
-                if let Ok(x) = v.parse::<usize>() {
-                    pr.n = x.clamp(0, 64);
+                // Parse as `u64`: `usize` is only 32 bits on wasm.
+                let n: u64 = v
+                    .parse()
+                    .map_err(|_| format!("invalid vertex count n={v}"))?;
+                if n > MAX_WEB_VERTICES as u64 {
+                    return Err(format!(
+                        "n={n} is too large: the web app is limited to {MAX_WEB_VERTICES} vertices"
+                    ));
                 }
+                pr.n = n as usize;
             }
             "regular" => pr.regular = v.parse::<usize>().ok(),
             "m" => pr.target_m = v.parse::<usize>().ok(),
@@ -360,7 +370,7 @@ fn parse_request(req: &str) -> ParsedRequest {
             _ => {}
         }
     }
-    pr
+    Ok(pr)
 }
 
 /// Extract simple positive top-level conjuncts from formula strings so the
@@ -530,7 +540,13 @@ pub unsafe extern "C" fn wasm_check_feasibility(ptr: *const u8, len: usize) -> i
             return 0;
         }
     };
-    let pr = parse_request(req);
+    let pr = match parse_request(req) {
+        Ok(pr) => pr,
+        Err(e) => {
+            write_error_json(&e);
+            return 0;
+        }
+    };
     let spec = build_spec(&pr);
     if let Some(SearchResult::Unsat {
         reason,
@@ -563,7 +579,13 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
         }
     };
 
-    let pr = parse_request(req);
+    let pr = match parse_request(req) {
+        Ok(pr) => pr,
+        Err(e) => {
+            write_error_json(&e);
+            return 0;
+        }
+    };
     let n = pr.n;
     let regular = pr.regular;
     let target_m = pr.target_m;
@@ -731,4 +753,44 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
     out.push('}');
     set_result(out.into_bytes());
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(f: unsafe extern "C" fn(*const u8, usize) -> i32, req: &str) -> (i32, String) {
+        let status = unsafe { f(req.as_ptr(), req.len()) };
+        let json = RESULT_BUF.with(|buf| String::from_utf8(buf.borrow().clone()).unwrap());
+        (status, json)
+    }
+
+    #[test]
+    fn oversized_n_is_an_error_not_a_smaller_graph() {
+        for n in ["65", "130", "5000000000"] {
+            let req = format!("n={n}\nregular=2\nconnected=1");
+            for f in [wasm_synthesize, wasm_check_feasibility] {
+                let (status, json) = call(f, &req);
+                assert_eq!(status, 0, "{json}");
+                assert!(json.contains("\"ok\":false"), "{json}");
+                assert!(json.contains(&format!("n={n} is too large")), "{json}");
+                assert!(json.contains("limited to 64 vertices"), "{json}");
+            }
+        }
+    }
+
+    #[test]
+    fn unparsable_n_is_an_error_not_the_default() {
+        let (status, json) = call(wasm_synthesize, "n=-3\nconnected=1");
+        assert_eq!(status, 0);
+        assert!(json.contains("invalid vertex count n=-3"), "{json}");
+    }
+
+    #[test]
+    fn largest_web_n_is_accepted() {
+        // Feasibility only: synthesis also evaluates every property, which is slow at this size.
+        let (status, json) = call(wasm_check_feasibility, "n=64\nregular=2\nconnected=1");
+        assert_eq!(status, 1, "{json}");
+        assert!(json.contains("\"unsat\":false"), "{json}");
+    }
 }

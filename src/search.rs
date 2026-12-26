@@ -5,7 +5,7 @@ use crate::adaptive::{
     MinGirthConstraint, MinSpectralGapConstraint, PlanarConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{seed_for_spec, Rng};
-use crate::graph::BitGraph;
+use crate::graph::{check_vertex_count, BitGraph};
 use crate::propagator::check_feasibility;
 use crate::schema::{Certificate, SearchResult, Spec};
 
@@ -614,9 +614,20 @@ fn build_adaptive_constraints(spec: &Spec) -> (Vec<Box<dyn Constraint>>, bool) {
 }
 
 /// Solve a graph specification via feasibility propagation, adaptive GLS/SA, and multi-restart simulated annealing.
+///
+/// Impossibility proofs work for any `n`, but only sizes accepted by [`check_vertex_count`] are
+/// searched. Larger ones return `BudgetExhausted` with the size error in `violated`.
 pub fn solve(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult {
     if let Some(unsat) = check_feasibility(spec) {
         return unsat;
+    }
+    if let Err(msg) = check_vertex_count(spec.n) {
+        return SearchResult::BudgetExhausted {
+            iterations: 0,
+            best_graph: None,
+            best_energy: f64::INFINITY,
+            violated: vec![msg],
+        };
     }
 
     let preserve_degrees = spec.regular.is_some() || spec.degree_seq.is_some();

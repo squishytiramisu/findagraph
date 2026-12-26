@@ -21,6 +21,6 @@ pub mod search;
 pub mod snark;
 pub mod spectral;
 pub mod topology;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub mod wasm;
 pub mod witness;

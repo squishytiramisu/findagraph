@@ -1,3 +1,16 @@
+/// Largest vertex count the solver supports (one `u128` adjacency row per vertex).
+pub const MAX_VERTICES: usize = 128;
+
+/// Reject a requested vertex count the solver cannot represent, with a message fit for users.
+pub fn check_vertex_count(n: usize) -> Result<(), String> {
+    if n > MAX_VERTICES {
+        return Err(format!(
+            "n={n} is too large: graphs are limited to {MAX_VERTICES} vertices"
+        ));
+    }
+    Ok(())
+}
+
 /// Compact undirected simple graph using `u128` adjacency bitsets (supports n <= 128).
 /// Gives O(1) edge queries, O(1) 2-switches, and O(1) common-neighbor counts via POPCNT.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,7 +22,7 @@ pub struct BitGraph {
 
 impl BitGraph {
     pub fn empty(n: usize) -> Self {
-        assert!(n <= 128, "BitGraph currently supports n <= 128");
+        assert!(n <= MAX_VERTICES, "BitGraph currently supports n <= {MAX_VERTICES}");
         Self {
             n,
             adj: vec![0; n],
