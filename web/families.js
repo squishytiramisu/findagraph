@@ -18,9 +18,10 @@ import {
   regularBipartite,
   randomRegular,
   createRng,
+  hasEdge,
+  removeEdge,
+  MAX_N,
 } from "./engine.js";
-
-const MAX_N = 64;
 
 export const FAMILY_CATEGORIES = [
   "Classic & Famous",
@@ -35,6 +36,9 @@ export const FAMILY_CATEGORIES = [
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** Largest hypercube dimension with 2^d <= MAX_N. */
+const MAX_HYPERCUBE_D = Math.floor(Math.log2(MAX_N));
 
 function clampInt(val, fallback, min = 0, max = MAX_N) {
   const n = Number.isFinite(Number(val)) ? Math.trunc(Number(val)) : fallback;
@@ -772,9 +776,9 @@ export const GRAPH_FAMILIES = [
     name: "Prism Yₙ",
     category: "Classic & Famous",
     desc: "Cartesian product C_n □ K_2 (n=3 triangular, n=5 pentagonal).",
-    params: [{ key: "n", label: "Cycle size n", type: "number", default: 5, min: 3, max: 32, step: 1 }],
+    params: [{ key: "n", label: "Cycle size n", type: "number", default: 5, min: 3, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 5, 3, 32);
+      const k = clampInt(params.n, 5, 3, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let i = 0; i < k; i++) {
         addEdge(g, i, (i + 1) % k);
@@ -914,9 +918,9 @@ export const GRAPH_FAMILIES = [
     name: "Antiprism Aₙ",
     category: "Platonic & Polyhedral",
     desc: "4-regular polyhedral skeleton joining two n-cycles by 2n triangles.",
-    params: [{ key: "n", label: "Cycle size n", type: "number", default: 4, min: 3, max: 32, step: 1 }],
+    params: [{ key: "n", label: "Cycle size n", type: "number", default: 4, min: 3, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 4, 3, 32);
+      const k = clampInt(params.n, 4, 3, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let i = 0; i < k; i++) {
         addEdge(g, i, (i + 1) % k);
@@ -936,7 +940,7 @@ export const GRAPH_FAMILIES = [
     name: "Complete Kₙ",
     category: "Parametric",
     desc: "Every distinct pair of vertices connected by an edge.",
-    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 1, max: 64, step: 1 }],
+    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 1, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 6, 1, MAX_N);
       const g = createGraph(n);
@@ -951,7 +955,7 @@ export const GRAPH_FAMILIES = [
     name: "Cycle Cₙ",
     category: "Parametric",
     desc: "Connected 2-regular ring on n vertices.",
-    params: [{ key: "n", label: "Vertices n", type: "number", default: 8, min: 3, max: 64, step: 1 }],
+    params: [{ key: "n", label: "Vertices n", type: "number", default: 8, min: 3, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 8, 3, MAX_N);
       const g = createGraph(n);
@@ -964,7 +968,7 @@ export const GRAPH_FAMILIES = [
     name: "Path Pₙ",
     category: "Parametric",
     desc: "Simple linear chain of n vertices and n-1 edges.",
-    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 1, max: 64, step: 1 }],
+    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 1, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 6, 1, MAX_N);
       const g = createGraph(n);
@@ -977,7 +981,7 @@ export const GRAPH_FAMILIES = [
     name: "Star Sₙ",
     category: "Parametric",
     desc: "Central hub connected to n-1 leaves (K_{1, n-1}).",
-    params: [{ key: "n", label: "Vertices n", type: "number", default: 7, min: 2, max: 64, step: 1 }],
+    params: [{ key: "n", label: "Vertices n", type: "number", default: 7, min: 2, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 7, 2, MAX_N);
       const g = createGraph(n);
@@ -991,11 +995,11 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Two adjacent hubs with a and b pendant leaves respectively.",
     params: [
-      { key: "a", label: "Left leaves a", type: "number", default: 3, min: 1, max: 30, step: 1 },
-      { key: "b", label: "Right leaves b", type: "number", default: 3, min: 1, max: 30, step: 1 },
+      { key: "a", label: "Left leaves a", type: "number", default: 3, min: 1, max: MAX_N - 3, step: 1 },
+      { key: "b", label: "Right leaves b", type: "number", default: 3, min: 1, max: MAX_N - 3, step: 1 },
     ],
     build(params = {}) {
-      const a = clampInt(params.a, 3, 1, 31);
+      const a = clampInt(params.a, 3, 1, MAX_N - 3);
       const b = clampInt(params.b, 3, 1, Math.max(1, MAX_N - 2 - a));
       const g = createGraph(2 + a + b);
       addEdge(g, 0, 1);
@@ -1009,7 +1013,7 @@ export const GRAPH_FAMILIES = [
     name: "Wheel Wₙ",
     category: "Parametric",
     desc: "Central hub joined to every vertex of an (n-1)-cycle rim.",
-    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 4, max: 64, step: 1 }],
+    params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 4, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 6, 4, MAX_N);
       const rim = n - 1;
@@ -1026,9 +1030,9 @@ export const GRAPH_FAMILIES = [
     name: "Gear Gₙ",
     category: "Parametric",
     desc: "Wheel graph with every rim edge subdivided (2n+1 vertices, bipartite).",
-    params: [{ key: "n", label: "Spokes n", type: "number", default: 6, min: 3, max: 31, step: 1 }],
+    params: [{ key: "n", label: "Spokes n", type: "number", default: 6, min: 3, max: MAX_N / 2 - 1, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 6, 3, 31);
+      const k = clampInt(params.n, 6, 3, MAX_N / 2 - 1);
       const rim = 2 * k;
       const g = createGraph(rim + 1);
       for (let i = 0; i < rim; i++) {
@@ -1043,9 +1047,9 @@ export const GRAPH_FAMILIES = [
     name: "Helm Hₙ",
     category: "Parametric",
     desc: "Wheel graph with a pendant edge attached to each rim vertex (2n+1 vertices).",
-    params: [{ key: "n", label: "Rim size n", type: "number", default: 6, min: 3, max: 31, step: 1 }],
+    params: [{ key: "n", label: "Rim size n", type: "number", default: 6, min: 3, max: MAX_N / 2 - 1, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 6, 3, 31);
+      const k = clampInt(params.n, 6, 3, MAX_N / 2 - 1);
       const hub = 2 * k;
       const g = createGraph(2 * k + 1);
       for (let i = 0; i < k; i++) {
@@ -1061,9 +1065,9 @@ export const GRAPH_FAMILIES = [
     name: "Ladder Lₙ",
     category: "Parametric",
     desc: "Cartesian product P_n □ K_2 (2n vertices, bipartite planar).",
-    params: [{ key: "n", label: "Rungs n", type: "number", default: 5, min: 1, max: 32, step: 1 }],
+    params: [{ key: "n", label: "Rungs n", type: "number", default: 5, min: 1, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 5, 1, 32);
+      const k = clampInt(params.n, 5, 1, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let i = 0; i < k; i++) {
         addEdge(g, i, k + i);
@@ -1080,9 +1084,9 @@ export const GRAPH_FAMILIES = [
     name: "Circular Ladder CLₙ",
     category: "Parametric",
     desc: "Cartesian product C_n □ K_2 (equivalent to prism Y_n).",
-    params: [{ key: "n", label: "Rungs n", type: "number", default: 6, min: 3, max: 32, step: 1 }],
+    params: [{ key: "n", label: "Rungs n", type: "number", default: 6, min: 3, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 6, 3, 32);
+      const k = clampInt(params.n, 6, 3, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let i = 0; i < k; i++) {
         addEdge(g, i, (i + 1) % k);
@@ -1098,8 +1102,8 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "2D lattice graph P_a □ P_b (bipartite planar).",
     params: [
-      { key: "a", label: "Rows a", type: "number", default: 4, min: 1, max: 16, step: 1 },
-      { key: "b", label: "Cols b", type: "number", default: 4, min: 1, max: 16, step: 1 },
+      { key: "a", label: "Rows a", type: "number", default: 4, min: 1, max: MAX_N, step: 1 },
+      { key: "b", label: "Cols b", type: "number", default: 4, min: 1, max: MAX_N, step: 1 },
     ],
     build(params = {}) {
       const a = clampInt(params.a, 4, 1, MAX_N);
@@ -1121,8 +1125,8 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Toroidal grid C_a □ C_b (4-regular when a, b ≥ 3).",
     params: [
-      { key: "a", label: "Rows a", type: "number", default: 4, min: 3, max: 16, step: 1 },
-      { key: "b", label: "Cols b", type: "number", default: 4, min: 3, max: 16, step: 1 },
+      { key: "a", label: "Rows a", type: "number", default: 4, min: 3, max: Math.floor(MAX_N / 3), step: 1 },
+      { key: "b", label: "Cols b", type: "number", default: 4, min: 3, max: Math.floor(MAX_N / 3), step: 1 },
     ],
     build(params = {}) {
       const a = clampInt(params.a, 4, 3, Math.floor(MAX_N / 3));
@@ -1143,9 +1147,9 @@ export const GRAPH_FAMILIES = [
     name: "Hypercube Q_d",
     category: "Parametric",
     desc: "d-dimensional cube graph (n = 2^d vertices, d-regular bipartite).",
-    params: [{ key: "d", label: "Dimension d", type: "number", default: 3, min: 0, max: 6, step: 1 }],
+    params: [{ key: "d", label: "Dimension d", type: "number", default: 3, min: 0, max: MAX_HYPERCUBE_D, step: 1 }],
     build(params = {}) {
-      const d = clampInt(params.d, 3, 0, 6);
+      const d = clampInt(params.d, 3, 0, MAX_HYPERCUBE_D);
       const n = 1 << d;
       const g = createGraph(n);
       for (let u = 0; u < n; u++) {
@@ -1163,7 +1167,7 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Vertex-transitive graph with edges u ~ (u ± j) mod n for j ∈ S.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 10, min: 3, max: 64, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 10, min: 3, max: MAX_N, step: 1 },
       { key: "jumps", label: "Jumps S", type: "text", default: "1,3" },
     ],
     build(params = {}) {
@@ -1185,11 +1189,11 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Outer n-cycle joined to inner star polygon {n/k} by spokes.",
     params: [
-      { key: "n", label: "Outer n", type: "number", default: 5, min: 3, max: 32, step: 1 },
-      { key: "k", label: "Step k", type: "number", default: 2, min: 1, max: 15, step: 1 },
+      { key: "n", label: "Outer n", type: "number", default: 5, min: 3, max: MAX_N / 2, step: 1 },
+      { key: "k", label: "Step k", type: "number", default: 2, min: 1, max: MAX_N / 4, step: 1 },
     ],
     build(params = {}) {
-      const n = clampInt(params.n, 5, 3, 32);
+      const n = clampInt(params.n, 5, 3, MAX_N / 2);
       const k = clampInt(params.k, 2, 1, Math.max(1, Math.floor((n - 1) / 2)));
       return buildGeneralizedPetersen(n, k);
     },
@@ -1199,7 +1203,7 @@ export const GRAPH_FAMILIES = [
     name: "Book Bₚ",
     category: "Parametric",
     desc: "p triangles sharing a single common spine edge (p+2 vertices).",
-    params: [{ key: "p", label: "Pages p", type: "number", default: 5, min: 1, max: 62, step: 1 }],
+    params: [{ key: "p", label: "Pages p", type: "number", default: 5, min: 1, max: MAX_N - 2, step: 1 }],
     build(params = {}) {
       const p = clampInt(params.p, 5, 1, MAX_N - 2);
       const g = createGraph(p + 2);
@@ -1216,9 +1220,9 @@ export const GRAPH_FAMILIES = [
     name: "Barbell",
     category: "Parametric",
     desc: "Two disjoint copies of K_k connected by a single bridge edge.",
-    params: [{ key: "k", label: "Clique size k", type: "number", default: 4, min: 2, max: 32, step: 1 }],
+    params: [{ key: "k", label: "Clique size k", type: "number", default: 4, min: 2, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.k, 4, 2, 32);
+      const k = clampInt(params.k, 4, 2, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let u = 0; u < k; u++) {
         for (let v = u + 1; v < k; v++) {
@@ -1236,8 +1240,8 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Complete graph K_m connected to a path tail P_p.",
     params: [
-      { key: "m", label: "Clique m", type: "number", default: 4, min: 2, max: 32, step: 1 },
-      { key: "p", label: "Path tail p", type: "number", default: 3, min: 1, max: 32, step: 1 },
+      { key: "m", label: "Clique m", type: "number", default: 4, min: 2, max: MAX_N - 1, step: 1 },
+      { key: "p", label: "Path tail p", type: "number", default: 3, min: 1, max: MAX_N - 2, step: 1 },
     ],
     build(params = {}) {
       const m = clampInt(params.m, 4, 2, MAX_N - 1);
@@ -1257,8 +1261,8 @@ export const GRAPH_FAMILIES = [
     category: "Parametric",
     desc: "Cycle C_m joined to a path tail P_p at a single vertex.",
     params: [
-      { key: "m", label: "Cycle m", type: "number", default: 5, min: 3, max: 60, step: 1 },
-      { key: "p", label: "Path tail p", type: "number", default: 3, min: 1, max: 32, step: 1 },
+      { key: "m", label: "Cycle m", type: "number", default: 5, min: 3, max: MAX_N - 1, step: 1 },
+      { key: "p", label: "Path tail p", type: "number", default: 3, min: 1, max: MAX_N - 2, step: 1 },
     ],
     build(params = {}) {
       const m = clampInt(params.m, 5, 3, MAX_N - 1);
@@ -1275,9 +1279,9 @@ export const GRAPH_FAMILIES = [
     name: "Friendship (Windmill)",
     category: "Parametric",
     desc: "k triangles joined at a single central vertex (2k+1 vertices).",
-    params: [{ key: "k", label: "Triangles k", type: "number", default: 3, min: 1, max: 31, step: 1 }],
+    params: [{ key: "k", label: "Triangles k", type: "number", default: 3, min: 1, max: MAX_N / 2 - 1, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.k, 3, 1, 31);
+      const k = clampInt(params.k, 3, 1, MAX_N / 2 - 1);
       const g = createGraph(2 * k + 1);
       for (let i = 0; i < k; i++) {
         const a = 1 + 2 * i;
@@ -1299,8 +1303,8 @@ export const GRAPH_FAMILIES = [
     category: "Bipartite & Extremal",
     desc: "All edges between independent sets of sizes a and b.",
     params: [
-      { key: "a", label: "Part a", type: "number", default: 3, min: 1, max: 32, step: 1 },
-      { key: "b", label: "Part b", type: "number", default: 3, min: 1, max: 32, step: 1 },
+      { key: "a", label: "Part a", type: "number", default: 3, min: 1, max: MAX_N - 1, step: 1 },
+      { key: "b", label: "Part b", type: "number", default: 3, min: 1, max: MAX_N - 1, step: 1 },
     ],
     build(params = {}) {
       const a = clampInt(params.a, 3, 1, MAX_N - 1);
@@ -1318,8 +1322,8 @@ export const GRAPH_FAMILIES = [
     category: "Bipartite & Extremal",
     desc: "k-regular bipartite graph on n (even) vertices.",
     params: [
-      { key: "n", label: "Vertices n (even)", type: "number", default: 8, min: 2, max: 64, step: 2 },
-      { key: "k", label: "Degree k", type: "number", default: 3, min: 0, max: 32, step: 1 },
+      { key: "n", label: "Vertices n (even)", type: "number", default: 8, min: 2, max: MAX_N, step: 2 },
+      { key: "k", label: "Degree k", type: "number", default: 3, min: 0, max: MAX_N / 2, step: 1 },
     ],
     build(params = {}) {
       let n = clampInt(params.n, 8, 2, MAX_N);
@@ -1335,9 +1339,9 @@ export const GRAPH_FAMILIES = [
     name: "Crown Sₙ⁰",
     category: "Bipartite & Extremal",
     desc: "Complete bipartite K_{n,n} minus a perfect matching (2n vertices, (n-1)-regular).",
-    params: [{ key: "n", label: "Part size n", type: "number", default: 4, min: 3, max: 32, step: 1 }],
+    params: [{ key: "n", label: "Part size n", type: "number", default: 4, min: 3, max: MAX_N / 2, step: 1 }],
     build(params = {}) {
-      const k = clampInt(params.n, 4, 3, 32);
+      const k = clampInt(params.n, 4, 3, MAX_N / 2);
       const g = createGraph(2 * k);
       for (let u = 0; u < k; u++) {
         for (let v = 0; v < k; v++) {
@@ -1353,8 +1357,8 @@ export const GRAPH_FAMILIES = [
     category: "Bipartite & Extremal",
     desc: "Extremal K_{r+1}-free graph: balanced complete r-partite graph on n vertices.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 10, min: 2, max: 64, step: 1 },
-      { key: "r", label: "Parts r", type: "number", default: 3, min: 1, max: 16, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 10, min: 2, max: MAX_N, step: 1 },
+      { key: "r", label: "Parts r", type: "number", default: 3, min: 1, max: MAX_N, step: 1 },
     ],
     build(params = {}) {
       const n = clampInt(params.n, 10, 2, MAX_N);
@@ -1376,13 +1380,13 @@ export const GRAPH_FAMILIES = [
     id: "kneser",
     name: "Kneser KG(n,k)",
     category: "Symmetric & Kneser",
-    desc: "k-subsets of [n] adjacent when disjoint (KG(5,2)=Petersen; capped at 64 vertices).",
+    desc: `k-subsets of [n] adjacent when disjoint (KG(5,2)=Petersen; capped at ${MAX_N} vertices).`,
     params: [
-      { key: "n", label: "Ground set n", type: "number", default: 5, min: 2, max: 12, step: 1 },
+      { key: "n", label: "Ground set n", type: "number", default: 5, min: 2, max: 30, step: 1 },
       { key: "k", label: "Subset size k", type: "number", default: 2, min: 1, max: 4, step: 1 },
     ],
     build(params = {}) {
-      const n = clampInt(params.n, 5, 2, 16);
+      const n = clampInt(params.n, 5, 2, 30);
       const k = clampInt(params.k, 2, 1, Math.min(n, 4));
       const count = binom(n, k);
       if (count > MAX_N) {
@@ -1402,13 +1406,13 @@ export const GRAPH_FAMILIES = [
     id: "johnson",
     name: "Johnson J(n,k)",
     category: "Symmetric & Kneser",
-    desc: "k-subsets of [n] adjacent when |A ∩ B| = k-1 (capped at 64 vertices).",
+    desc: `k-subsets of [n] adjacent when |A ∩ B| = k-1 (capped at ${MAX_N} vertices).`,
     params: [
-      { key: "n", label: "Ground set n", type: "number", default: 5, min: 2, max: 12, step: 1 },
+      { key: "n", label: "Ground set n", type: "number", default: 5, min: 2, max: 30, step: 1 },
       { key: "k", label: "Subset size k", type: "number", default: 2, min: 1, max: 4, step: 1 },
     ],
     build(params = {}) {
-      const n = clampInt(params.n, 5, 2, 16);
+      const n = clampInt(params.n, 5, 2, 30);
       const k = clampInt(params.k, 2, 1, Math.min(n, 4));
       const count = binom(n, k);
       if (count > MAX_N) {
@@ -1429,16 +1433,11 @@ export const GRAPH_FAMILIES = [
     name: "Paley P(q)",
     category: "Symmetric & Kneser",
     desc: "Self-complementary strongly regular graph on Z_q (prime q ≡ 1 mod 4).",
-    params: [{ key: "q", label: "Prime q ≡ 1 (mod 4)", type: "number", default: 13, min: 5, max: 61, step: 4 }],
+    params: [{ key: "q", label: "Prime q ≡ 1 (mod 4)", type: "number", default: 13, min: 5, max: MAX_N, step: 4 }],
     build(params = {}) {
-      let q = clampInt(params.q, 13, 5, 61);
-      // Snap to nearest valid prime q ≡ 1 (mod 4) <= 61 if needed
-      if (!isPrime(q) || q % 4 !== 1) {
-        const valid = [5, 13, 17, 29, 37, 41, 53, 61];
-        q = valid.reduce((best, cur) =>
-          Math.abs(cur - q) < Math.abs(best - q) ? cur : best
-        );
-      }
+      let q = clampInt(params.q, 13, 5, MAX_N);
+      // Snap down to a valid prime if needed; 5 is the smallest.
+      while (!isPrime(q) || q % 4 !== 1) q--;
       const isQR = new Uint8Array(q);
       for (let x = 1; x < q; x++) isQR[(x * x) % q] = 1;
       const g = createGraph(q);
@@ -1460,7 +1459,7 @@ export const GRAPH_FAMILIES = [
     category: "Network & Random",
     desc: "Each unordered pair of vertices connected independently with probability p.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 12, min: 1, max: 64, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 12, min: 1, max: MAX_N, step: 1 },
       { key: "p", label: "Edge prob p", type: "number", default: 0.3, min: 0, max: 1, step: 0.05 },
       { key: "seed", label: "Seed", type: "number", default: 2026, min: 1, max: 999999, step: 1 },
     ],
@@ -1484,8 +1483,8 @@ export const GRAPH_FAMILIES = [
     category: "Network & Random",
     desc: "Random d-regular simple graph sampled via degree-preserving 2-switches.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 10, min: 4, max: 64, step: 1 },
-      { key: "d", label: "Degree d", type: "number", default: 3, min: 0, max: 16, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 10, min: 4, max: MAX_N, step: 1 },
+      { key: "d", label: "Degree d", type: "number", default: 3, min: 0, max: MAX_N - 1, step: 1 },
       { key: "seed", label: "Seed", type: "number", default: 42, min: 1, max: 999999, step: 1 },
     ],
     build(params = {}) {
@@ -1504,7 +1503,7 @@ export const GRAPH_FAMILIES = [
     category: "Network & Random",
     desc: "Scale-free network grown by preferential attachment with m edges per new node.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 18, min: 3, max: 64, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 18, min: 3, max: MAX_N, step: 1 },
       { key: "m", label: "Attach m", type: "number", default: 2, min: 1, max: 8, step: 1 },
       { key: "seed", label: "Seed", type: "number", default: 2026, min: 1, max: 999999, step: 1 },
     ],
@@ -1544,7 +1543,7 @@ export const GRAPH_FAMILIES = [
     category: "Network & Random",
     desc: "Small-world graph: ring lattice of degree k with each edge rewired with prob β.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 16, min: 4, max: 64, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 16, min: 4, max: MAX_N, step: 1 },
       { key: "k", label: "Neighbors k (even)", type: "number", default: 4, min: 2, max: 12, step: 2 },
       { key: "beta", label: "Rewire prob β", type: "number", default: 0.25, min: 0, max: 1, step: 0.05 },
       { key: "seed", label: "Seed", type: "number", default: 2026, min: 1, max: 999999, step: 1 },
@@ -1575,11 +1574,8 @@ export const GRAPH_FAMILIES = [
         for (let tries = 0; tries < 64; tries++) {
           const w = rng.int(n);
           if (w === u || w === v) continue;
-          const loBit = (g.adj[2 * u + (w >>> 5)] >>> (w & 31)) & 1;
-          if (loBit === 0) {
-            // Remove (u, v) and add (u, w)
-            g.adj[2 * u + (v >>> 5)] &= ~(1 << (v & 31));
-            g.adj[2 * v + (u >>> 5)] &= ~(1 << (u & 31));
+          if (!hasEdge(g, u, w)) {
+            removeEdge(g, u, v);
             addEdge(g, u, w);
             break;
           }
@@ -1594,7 +1590,7 @@ export const GRAPH_FAMILIES = [
     category: "Network & Random",
     desc: "Connected acyclic graph generated by attaching each new vertex to an earlier one.",
     params: [
-      { key: "n", label: "Vertices n", type: "number", default: 14, min: 1, max: 64, step: 1 },
+      { key: "n", label: "Vertices n", type: "number", default: 14, min: 1, max: MAX_N, step: 1 },
       { key: "seed", label: "Seed", type: "number", default: 2026, min: 1, max: 999999, step: 1 },
     ],
     build(params = {}) {

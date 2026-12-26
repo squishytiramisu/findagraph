@@ -6,7 +6,7 @@
 //! - [`eval_structural_bool`]
 
 use crate::bits::Bits;
-use crate::graph::Graph;
+use crate::graph::{DfsEvent, Graph, LowpointDfs};
 use crate::invariants::degeneracy;
 use crate::snark::is_bridgeless;
 use crate::topology::{is_hamiltonian, is_k_vertex_connected, is_planar};
@@ -129,65 +129,28 @@ fn bridges_and_articulations<B: Bits>(g: &Graph<B>) -> (usize, usize) {
     if n <= 1 {
         return (0, 0);
     }
-    let mut disc = vec![0usize; n];
-    let mut low = vec![0usize; n];
     let mut is_ap = vec![false; n];
-    let mut timer = 0usize;
     let mut bridges = 0usize;
-
-    #[allow(clippy::too_many_arguments)]
-    fn dfs<B: Bits>(
-        g: &Graph<B>,
-        u: usize,
-        parent: usize,
-        timer: &mut usize,
-        disc: &mut [usize],
-        low: &mut [usize],
-        is_ap: &mut [bool],
-        bridges: &mut usize,
-    ) {
-        *timer += 1;
-        disc[u] = *timer;
-        low[u] = *timer;
-        let mut children = 0usize;
-        let mut mask = g.row(u);
-        while mask != B::ZERO {
-            let v = mask.trailing_zeros() as usize;
-            mask.clear_lowest();
-            if disc[v] == 0 {
-                children += 1;
-                dfs(g, v, u, timer, disc, low, is_ap, bridges);
-                if low[v] < low[u] {
-                    low[u] = low[v];
+    let mut search = LowpointDfs::new(n);
+    for s in 0..n {
+        if search.disc[s] != 0 {
+            continue;
+        }
+        let mut root_children = 0;
+        search.run(g.rows(), B::first(n), s, |dfs, event| {
+            if let DfsEvent::Finished(u, v) = event {
+                if dfs.low[v] > dfs.disc[u] {
+                    bridges += 1;
                 }
-                if low[v] > disc[u] {
-                    *bridges += 1;
-                }
-                if parent != usize::MAX && low[v] >= disc[u] {
+                if u == s {
+                    root_children += 1;
+                } else if dfs.low[v] >= dfs.disc[u] {
                     is_ap[u] = true;
                 }
-            } else if v != parent && disc[v] < low[u] {
-                low[u] = disc[v];
             }
-        }
-        if parent == usize::MAX && children >= 2 {
-            is_ap[u] = true;
-        }
-    }
-
-    for s in 0..n {
-        if disc[s] == 0 {
-            dfs(
-                g,
-                s,
-                usize::MAX,
-                &mut timer,
-                &mut disc,
-                &mut low,
-                &mut is_ap,
-                &mut bridges,
-            );
-        }
+            true
+        });
+        is_ap[s] = root_children >= 2;
     }
     let ap_count = is_ap.into_iter().filter(|&b| b).count();
     (bridges, ap_count)
@@ -210,28 +173,27 @@ fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
     let mut queue = Vec::with_capacity(n);
 
     for s in 0..n {
-        dist.fill(usize::MAX);
         queue.clear();
         dist[s] = 0;
         queue.push(s);
+        let mut unvisited = B::first(n) & !B::bit(s);
         let mut head = 0usize;
         let mut ecc = 0usize;
         while head < queue.len() {
             let u = queue[head];
             head += 1;
             let du = dist[u];
-            let mut mask = g.row(u);
+            let mut mask = g.row(u) & unvisited;
+            unvisited &= !mask;
             while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
-                if dist[v] == usize::MAX {
-                    let nd = du + 1;
-                    dist[v] = nd;
-                    dist_sum += nd;
-                    if nd > ecc {
-                        ecc = nd;
-                    }
-                    queue.push(v);
+                let nd = du + 1;
+                dist[v] = nd;
+                dist_sum += nd;
+                if nd > ecc {
+                    ecc = nd;
                 }
+                queue.push(v);
                 mask.clear_lowest();
             }
         }

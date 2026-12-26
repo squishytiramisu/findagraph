@@ -1,13 +1,23 @@
 /**
  * findagraph — Pure JavaScript zero-dependency graph engine for GitHub Pages.
  *
- * Supports simple undirected graphs up to MAX_N = 64 vertices using compact
- * 64-bit adjacency rows stored in a flat Uint32Array (two 32-bit words per vertex).
+ * Stores simple undirected graphs as adjacency bit rows in a flat Uint32Array with
+ * `rowWords(n)` 32-bit words per vertex. The exact algorithms written for two-word rows
+ * (`computeInvariants`, the JS synthesizer and the `props_*` modules) stop at MAX_JS_N;
+ * larger graphs are analysed by the WASM engine.
  *
  * Standard ES module. Zero external dependencies.
  */
 
-export const MAX_N = 64;
+export const MAX_N = 16000; // MAX_VERTICES in src/graph.rs
+
+/** Largest graph the pure-JS algorithms handle. */
+export const MAX_JS_N = 64;
+
+/** Number of 32-bit words in one adjacency row of a graph on `n` vertices. */
+export function rowWords(n) {
+  return Math.max(2, Math.ceil(n / 32));
+}
 const G6_OFFSET = 63;
 const G6_MAX_SMALL_N = 62;
 
@@ -66,17 +76,19 @@ function assertVertex(g, u) {
 
 /**
  * Create an empty simple undirected graph on `n` vertices (0 <= n <= MAX_N).
- * Representation: `{ n, adj: Uint32Array(n * 2) }` where row `u` occupies
- * `(adj[2*u], adj[2*u+1])` as low/high 32-bit adjacency bitmasks.
+ * Representation: `{ n, words, adj: Uint32Array(n * words) }` where row `u` starts at
+ * `adj[words*u]`, lowest vertices first. `words` is 2 up to 64 vertices.
  */
 export function createGraph(n = 0) {
   const vn = Math.trunc(n);
   if (vn < 0 || vn > MAX_N) {
     throw new RangeError(`Graph order n=${n} must be in [0, ${MAX_N}]`);
   }
+  const words = rowWords(vn);
   return {
     n: vn,
-    adj: new Uint32Array(vn * 2),
+    words,
+    adj: new Uint32Array(vn * words),
   };
 }
 
@@ -86,6 +98,7 @@ export function createGraph(n = 0) {
 export function cloneGraph(g) {
   return {
     n: g.n,
+    words: g.words,
     adj: g.adj.slice(),
   };
 }
@@ -95,7 +108,7 @@ export function cloneGraph(g) {
  */
 export function hasEdge(g, u, v) {
   if (u === v || u < 0 || v < 0 || u >= g.n || v >= g.n) return false;
-  const word = g.adj[2 * u + (v >>> 5)];
+  const word = g.adj[g.words * u + (v >>> 5)];
   return ((word >>> (v & 31)) & 1) === 1;
 }
 
@@ -106,11 +119,11 @@ export function addEdge(g, u, v) {
   assertVertex(g, u);
   assertVertex(g, v);
   if (u === v) return false;
-  const iu = 2 * u + (v >>> 5);
+  const iu = g.words * u + (v >>> 5);
   const bu = 1 << (v & 31);
   if ((g.adj[iu] & bu) !== 0) return false;
   g.adj[iu] |= bu;
-  g.adj[2 * v + (u >>> 5)] |= 1 << (u & 31);
+  g.adj[g.words * v + (u >>> 5)] |= 1 << (u & 31);
   return true;
 }
 
@@ -121,11 +134,11 @@ export function removeEdge(g, u, v) {
   assertVertex(g, u);
   assertVertex(g, v);
   if (u === v) return false;
-  const iu = 2 * u + (v >>> 5);
+  const iu = g.words * u + (v >>> 5);
   const bu = 1 << (v & 31);
   if ((g.adj[iu] & bu) === 0) return false;
   g.adj[iu] &= ~bu;
-  g.adj[2 * v + (u >>> 5)] &= ~(1 << (u & 31));
+  g.adj[g.words * v + (u >>> 5)] &= ~(1 << (u & 31));
   return true;
 }
 
@@ -136,16 +149,16 @@ export function toggleEdge(g, u, v) {
   assertVertex(g, u);
   assertVertex(g, v);
   if (u === v) return false;
-  const iu = 2 * u + (v >>> 5);
+  const iu = g.words * u + (v >>> 5);
   const bu = 1 << (v & 31);
   const exists = (g.adj[iu] & bu) !== 0;
   if (exists) {
     g.adj[iu] &= ~bu;
-    g.adj[2 * v + (u >>> 5)] &= ~(1 << (u & 31));
+    g.adj[g.words * v + (u >>> 5)] &= ~(1 << (u & 31));
     return false;
   }
   g.adj[iu] |= bu;
-  g.adj[2 * v + (u >>> 5)] |= 1 << (u & 31);
+  g.adj[g.words * v + (u >>> 5)] |= 1 << (u & 31);
   return true;
 }
 
@@ -154,7 +167,13 @@ export function toggleEdge(g, u, v) {
  */
 export function degree(g, u) {
   assertVertex(g, u);
-  return popcount32(g.adj[2 * u]) + popcount32(g.adj[2 * u + 1]);
+  return rowDegree(g, u);
+}
+
+function rowDegree(g, u) {
+  let d = 0;
+  for (let i = g.words * u, end = i + g.words; i < end; i++) d += popcount32(g.adj[i]);
+  return d;
 }
 
 /**
@@ -162,9 +181,7 @@ export function degree(g, u) {
  */
 export function degrees(g) {
   const out = new Array(g.n);
-  for (let u = 0; u < g.n; u++) {
-    out[u] = popcount32(g.adj[2 * u]) + popcount32(g.adj[2 * u + 1]);
-  }
+  for (let u = 0; u < g.n; u++) out[u] = rowDegree(g, u);
   return out;
 }
 
@@ -192,18 +209,9 @@ export function edgeCount(g) {
 export function edgeList(g) {
   const edges = [];
   for (let u = 0; u < g.n; u++) {
-    let lo = g.adj[2 * u];
-    while (lo !== 0) {
-      const v = ctz32(lo);
+    forEachNeighbor(g, u, (v) => {
       if (v > u) edges.push([u, v]);
-      lo &= lo - 1;
-    }
-    let hi = g.adj[2 * u + 1];
-    while (hi !== 0) {
-      const v = 32 + ctz32(hi);
-      if (v > u) edges.push([u, v]);
-      hi &= hi - 1;
-    }
+    });
   }
   return edges;
 }
@@ -214,16 +222,7 @@ export function edgeList(g) {
 export function neighbors(g, u) {
   assertVertex(g, u);
   const nbrs = [];
-  let lo = g.adj[2 * u];
-  while (lo !== 0) {
-    nbrs.push(ctz32(lo));
-    lo &= lo - 1;
-  }
-  let hi = g.adj[2 * u + 1];
-  while (hi !== 0) {
-    nbrs.push(32 + ctz32(hi));
-    hi &= hi - 1;
-  }
+  forEachNeighbor(g, u, (v) => nbrs.push(v));
   return nbrs;
 }
 
@@ -231,19 +230,16 @@ export function neighbors(g, u) {
  * Return the complement graph of `g` (same vertex count, edges flipped for u != v).
  */
 export function complement(g) {
-  const c = createGraph(g.n);
-  const loMask = g.n >= 32 ? 0xffffffff : ((1 << g.n) - 1) >>> 0;
-  const hiMask = g.n <= 32 ? 0 : g.n === 64 ? 0xffffffff : ((1 << (g.n - 32)) - 1) >>> 0;
-  for (let u = 0; u < g.n; u++) {
-    let lo = (~g.adj[2 * u]) & loMask;
-    let hi = (~g.adj[2 * u + 1]) & hiMask;
-    if (u < 32) {
-      lo &= ~(1 << u);
-    } else {
-      hi &= ~(1 << (u - 32));
+  const { n, words } = g;
+  const c = createGraph(n);
+  for (let u = 0; u < n; u++) {
+    const row = words * u;
+    for (let w = 0; w < words; w++) {
+      const bits = Math.max(0, Math.min(32, n - 32 * w));
+      const mask = bits === 32 ? 0xffffffff : (1 << bits) - 1;
+      c.adj[row + w] = ~g.adj[row + w] & mask;
     }
-    c.adj[2 * u] = lo >>> 0;
-    c.adj[2 * u + 1] = hi >>> 0;
+    c.adj[row + (u >>> 5)] &= ~(1 << (u & 31));
   }
   return c;
 }
@@ -267,15 +263,13 @@ export function twoSwitch(g, u, v, x, y) {
  * Iterate all neighbors of `u` via callback `fn(v)` with zero allocations.
  */
 function forEachNeighbor(g, u, fn) {
-  let lo = g.adj[2 * u];
-  while (lo !== 0) {
-    fn(ctz32(lo));
-    lo &= lo - 1;
-  }
-  let hi = g.adj[2 * u + 1];
-  while (hi !== 0) {
-    fn(32 + ctz32(hi));
-    hi &= hi - 1;
+  const row = g.words * u;
+  for (let w = 0; w < g.words; w++) {
+    let bits = g.adj[row + w];
+    while (bits !== 0) {
+      fn(32 * w + ctz32(bits));
+      bits &= bits - 1;
+    }
   }
 }
 
@@ -285,44 +279,31 @@ function forEachNeighbor(g, u, fn) {
 
 /**
  * Encode graph `g` as a standard nauty / House-of-Graphs `graph6` ASCII string.
- * Supports 0 <= n <= 62 (1-byte header) and 63 <= n <= 64 (4-byte `~` header).
+ * Uses the 1-byte header up to n = 62 and the 4-byte `~` header above.
  */
 export function encodeGraph6(g) {
   const n = g.n;
   if (n > MAX_N) {
     throw new RangeError(`graph6 encoder supports n <= ${MAX_N}, got ${n}`);
   }
-  let out = "";
-  if (n <= G6_MAX_SMALL_N) {
-    out += String.fromCharCode(n + G6_OFFSET);
-  } else {
-    out += String.fromCharCode(
-      126,
-      ((n >>> 12) & 0x3f) + G6_OFFSET,
-      ((n >>> 6) & 0x3f) + G6_OFFSET,
-      (n & 0x3f) + G6_OFFSET
-    );
-  }
-
-  let chunk = 0;
-  let bitPos = 0;
+  const header =
+    n <= G6_MAX_SMALL_N
+      ? [n + G6_OFFSET]
+      : [126, (n >>> 12) + G6_OFFSET, ((n >>> 6) & 0x3f) + G6_OFFSET, (n & 0x3f) + G6_OFFSET];
+  const offset = header.length;
+  const bytes = new Uint8Array(offset + Math.ceil((n * (n - 1)) / 12));
+  bytes.fill(G6_OFFSET);
+  bytes.set(header);
   for (let j = 1; j < n; j++) {
-    for (let i = 0; i < j; i++) {
-      chunk <<= 1;
-      if (hasEdge(g, i, j)) chunk |= 1;
-      bitPos++;
-      if (bitPos === 6) {
-        out += String.fromCharCode(chunk + G6_OFFSET);
-        chunk = 0;
-        bitPos = 0;
+    const column = (j * (j - 1)) / 2;
+    forEachNeighbor(g, j, (i) => {
+      if (i < j) {
+        const bit = column + i;
+        bytes[offset + Math.floor(bit / 6)] += 32 >> (bit % 6);
       }
-    }
+    });
   }
-  if (bitPos > 0) {
-    chunk <<= 6 - bitPos;
-    out += String.fromCharCode(chunk + G6_OFFSET);
-  }
-  return out;
+  return new TextDecoder().decode(bytes);
 }
 
 /**
@@ -377,15 +358,21 @@ export function decodeGraph6(str) {
   }
 
   const g = createGraph(n);
-  let bitIdx = 0;
-  for (let j = 1; j < n; j++) {
-    for (let i = 0; i < j; i++) {
-      const val = s.charCodeAt(offset + Math.floor(bitIdx / 6)) - G6_OFFSET;
-      const shift = 5 - (bitIdx % 6);
-      if (((val >>> shift) & 1) === 1) {
-        addEdge(g, i, j);
+  // Column j of the upper triangle starts at bit j(j-1)/2.
+  let j = 1;
+  let columnEnd = 1;
+  for (let k = 0; k < payloadLen; k++) {
+    const val = s.charCodeAt(offset + k) - G6_OFFSET;
+    if (val === 0) continue;
+    for (let b = 0; b < 6; b++) {
+      if (((val >>> (5 - b)) & 1) === 0) continue;
+      const bit = 6 * k + b;
+      if (bit >= numBits) break;
+      while (bit >= columnEnd) {
+        j++;
+        columnEnd += j;
       }
-      bitIdx++;
+      addEdge(g, bit - (columnEnd - j), j);
     }
   }
   return g;
@@ -1015,9 +1002,10 @@ function computeChromaticLowerBound(g, degs, m, bipartite) {
 }
 
 /**
- * Compute comprehensive exact graph invariants for `g`.
+ * Invariants that take near-linear time, for graphs whose other properties are computed by the
+ * WASM engine. Has the shape of `computeInvariants` with the remaining fields left undefined.
  */
-export function computeInvariants(g) {
+export function computeBasicInvariants(g) {
   const n = g.n;
   const degs = degrees(g);
   let degSum = 0;
@@ -1055,10 +1043,48 @@ export function computeInvariants(g) {
     colorClasses,
   } = computeComponentsAndBipartition(g);
 
+  const { bridges, bridgeCount, articulationPoints } = computeBridgesAndArticulations(g);
+
+  return {
+    n,
+    m,
+    density,
+    degrees: degs,
+    degreeSequence: sortedDegs,
+    delta,
+    Delta,
+    avgDegree,
+    regular,
+    regularity,
+    connected,
+    componentCount,
+    components,
+    bipartite,
+    bipartition,
+    colorClasses,
+    bridges,
+    bridgeCount,
+    articulationPoints,
+    bridgeless: bridgeCount === 0,
+    isTree: n >= 1 && connected && m === n - 1,
+    isForest: m + componentCount === n,
+    eulerCharacteristic: n - m,
+    cyclomaticNumber: m - n + componentCount,
+    zagrebM1,
+    zagrebM2,
+    graph6: encodeGraph6(g),
+  };
+}
+
+/**
+ * Compute comprehensive exact graph invariants for `g` (at most MAX_JS_N vertices).
+ */
+export function computeInvariants(g) {
+  const basic = computeBasicInvariants(g);
+  const { n, m, degrees: degs, bipartite } = basic;
   const triangles = countTriangles(g);
   const girth = computeGirth(g);
   const { radius, diameter, wienerIndex } = computeDistanceStats(g);
-  const { bridges, bridgeCount, articulationPoints } = computeBridgesAndArticulations(g);
   const degeneracy = computeDegeneracy(g, degs);
   const { chromaticUpperBound, chromaticColors } = computeDsatur(g, degs);
   const chromaticLowerBound = computeChromaticLowerBound(g, degs, m, bipartite);
@@ -1082,35 +1108,12 @@ export function computeInvariants(g) {
   const eulerPlanarMargin = eulerPlanarBound - m;
 
   return {
-    n,
-    m,
-    density,
-    degrees: degs,
-    degreeSequence: sortedDegs,
-    delta,
-    Delta,
-    avgDegree,
-    regular,
-    regularity,
-    connected,
-    componentCount,
-    components,
-    bipartite,
-    bipartition,
-    colorClasses,
+    ...basic,
     triangles,
     girth,
     diameter,
     radius,
     wienerIndex,
-    bridges,
-    bridgeCount,
-    articulationPoints,
-    bridgeless: bridgeCount === 0,
-    isTree: n >= 1 && connected && m === n - 1,
-    isForest: m + componentCount === n,
-    eulerCharacteristic: n - m,
-    cyclomaticNumber: m - n + componentCount,
     degeneracy,
     chromaticLowerBound,
     chromaticUpperBound,
@@ -1122,13 +1125,10 @@ export function computeInvariants(g) {
     spectralRadius,
     graphEnergy,
     estradaIndex,
-    zagrebM1,
-    zagrebM2,
     mantelBound,
     mantelMargin,
     eulerPlanarBound,
     eulerPlanarMargin,
-    graph6: encodeGraph6(g),
   };
 }
 
@@ -1560,14 +1560,19 @@ function normalizeConstraints(spec = {}) {
  * `n`, `regular` (boolean or k), `k`, `edges` (`m`), `bipartite`, `triangle_free`,
  * `connected`, `bridgeless`, `girth_min`, `diameter_max`, `diameter_eq`,
  * `max_deg` (`max_degree`), `min_deg` (`min_degree`), `degree_seq`.
+ *
+ * A check on an invariant that `inv` leaves undefined has `ok: null`.
  */
-export function evaluateConstraints(g, constraints = {}) {
+export function evaluateConstraints(g, constraints = {}, inv = computeInvariants(g)) {
   const c = normalizeConstraints(constraints);
-  const inv = computeInvariants(g);
   const checks = [];
   let energy = 0;
 
   const pushCheck = (name, label, ok, actual, target, penalty = 0) => {
+    if (actual === undefined) {
+      checks.push({ name, label, ok: null, actual: "?", target, penalty: 0 });
+      return;
+    }
     checks.push({ name, label, ok, actual, target, penalty: ok ? 0 : penalty });
     if (!ok) energy += penalty;
   };
@@ -1664,7 +1669,7 @@ export function evaluateConstraints(g, constraints = {}) {
   }
 
   if (c.bipartite) {
-    const oddCyclePenalty = inv.bipartite ? 0 : Math.max(12, inv.triangles * 10 + 12);
+    const oddCyclePenalty = inv.bipartite ? 0 : Math.max(12, (inv.triangles ?? 0) * 10 + 12);
     pushCheck(
       "bipartite",
       "Bipartite",
@@ -1680,7 +1685,7 @@ export function evaluateConstraints(g, constraints = {}) {
       "triangle_free",
       "Triangle-free",
       inv.triangles === 0,
-      inv.triangles === 0 ? "0 triangles" : `${inv.triangles} triangles`,
+      inv.triangles === undefined ? undefined : `${inv.triangles} triangles`,
       "0 triangles",
       inv.triangles * 12
     );
@@ -1698,7 +1703,7 @@ export function evaluateConstraints(g, constraints = {}) {
       "girth_min",
       `Girth ≥ ${c.girth_min}`,
       ok,
-      Number.isFinite(inv.girth) ? inv.girth : "∞",
+      inv.girth === Infinity ? "∞" : inv.girth,
       `≥ ${c.girth_min}`,
       pen
     );
@@ -1715,7 +1720,7 @@ export function evaluateConstraints(g, constraints = {}) {
       "diameter_max",
       `Diameter ≤ ${c.diameter_max}`,
       ok,
-      Number.isFinite(inv.diameter) ? inv.diameter : "∞",
+      inv.diameter === Infinity ? "∞" : inv.diameter,
       `≤ ${c.diameter_max}`,
       pen
     );
@@ -1732,14 +1737,14 @@ export function evaluateConstraints(g, constraints = {}) {
       "diameter_eq",
       `Diameter = ${c.diameter_eq}`,
       ok,
-      Number.isFinite(inv.diameter) ? inv.diameter : "∞",
+      inv.diameter === Infinity ? "∞" : inv.diameter,
       `= ${c.diameter_eq}`,
       pen
     );
   }
 
   return {
-    satisfied: energy === 0,
+    satisfied: energy === 0 && checks.every((chk) => chk.ok !== null),
     energy,
     checks,
   };
@@ -1837,7 +1842,7 @@ function fastEnergy(g, c) {
  * Seed a starting graph tailored to normalized constraint spec `c`.
  */
 function seedForConstraints(c, rng) {
-  const n = Math.max(2, Math.min(MAX_N, c.n ?? (c.degree_seq ? c.degree_seq.length : 10)));
+  const n = Math.max(2, Math.min(MAX_JS_N, c.n ?? (c.degree_seq ? c.degree_seq.length : 10)));
 
   if (c.degree_seq && c.degree_seq.length === n) {
     const g = havelHakimi(c.degree_seq);

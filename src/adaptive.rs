@@ -8,7 +8,7 @@
 
 use crate::builders::Rng;
 use crate::bits::Bits;
-use crate::graph::Graph;
+use crate::graph::{DfsEvent, Graph, LowpointDfs};
 use crate::invariants::{degeneracy, domination_number};
 use crate::schema::Certificate;
 use crate::snark::is_bridgeless;
@@ -145,44 +145,16 @@ fn count_bridges<B: Bits>(g: &Graph<B>) -> usize {
     if n <= 1 {
         return 0;
     }
-    let mut disc = vec![0u16; n];
-    let mut low = vec![0u16; n];
-    let mut timer = 0u16;
     let mut bridges = 0usize;
-
-    fn dfs<B: Bits>(
-        g: &Graph<B>,
-        u: usize,
-        parent: usize,
-        timer: &mut u16,
-        disc: &mut [u16],
-        low: &mut [u16],
-        bridges: &mut usize,
-    ) {
-        *timer += 1;
-        disc[u] = *timer;
-        low[u] = *timer;
-        let mut mask = g.row(u);
-        while mask != B::ZERO {
-            let v = mask.trailing_zeros() as usize;
-            mask.clear_lowest();
-            if disc[v] == 0 {
-                dfs(g, v, u, timer, disc, low, bridges);
-                if low[v] < low[u] {
-                    low[u] = low[v];
-                }
-                if low[v] > disc[u] {
-                    *bridges += 1;
-                }
-            } else if v != parent && disc[v] < low[u] {
-                low[u] = disc[v];
-            }
-        }
-    }
-
+    let mut search = LowpointDfs::new(n);
     for s in 0..n {
-        if disc[s] == 0 {
-            dfs(g, s, usize::MAX, &mut timer, &mut disc, &mut low, &mut bridges);
+        if search.disc[s] == 0 {
+            search.run(g.rows(), B::first(n), s, |dfs, event| {
+                if let DfsEvent::Finished(u, v) = event {
+                    bridges += (dfs.low[v] > dfs.disc[u]) as usize;
+                }
+                true
+            });
         }
     }
     bridges

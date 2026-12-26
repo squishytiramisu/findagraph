@@ -43,7 +43,19 @@ const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 const LAYOUT_ANIM_MS = 260;
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 6.0;
+
+/** Label size in CSS pixels for a vertex of radius `r`, or 0 when a label would not fit. */
+function labelFontSize(n, r, max) {
+  if (n <= 100) return r < 6.5 ? 0 : Math.max(8.5, Math.min(max, r * 0.86));
+  return r < 8 ? 0 : Math.min(max, (3 * r) / String(n - 1).length);
+}
 const DRAG_THRESHOLD_PX = 4;
+
+/** Most edges that are drawn; denser graphs show an evenly spaced sample. */
+const MAX_DRAWN_EDGES = 60000;
+
+/** Above this many vertices the force layout approximates distant repulsion. */
+const EXACT_LAYOUT_MAX_N = 400;
 
 /**
  * Extract vertex count from a graph object.
@@ -56,11 +68,48 @@ function getVertexCount(g) {
   return 0;
 }
 
+/** Neighbors of `u` in a web/engine.js graph, whose row `u` starts at `adj[words * u]`. */
+function forEachBitNeighbor(g, u, fn) {
+  const row = g.words * u;
+  for (let w = 0; w < g.words; w++) {
+    let bits = g.adj[row + w];
+    while (bits !== 0) {
+      fn(32 * w + 31 - Math.clz32(bits & -bits));
+      bits &= bits - 1;
+    }
+  }
+}
+
+/** Edges of a web/engine.js graph, thinned evenly to at most MAX_DRAWN_EDGES. */
+function getBitRowEdges(g, n) {
+  let m = 0;
+  for (let u = 0; u < n; u++) {
+    forEachBitNeighbor(g, u, (v) => {
+      if (v > u) m++;
+    });
+  }
+  const step = Math.max(1, m / MAX_DRAWN_EDGES);
+  const out = [];
+  let index = 0;
+  let next = 0;
+  for (let u = 0; u < n; u++) {
+    forEachBitNeighbor(g, u, (v) => {
+      if (v <= u) return;
+      if (index++ >= next) {
+        out.push([u, v]);
+        next += step;
+      }
+    });
+  }
+  return out;
+}
+
 /**
  * Extract normalized undirected edge list [[u, v], ...] with u < v.
  */
 function getEdges(g, n) {
   if (!g || n <= 0) return [];
+  if (g.adj instanceof Uint32Array) return getBitRowEdges(g, n);
   const raw = [];
   if (typeof g.edgeList === 'function') {
     const list = g.edgeList();
@@ -74,17 +123,6 @@ function getEdges(g, n) {
     for (let i = 0; i < g.edges.length; i++) {
       const e = g.edges[i];
       if (e && e.length >= 2) raw.push([e[0], e[1]]);
-    }
-  } else if (g.adj instanceof Uint32Array && g.adj.length >= n * 2) {
-    // findagraph web/engine.js compact 64-bit adjacency format:
-    // row u occupies (adj[2*u], adj[2*u+1]) as low/high 32-bit bitmasks.
-    for (let u = 0; u < n; u++) {
-      const lo = g.adj[2 * u];
-      const hi = g.adj[2 * u + 1];
-      for (let v = u + 1; v < n; v++) {
-        const word = v < 32 ? lo : hi;
-        if (((word >>> (v & 31)) & 1) === 1) raw.push([u, v]);
-      }
     }
   } else if (g.adj && g.adj.length >= n) {
     const first = g.adj[0];
@@ -521,6 +559,8 @@ function layoutForce(n, edges, adj) {
   if (n === 1) return [{ x: 0, y: 0 }];
   if (n === 2) return [{ x: -0.75, y: 0 }, { x: 0.75, y: 0 }];
 
+  if (n > EXACT_LAYOUT_MAX_N) return layoutForceLarge(n, edges, adj);
+
   // Deterministic initial placement on a slightly perturbed circle
   const x = new Float64Array(n);
   const y = new Float64Array(n);
@@ -609,13 +649,136 @@ function layoutForce(n, edges, adj) {
 }
 
 /**
+ * Repulsion on every point from all others, treating a distant quadtree cell as one point
+ * (Barnes-Hut). Adds `k2 / distance` forces to `dx`, `dy`.
+ */
+function addRepulsion(x, y, k2, dx, dy) {
+  const n = x.length;
+  let minX = Infinity;
+  let minY = Infinity;
+  let size = 1e-9;
+  for (let i = 0; i < n; i++) {
+    minX = Math.min(minX, x[i]);
+    minY = Math.min(minY, y[i]);
+  }
+  for (let i = 0; i < n; i++) size = Math.max(size, x[i] - minX, y[i] - minY);
+
+  const order = Int32Array.from({ length: n }, (_, i) => i);
+  // Each cell holds order[start..end), its centre of mass, and its children.
+  const build = (start, end, cx, cy, half, depth) => {
+    let mx = 0;
+    let my = 0;
+    for (let i = start; i < end; i++) {
+      mx += x[order[i]];
+      my += y[order[i]];
+    }
+    const cell = { start, end, half, mx: mx / (end - start), my: my / (end - start), children: null };
+    if (end - start <= 8 || depth >= 20) return cell;
+    const quadrants = [[], [], [], []];
+    for (let i = start; i < end; i++) {
+      const p = order[i];
+      quadrants[(x[p] > cx ? 1 : 0) + (y[p] > cy ? 2 : 0)].push(p);
+    }
+    cell.children = [];
+    let at = start;
+    quadrants.forEach((points, q) => {
+      if (points.length === 0) return;
+      order.set(points, at);
+      const h = half / 2;
+      cell.children.push(
+        build(at, at + points.length, cx + (q & 1 ? h : -h), cy + (q & 2 ? h : -h), h, depth + 1)
+      );
+      at += points.length;
+    });
+    return cell;
+  };
+  const root = build(0, n, minX + size / 2, minY + size / 2, size / 2, 0);
+
+  const stack = [];
+  for (let i = 0; i < n; i++) {
+    let fx = 0;
+    let fy = 0;
+    stack.push(root);
+    while (stack.length > 0) {
+      const cell = stack.pop();
+      const vx = x[i] - cell.mx;
+      const vy = y[i] - cell.my;
+      const dist2 = vx * vx + vy * vy;
+      if (4 * cell.half * cell.half < 0.8 * dist2) {
+        const f = (k2 * (cell.end - cell.start)) / dist2;
+        fx += vx * f;
+        fy += vy * f;
+      } else if (cell.children) {
+        for (const child of cell.children) stack.push(child);
+      } else {
+        for (let a = cell.start; a < cell.end; a++) {
+          const j = order[a];
+          if (j === i) continue;
+          // Coincident points are pushed apart in index order.
+          const px = x[i] - x[j] || (i - j) * 1e-6;
+          const py = y[i] - y[j] || (j - i) * 1e-6;
+          const f = k2 / Math.max(px * px + py * py, 1e-9);
+          fx += px * f;
+          fy += py * f;
+        }
+      }
+    }
+    dx[i] += fx;
+    dy[i] += fy;
+  }
+}
+
+/**
+ * Force-directed layout for large graphs: starts from the spectral layout, which already has the
+ * overall shape, then spreads the vertices out.
+ */
+function layoutForceLarge(n, edges, adj) {
+  const start = computeFallbackSpectral(n, adj);
+  const x = Float64Array.from(start, (p) => p.x);
+  const y = Float64Array.from(start, (p) => p.y);
+  const dx = new Float64Array(n);
+  const dy = new Float64Array(n);
+  const k = Math.sqrt(4 / n);
+  // Dense graphs would otherwise be pulled into a single point.
+  const pull = Math.min(1, (2 * n) / Math.max(1, edges.length));
+  const iters = n <= 2000 ? 80 : n <= 6000 ? 40 : 20;
+
+  for (let iter = 0; iter < iters; iter++) {
+    const maxStep = 0.12 * (1 - iter / iters);
+    dx.fill(0);
+    dy.fill(0);
+    addRepulsion(x, y, k * k, dx, dy);
+    for (const [u, v] of edges) {
+      const vx = x[u] - x[v];
+      const vy = y[u] - y[v];
+      const f = (pull * Math.sqrt(vx * vx + vy * vy)) / k;
+      dx[u] -= vx * f;
+      dy[u] -= vy * f;
+      dx[v] += vx * f;
+      dy[v] += vy * f;
+    }
+    for (let i = 0; i < n; i++) {
+      const fx = dx[i] - x[i] * 0.12;
+      const fy = dy[i] - y[i] * 0.12;
+      const len = Math.sqrt(fx * fx + fy * fy);
+      if (len < 1e-9) continue;
+      const step = Math.min(len, maxStep) / len;
+      x[i] += fx * step;
+      y[i] += fy * step;
+    }
+  }
+  return normalizeCoords(Array.from(x, (px, i) => ({ x: px, y: y[i] })), 1.0);
+}
+
+/**
  * Determine crisp node radius in CSS pixels for a given vertex count.
  */
 function baseNodeRadius(n) {
   if (n <= 12) return 14;
   if (n <= 24) return 12;
   if (n <= 40) return 10;
-  return 8.5;
+  if (n <= 64) return 8.5;
+  return Math.max(1.2, 8.5 * Math.sqrt(64 / n));
 }
 
 /**
@@ -625,7 +788,8 @@ function baseEdgeAlpha(n, m) {
   if (m <= 24) return 0.88;
   if (m <= 50) return 0.72;
   if (m <= 100) return 0.52;
-  return 0.36;
+  if (m <= 2000) return 0.36;
+  return Math.max(0.06, 0.36 * Math.sqrt(2000 / m));
 }
 
 function escapeXML(str) {
@@ -716,6 +880,8 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
   let providedEccentricities = null;
   let spectralEmbedding = null;
   let canonicalCoords = null;
+  let thinned = false; // only a sample of the edges is in `edges` and `adj`
+  let nodeLooks = null; // cached relative radii and styles for the on-screen drawing
 
   let hovered = null;
   let selected = null;
@@ -770,7 +936,13 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
   function getEffectiveRadius() {
     const r = baseNodeRadius(n);
+    // Vertices of large graphs grow as you zoom in, until their labels fit.
+    if (n > 64) return Math.min(12, r * Math.pow(zoom, 0.75));
     return Math.max(6.5, Math.min(18, r * Math.pow(zoom, 0.25)));
+  }
+
+  function getMaxZoom() {
+    return n <= 64 ? MAX_ZOOM : MAX_ZOOM * Math.sqrt(n / 64);
   }
 
   function hitTestVertex(sx, sy) {
@@ -801,6 +973,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     }
     if (kind === 'circle') return layoutCircle(targetN);
     if (kind === 'bipartite') {
+      if (thinned && !bipartiteColoring) return layoutCircle(targetN);
       return layoutBipartite(targetN, targetAdj, bipartiteColoring);
     }
     if (kind === 'spectral') {
@@ -873,6 +1046,10 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     const set = new Set();
     if (v === null || v === undefined || v < 0 || v >= n) return set;
     set.add(v);
+    if (graph.adj instanceof Uint32Array) {
+      forEachBitNeighbor(graph, v, (w) => set.add(w));
+      return set;
+    }
     const nbrs = adj[v];
     for (let i = 0; i < nbrs.length; i++) set.add(nbrs[i]);
     return set;
@@ -1022,6 +1199,17 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     return styles;
   }
 
+  /** Leave out display modes that a sample of the edges would get wrong. */
+  function usableNodeModes(size, color, forceBipartite) {
+    if (!thinned) return { size, color, forceBipartite };
+    const colorOk = color === 'plain' || color === 'degree' || (color === 'bipartite' && bipartiteColoring);
+    return {
+      size: size === 'eccentricity' ? 'uniform' : size,
+      color: colorOk ? color : 'plain',
+      forceBipartite: forceBipartite && bipartiteColoring !== null,
+    };
+  }
+
   function applyGridVisibility() {
     if (!container || !container.dataset) return;
     container.dataset.grid = showGrid ? 'true' : 'false';
@@ -1050,35 +1238,64 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
     const focusVertex = isExport ? null : hovered !== null ? hovered : selected;
     const focusSet = focusVertex !== null ? getClosedNeighborhood(focusVertex) : null;
-    const activeNodeSize = options.nodeSize ?? nodeSize;
-    const activeNodeColor = options.nodeColor ?? nodeColor;
+    const nodeModes = usableNodeModes(
+      options.nodeSize ?? nodeSize,
+      options.nodeColor ?? nodeColor,
+      options.showBipartite ?? showBipartite
+    );
     const activeEdgeStyle = options.edgeStyle ?? edgeStyle;
     const drawLabels = options.showLabels ?? showLabels;
     const drawBridges = options.showBridges ?? showBridges;
-    const drawBipartite = options.showBipartite ?? showBipartite;
 
     const edgeAlpha = baseEdgeAlpha(n, edges.length);
     const widths = getEdgeWidths(activeEdgeStyle, edges.length);
     const baseR = options.nodeRadius ?? getEffectiveRadius();
-    const nodeRadii = computeNodeRadii(n, adj, baseR, activeNodeSize, providedDegrees, providedEccentricities);
-    const nodeStyles = computeNodeStyles(
-      n,
-      adj,
-      activeNodeColor,
-      drawBipartite,
-      bipartiteColoring,
-      chromaticColors,
-      providedDegrees
-    );
+    let looks = isExport ? null : nodeLooks;
+    if (!looks) {
+      looks = {
+        scale: computeNodeRadii(n, adj, 1, nodeModes.size, providedDegrees, providedEccentricities),
+        styles: computeNodeStyles(
+          n,
+          adj,
+          nodeModes.color,
+          nodeModes.forceBipartite,
+          bipartiteColoring,
+          chromaticColors,
+          providedDegrees
+        ),
+      };
+      if (!isExport) nodeLooks = looks;
+    }
+    const nodeStyles = looks.styles;
 
     // 1. Edges
     targetCtx.lineCap = 'round';
+    const batchEdges = edges.length > 2000;
+    if (batchEdges) {
+      // One path per few hundred edges is far faster than one per edge.
+      targetCtx.save();
+      targetCtx.strokeStyle = PALETTE.edge;
+      targetCtx.globalAlpha = focusVertex !== null ? Math.min(edgeAlpha, PALETTE.edgeDimAlpha) : edgeAlpha;
+      targetCtx.lineWidth = widths.base;
+      for (let i = 0; i < edges.length; i += 200) {
+        targetCtx.beginPath();
+        for (let e = i; e < Math.min(i + 200, edges.length); e++) {
+          const [u, v] = edges[e];
+          targetCtx.moveTo(screenPos[u].x, screenPos[u].y);
+          targetCtx.lineTo(screenPos[v].x, screenPos[v].y);
+        }
+        targetCtx.stroke();
+      }
+      targetCtx.restore();
+    }
     for (let i = 0; i < edges.length; i++) {
       const [u, v] = edges[i];
+      if (batchEdges && u !== focusVertex && v !== focusVertex && !(drawBridges && bridgeSet.size > 0)) continue;
       const pu = screenPos[u];
       const pv = screenPos[v];
       const isBridge = drawBridges && bridgeSet.has(edgeKey(u, v));
       const isIncident = focusVertex !== null && (u === focusVertex || v === focusVertex);
+      if (batchEdges && !isBridge && !isIncident) continue;
 
       targetCtx.save();
       if (isIncident) {
@@ -1129,7 +1346,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
     for (let i = 0; i < n; i++) {
       const p = screenPos[i];
-      const r = nodeRadii[i];
+      const r = baseR * looks.scale[i];
       const style = nodeStyles[i];
       const isHovered = !isExport && hovered === i;
       const isSelected = !isExport && selected === i;
@@ -1138,7 +1355,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
       let fill = style.fill;
       let stroke = style.stroke;
-      let lineWidth = 1.5;
+      let lineWidth = Math.min(1.5, r * 0.4);
       const labelColor = PALETTE.ink;
 
       if (isHovered || isSelected || isEditSrc) {
@@ -1179,8 +1396,8 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
       targetCtx.strokeStyle = stroke;
       targetCtx.stroke();
 
-      if (drawLabels) {
-        const fontSize = Math.max(8.5, Math.min(13, r * 0.86));
+      const fontSize = drawLabels ? labelFontSize(n, r, 13) : 0;
+      if (fontSize > 0) {
         targetCtx.font = `500 ${fontSize}px ${MONO_FONT}`;
         targetCtx.fillStyle = labelColor;
         // Slight vertical nudge (+0.5px) improves visual centering for digits
@@ -1254,7 +1471,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     const availH = Math.max(60, height - padding * 2);
 
     const targetZoom = Math.min(availW / (spanX * base), availH / (spanY * base));
-    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom));
+    zoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), targetZoom));
 
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
@@ -1273,7 +1490,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
   function zoomBy(factor, anchorX = width / 2, anchorY = height / 2) {
     const prevZoom = zoom;
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prevZoom * factor));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), prevZoom * factor));
     if (nextZoom === prevZoom) return;
 
     const world = screenToWorld(anchorX, anchorY);
@@ -1470,6 +1687,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
   // Helper to apply options object
   function applyOptions(opts = {}) {
+    nodeLooks = null;
     if (typeof opts.showLabels === 'boolean') showLabels = opts.showLabels;
     if (typeof opts.showBridges === 'boolean') showBridges = opts.showBridges;
     if (typeof opts.showBipartite === 'boolean') showBipartite = opts.showBipartite;
@@ -1546,6 +1764,8 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     n = getVertexCount(graph);
     edges = getEdges(graph, n);
     adj = buildAdjacency(n, edges);
+    thinned = graph?.adj instanceof Uint32Array && edges.length >= MAX_DRAWN_EDGES;
+    nodeLooks = null;
 
     // Reset cached per-graph metadata unless supplied
     if (!('bridges' in opts) && !(opts.invariants && opts.invariants.bridges)) {
@@ -1634,6 +1854,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
 
   function setOverlay(name, value) {
     const flag = !!value;
+    nodeLooks = null;
     if (name === 'labels') showLabels = flag;
     else if (name === 'bridges') showBridges = flag;
     else if (name === 'bipartite') showBipartite = flag;
@@ -1672,9 +1893,11 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     const drawLabels = opts.showLabels ?? showLabels;
     const drawBridges = opts.showBridges ?? showBridges;
     const expBridges = opts.bridges ? normalizeBridgeSet(opts.bridges) : bridgeSet;
-    const drawBipartite = opts.showBipartite ?? showBipartite;
-    const activeNodeSize = opts.nodeSize ?? nodeSize;
-    const activeNodeColor = opts.nodeColor ?? nodeColor;
+    const nodeModes = usableNodeModes(
+      opts.nodeSize ?? nodeSize,
+      opts.nodeColor ?? nodeColor,
+      opts.showBipartite ?? showBipartite
+    );
     const activeEdgeStyle = opts.edgeStyle ?? edgeStyle;
     const expDegrees = opts.degrees ?? (useCurrent ? providedDegrees : null);
     const expEcc = opts.eccentricities ?? (useCurrent ? providedEccentricities : null);
@@ -1711,12 +1934,12 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     });
 
     const baseR = opts.nodeRadius ?? baseNodeRadius(expN);
-    const nodeRadii = computeNodeRadii(expN, expAdj, baseR, activeNodeSize, expDegrees, expEcc);
+    const nodeRadii = computeNodeRadii(expN, expAdj, baseR, nodeModes.size, expDegrees, expEcc);
     const nodeStyles = computeNodeStyles(
       expN,
       expAdj,
-      activeNodeColor,
-      drawBipartite,
+      nodeModes.color,
+      nodeModes.forceBipartite,
       expBip,
       expChromatic,
       expDegrees
@@ -1752,11 +1975,11 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
       const p = mapPt(expPos[i]);
       const r = nodeRadii[i];
       const style = nodeStyles[i];
-      const fontSize = Math.max(8.5, Math.min(12.5, r * 0.85));
+      const fontSize = drawLabels ? labelFontSize(expN, r, 12.5) : 0;
       lines.push(
-        `    <circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${r.toFixed(2)}" fill="${style.fill}" stroke="${style.stroke}" stroke-width="1.5"/>`
+        `    <circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${r.toFixed(2)}" fill="${style.fill}" stroke="${style.stroke}" stroke-width="${Math.min(1.5, r * 0.4).toFixed(2)}"/>`
       );
-      if (drawLabels) {
+      if (fontSize > 0) {
         lines.push(
           `    <text x="${p.x.toFixed(2)}" y="${(p.y + 0.4).toFixed(2)}" font-size="${fontSize.toFixed(1)}" fill="${PALETTE.ink}">${i}</text>`
         );

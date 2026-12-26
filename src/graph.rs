@@ -51,6 +51,12 @@ impl<B: Bits> Graph<B> {
         self.adj[u]
     }
 
+    /// Neighbor bitsets of all vertices, indexed by vertex.
+    #[inline]
+    pub fn rows(&self) -> &[B] {
+        &self.adj
+    }
+
     #[inline]
     pub fn has_edge(&self, u: usize, v: usize) -> bool {
         self.adj[u].has(v)
@@ -282,6 +288,9 @@ impl<B: Bits> Graph<B> {
                     mask.clear_lowest();
                 }
             }
+            if best == 3 {
+                break;
+            }
         }
         if best == usize::MAX { None } else { Some(best) }
     }
@@ -295,22 +304,21 @@ impl<B: Bits> Graph<B> {
         let mut dist = vec![usize::MAX; self.n];
         let mut queue = Vec::with_capacity(self.n);
         for s in 0..self.n {
-            dist.fill(usize::MAX);
             queue.clear();
             dist[s] = 0;
             queue.push(s);
+            let mut unvisited = B::first(self.n) & !B::bit(s);
             let mut head = 0;
             while head < queue.len() {
                 let u = queue[head];
                 head += 1;
-                let mut mask = self.adj[u];
+                let mut mask = self.adj[u] & unvisited;
+                unvisited &= !mask;
                 while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
-                    if dist[v] == usize::MAX {
-                        dist[v] = dist[u] + 1;
-                        diam = diam.max(dist[v]);
-                        queue.push(v);
-                    }
+                    dist[v] = dist[u] + 1;
+                    diam = diam.max(dist[v]);
+                    queue.push(v);
                     mask.clear_lowest();
                 }
             }
@@ -319,5 +327,94 @@ impl<B: Bits> Graph<B> {
             }
         }
         Some(diam)
+    }
+}
+
+/// What [`LowpointDfs::run`] meets on its way.
+pub(crate) enum DfsEvent {
+    /// Edge `(u, v)` leads to the new vertex `v`.
+    Tree(usize, usize),
+    /// Edge `(u, v)` leads to `v`, discovered before `u` and not its parent.
+    Back(usize, usize),
+    /// The subtree of `v`, a child of `u`, is finished, so `low[v]` is final.
+    Finished(usize, usize),
+}
+
+/// Tarjan's depth-first search with discovery times and lowpoints. Keeps its own stack, because a
+/// recursion as deep as the vertex count does not fit the call stack that browsers give to
+/// WebAssembly.
+pub(crate) struct LowpointDfs {
+    /// Discovery time from 1, or 0 for a vertex not reached yet.
+    pub disc: Vec<u32>,
+    pub low: Vec<u32>,
+    timer: u32,
+}
+
+impl LowpointDfs {
+    pub fn new(n: usize) -> Self {
+        LowpointDfs {
+            disc: vec![0; n],
+            low: vec![0; n],
+            timer: 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.disc.fill(0);
+        self.timer = 0;
+    }
+
+    /// Number of vertices reached so far.
+    pub fn reached(&self) -> usize {
+        self.timer as usize
+    }
+
+    fn enter(&mut self, u: usize) {
+        self.timer += 1;
+        self.disc[u] = self.timer;
+        self.low[u] = self.timer;
+    }
+
+    /// Search the vertices of `alive` reachable from `root`, neighbors in ascending order. Stops
+    /// early and returns `false` once `visit` does.
+    #[inline]
+    pub fn run<B: Bits>(
+        &mut self,
+        rows: &[B],
+        alive: B,
+        root: usize,
+        mut visit: impl FnMut(&Self, DfsEvent) -> bool,
+    ) -> bool {
+        self.enter(root);
+        // Vertex, its parent, and its neighbors still to look at.
+        let mut stack = vec![(root, usize::MAX, rows[root] & alive)];
+        while let Some((u, parent, rest)) = stack.last_mut() {
+            let (u, parent) = (*u, *parent);
+            if *rest == B::ZERO {
+                stack.pop();
+                if parent != usize::MAX {
+                    self.low[parent] = self.low[parent].min(self.low[u]);
+                    if !visit(self, DfsEvent::Finished(parent, u)) {
+                        return false;
+                    }
+                }
+                continue;
+            }
+            let v = rest.trailing_zeros() as usize;
+            rest.clear_lowest();
+            if self.disc[v] == 0 {
+                self.enter(v);
+                stack.push((v, u, rows[v] & alive));
+                if !visit(self, DfsEvent::Tree(u, v)) {
+                    return false;
+                }
+            } else if v != parent && self.disc[v] < self.disc[u] {
+                self.low[u] = self.low[u].min(self.disc[v]);
+                if !visit(self, DfsEvent::Back(u, v)) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }

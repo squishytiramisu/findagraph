@@ -130,87 +130,105 @@ pub fn is_k_colorable<B: Bits>(g: &Graph<B>, k: usize) -> Option<Vec<usize>> {
     let mut sat_mask = vec![B::ZERO; n];
     let all = B::first(n);
 
-    if dsatur_backtrack(g, k, &degrees, all, 0, &mut colors, &mut sat_mask) {
+    if dsatur_backtrack(g, k, &degrees, all, &mut colors, &mut sat_mask) {
         Some(colors)
     } else {
         None
     }
 }
 
+/// Exhaustive DSATUR search. Keeps its own stack, because a recursion as deep as the vertex count
+/// does not fit the call stack that browsers give to WebAssembly.
 fn dsatur_backtrack<B: Bits>(
     g: &Graph<B>,
     k: usize,
     degrees: &[usize],
-    uncolored: B,
-    num_used: usize,
+    mut uncolored: B,
     colors: &mut [usize],
     sat_mask: &mut [B],
 ) -> bool {
-    if uncolored == B::ZERO {
-        return true;
+    /// One colored vertex.
+    struct Level<B> {
+        u: usize,
+        next_color: usize,
+        colors_used_before: usize,
+        /// Neighbors whose saturation grew with the current color of `u`.
+        changed: B,
     }
+    let mut stack: Vec<Level<B>> = Vec::new();
+    let mut num_used = 0;
 
-    // Choose uncolored vertex with maximum saturation degree, breaking ties by degree.
-    let mut best_u = 0usize;
-    let mut best_sat = 0u32;
-    let mut best_deg = 0usize;
-    let mut first = true;
-    let mut rem = uncolored;
-    while rem != B::ZERO {
-        let u = rem.trailing_zeros() as usize;
-        let sat = sat_mask[u].count_ones();
-        let deg = degrees[u];
-        if first || sat > best_sat || (sat == best_sat && deg > best_deg) {
-            first = false;
-            best_u = u;
-            best_sat = sat;
-            best_deg = deg;
-        }
-        rem.clear_lowest();
-    }
-
-    // Immediate dead-end if saturation already covers all k colors.
-    if best_sat as usize >= k {
-        return false;
-    }
-
-    let next_uncolored = uncolored & !B::bit(best_u);
-    let max_c = num_used.min(k - 1);
-    let forbidden = sat_mask[best_u];
-
-    for c in 0..=max_c {
-        let bit = B::bit(c);
-        if (forbidden & bit) != B::ZERO {
-            continue;
-        }
-        colors[best_u] = c;
-
-        let mut changed: B = B::ZERO;
-        let mut nbrs = g.row(best_u) & next_uncolored;
-        while nbrs != B::ZERO {
-            let v = nbrs.trailing_zeros() as usize;
-            if (sat_mask[v] & bit) == B::ZERO {
-                sat_mask[v] |= bit;
-                changed |= B::bit(v);
-            }
-            nbrs.clear_lowest();
-        }
-
-        let next_used = if c == num_used { num_used + 1 } else { num_used };
-        if dsatur_backtrack(g, k, degrees, next_uncolored, next_used, colors, sat_mask) {
+    loop {
+        if uncolored == B::ZERO {
             return true;
         }
 
-        let mut ch = changed;
-        while ch != B::ZERO {
-            let v = ch.trailing_zeros() as usize;
-            sat_mask[v] &= !bit;
-            ch.clear_lowest();
+        // Choose uncolored vertex with maximum saturation degree, breaking ties by degree.
+        let mut best_u = 0usize;
+        let mut best_sat = 0u32;
+        let mut best_deg = 0usize;
+        let mut first = true;
+        let mut rem = uncolored;
+        while rem != B::ZERO {
+            let u = rem.trailing_zeros() as usize;
+            let sat = sat_mask[u].count_ones();
+            let deg = degrees[u];
+            if first || sat > best_sat || (sat == best_sat && deg > best_deg) {
+                first = false;
+                best_u = u;
+                best_sat = sat;
+                best_deg = deg;
+            }
+            rem.clear_lowest();
+        }
+
+        // Immediate dead-end if saturation already covers all k colors.
+        if (best_sat as usize) < k {
+            uncolored &= !B::bit(best_u);
+            stack.push(Level {
+                u: best_u,
+                next_color: 0,
+                colors_used_before: num_used,
+                changed: B::ZERO,
+            });
+        }
+
+        // Give the latest vertex its next possible color, backing up while there is none.
+        loop {
+            let Some(level) = stack.last_mut() else {
+                return false;
+            };
+            let u = level.u;
+            if colors[u] != usize::MAX {
+                let bit = B::bit(colors[u]);
+                while level.changed != B::ZERO {
+                    let v = level.changed.trailing_zeros() as usize;
+                    sat_mask[v] &= !bit;
+                    level.changed.clear_lowest();
+                }
+            }
+            let max_c = level.colors_used_before.min(k - 1);
+            let Some(c) = (level.next_color..=max_c).find(|&c| !sat_mask[u].has(c)) else {
+                colors[u] = usize::MAX;
+                uncolored |= B::bit(u);
+                stack.pop();
+                continue;
+            };
+            level.next_color = c + 1;
+            colors[u] = c;
+            let mut nbrs = g.row(u) & uncolored;
+            while nbrs != B::ZERO {
+                let v = nbrs.trailing_zeros() as usize;
+                if !sat_mask[v].has(c) {
+                    sat_mask[v] |= B::bit(c);
+                    level.changed |= B::bit(v);
+                }
+                nbrs.clear_lowest();
+            }
+            num_used = level.colors_used_before.max(c + 1);
+            break;
         }
     }
-
-    colors[best_u] = usize::MAX;
-    false
 }
 
 /// Returns the exact chromatic number χ(g): the smallest `k` for which `is_k_colorable(g, k)` returns `Some`.

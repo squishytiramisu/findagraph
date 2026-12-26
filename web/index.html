@@ -78,7 +78,7 @@
               <label for="c-n" class="field-label">Vertices <code>n</code></label>
               <div class="num-stepper">
                 <button type="button" class="stepper-btn" id="c-n-dec" aria-label="Decrease vertices n">−</button>
-                <input id="c-n" name="n" type="number" min="2" max="48" step="1" value="10" class="input-num">
+                <input id="c-n" name="n" type="number" min="2" max="16000" step="1" value="10" class="input-num">
                 <button type="button" class="stepper-btn" id="c-n-inc" aria-label="Increase vertices n">+</button>
               </div>
             </div>
@@ -89,7 +89,7 @@
                 <input id="c-regular" name="regular" type="checkbox" checked>
                 <span>Regular <code>k</code></span>
               </label>
-              <input id="c-k" name="k" type="number" min="0" max="47" step="1" value="3" class="input-num" aria-label="Regularity degree k">
+              <input id="c-k" name="k" type="number" min="0" max="15999" step="1" value="3" class="input-num" aria-label="Regularity degree k">
             </div>
 
             <div class="field-row">
@@ -97,7 +97,7 @@
                 <input id="c-use-edges" name="useEdges" type="checkbox">
                 <span>Edges <code>m</code></span>
               </label>
-              <input id="c-edges" name="edges" type="number" min="0" max="1128" step="1" value="15" class="input-num" disabled aria-label="Target edge count m">
+              <input id="c-edges" name="edges" type="number" min="0" max="127992000" step="1" value="15" class="input-num" disabled aria-label="Target edge count m">
             </div>
 
             <fieldset class="constraint-flags">
@@ -123,23 +123,23 @@
             <div class="field-grid-2">
               <div class="field-stack">
                 <label for="c-girth-min" class="field-label">Min girth</label>
-                <input id="c-girth-min" name="girth_min" type="number" min="3" max="12" step="1" value="5" placeholder="any" class="input-num">
+                <input id="c-girth-min" name="girth_min" type="number" min="3" max="16000" step="1" value="5" placeholder="any" class="input-num">
               </div>
               <div class="field-stack">
                 <label for="c-diam-max" class="field-label">Max diam.</label>
-                <input id="c-diam-max" name="diameter_max" type="number" min="1" max="20" step="1" placeholder="any" class="input-num">
+                <input id="c-diam-max" name="diameter_max" type="number" min="1" max="15999" step="1" placeholder="any" class="input-num">
               </div>
               <div class="field-stack">
                 <label for="c-diam-eq" class="field-label">Exact diam.</label>
-                <input id="c-diam-eq" name="diameter_eq" type="number" min="1" max="20" step="1" value="2" placeholder="any" class="input-num">
+                <input id="c-diam-eq" name="diameter_eq" type="number" min="1" max="15999" step="1" value="2" placeholder="any" class="input-num">
               </div>
               <div class="field-stack">
                 <label for="c-min-deg" class="field-label">Min deg <code>δ</code></label>
-                <input id="c-min-deg" name="min_deg" type="number" min="0" max="47" step="1" placeholder="any" class="input-num">
+                <input id="c-min-deg" name="min_deg" type="number" min="0" max="15999" step="1" placeholder="any" class="input-num">
               </div>
               <div class="field-stack">
                 <label for="c-max-deg" class="field-label">Max deg <code>Δ</code></label>
-                <input id="c-max-deg" name="max_deg" type="number" min="0" max="47" step="1" placeholder="any" class="input-num">
+                <input id="c-max-deg" name="max_deg" type="number" min="0" max="15999" step="1" placeholder="any" class="input-num">
               </div>
               <div class="field-stack">
                 <label for="c-max-steps" class="field-label">Step budget</label>
@@ -574,7 +574,7 @@
             </div>
             <div>
               <dt>Max Order</dt>
-              <dd>n ≤ 64</dd>
+              <dd>n ≤ 16,000</dd>
             </div>
           </dl>
         </header>

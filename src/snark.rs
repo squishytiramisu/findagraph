@@ -116,6 +116,8 @@ pub fn is_k_edge_colorable<B: Bits>(g: &Graph<B>, k: usize) -> Option<Vec<usize>
     }
 }
 
+/// Exhaustive search for colors of the `unassigned` edges. Keeps its own stack, because a recursion
+/// as deep as the edge count does not fit the call stack that browsers give to WebAssembly.
 fn edge_color_bt<B: Bits>(
     edges: &[(usize, usize)],
     colors: &mut [usize],
@@ -123,57 +125,71 @@ fn edge_color_bt<B: Bits>(
     unassigned: &mut [usize],
     all_colors: B,
 ) -> bool {
-    let rem = unassigned.len();
-    if rem == 0 {
-        return true;
+    /// One colored edge, moved from `pos` to the end of the unassigned edges.
+    struct Level<B> {
+        pos: usize,
+        untried: B,
     }
+    let mut stack: Vec<Level<B>> = Vec::new();
 
-    // MRV: pick the unassigned edge with the fewest available colors.
-    let mut best_pos = 0usize;
-    let mut best_avail = B::ZERO;
-    let mut best_count = u32::MAX;
-
-    for (pos, &idx) in unassigned.iter().enumerate() {
-        let (u, v) = edges[idx];
-        let avail = all_colors & !(used[u] | used[v]);
-        let cnt = avail.count_ones();
-        if cnt == 0 {
-            return false;
-        }
-        if cnt < best_count {
-            best_count = cnt;
-            best_pos = pos;
-            best_avail = avail;
-            if cnt == 1 {
-                break;
-            }
-        }
-    }
-
-    let last = rem - 1;
-    unassigned.swap(best_pos, last);
-    let edge_idx = unassigned[last];
-    let (u, v) = edges[edge_idx];
-    let mut mask = best_avail;
-    while mask != B::ZERO {
-        let c = mask.trailing_zeros() as usize;
-        let bit = B::bit(c);
-        colors[edge_idx] = c;
-        used[u] |= bit;
-        used[v] |= bit;
-
-        if edge_color_bt(edges, colors, used, &mut unassigned[..last], all_colors) {
+    loop {
+        let rem = unassigned.len() - stack.len();
+        if rem == 0 {
             return true;
         }
 
-        used[u] ^= bit;
-        used[v] ^= bit;
-        colors[edge_idx] = usize::MAX;
-        mask.clear_lowest();
-    }
-    unassigned.swap(best_pos, last);
+        // MRV: pick the unassigned edge with the fewest available colors.
+        let mut best_pos = 0usize;
+        let mut best_avail = B::ZERO;
+        let mut best_count = u32::MAX;
+        for (pos, &idx) in unassigned[..rem].iter().enumerate() {
+            let (u, v) = edges[idx];
+            let avail = all_colors & !(used[u] | used[v]);
+            let cnt = avail.count_ones();
+            if cnt < best_count {
+                best_count = cnt;
+                best_pos = pos;
+                best_avail = avail;
+                if cnt <= 1 {
+                    break;
+                }
+            }
+        }
+        if best_count > 0 {
+            unassigned.swap(best_pos, rem - 1);
+            stack.push(Level {
+                pos: best_pos,
+                untried: best_avail,
+            });
+        }
 
-    false
+        // Give the latest edge its next color, backing up while there is none.
+        loop {
+            let last = unassigned.len() - stack.len();
+            let Some(level) = stack.last_mut() else {
+                return false;
+            };
+            let edge = unassigned[last];
+            let (u, v) = edges[edge];
+            if colors[edge] != usize::MAX {
+                let bit = B::bit(colors[edge]);
+                used[u] ^= bit;
+                used[v] ^= bit;
+                colors[edge] = usize::MAX;
+            }
+            if level.untried == B::ZERO {
+                unassigned.swap(level.pos, last);
+                stack.pop();
+                continue;
+            }
+            let c = level.untried.trailing_zeros() as usize;
+            level.untried.clear_lowest();
+            colors[edge] = c;
+            used[u] |= B::bit(c);
+            used[v] |= B::bit(c);
+            break;
+        }
+    }
 }
 
 /// Fast boolean 3-edge-colorability test for graphs with `Δ <= 3`, using byte-sized indices when

@@ -143,6 +143,8 @@ function computeMultiplicity(values, index, eps = 1e-4) {
   return count;
 }
 
+const MAX_STEMS = 200;
+
 /**
  * Render a sorted eigenvalue stem plot into `container`.
  * @param {HTMLElement} container
@@ -187,9 +189,12 @@ export function renderSpectrum(container, eigenvalues, options = {}) {
 
   const yOf = (v) => pad.top + ((tickMax - v) / domainSpan) * plotH;
   const n = vals.length;
+  // Beyond this many the stems merge, so show an evenly spaced selection.
+  const shown = Math.min(n, MAX_STEMS);
+  const indexOf = (k) => (shown === n ? k : Math.round((k * (n - 1)) / (shown - 1)));
   const xOf = (i) => {
     if (n === 1) return pad.left + plotW / 2;
-    const inset = Math.min(10, plotW / (n * 2));
+    const inset = Math.min(10, plotW / (shown * 2));
     return pad.left + inset + (i / (n - 1)) * (plotW - inset * 2);
   };
 
@@ -297,10 +302,11 @@ export function renderSpectrum(container, eigenvalues, options = {}) {
   container.appendChild(svg);
   const tip = ensureTooltip(container);
 
-  const hitHalf = Math.max(4, Math.min(12, plotW / (n * 2)));
+  const hitHalf = Math.max(4, Math.min(12, plotW / (shown * 2)));
   const stemRefs = [];
 
-  for (let i = 0; i < n; i++) {
+  for (let k = 0; k < shown; k++) {
+    const i = indexOf(k);
     const val = vals[i];
     const x = xOf(i);
     const y = yOf(val);

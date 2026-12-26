@@ -13,18 +13,18 @@ use crate::adaptive::{
 };
 use crate::builders::{regular_circulant, Rng};
 use crate::formula::FormulaConstraint;
-use crate::graph::BitGraph;
-use crate::graph6::{decode_graph6, encode_graph6};
+use crate::bits::Bits;
+use crate::graph::{check_vertex_count, Graph};
+use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use crate::propagator::check_feasibility;
 use crate::registry::{all_properties, eval_bool, eval_num};
 use crate::schema::{Certificate, SearchResult, Spec};
-use crate::spectral::adjacency_spectrum;
-
-/// Largest vertex count the web app accepts. Matches `MAX_N` in `web/engine.js`.
-const MAX_WEB_VERTICES: usize = 64;
+use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
+use crate::with_row_type;
 
 thread_local! {
     static RESULT_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::new());
+    static LOADED: RefCell<Option<Box<dyn LoadedGraph>>> = RefCell::new(None);
 }
 
 fn set_result(bytes: Vec<u8>) {
@@ -77,30 +77,32 @@ fn push_json_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
-fn write_props_json(out: &mut String, g: &BitGraph) {
-    out.push('{');
-    let mut first = true;
-    for name in all_properties() {
-        if !first {
-            out.push(',');
+/// The graph that `wasm_eval_property` and `wasm_spectrum` answer questions about, whatever its
+/// row width.
+trait LoadedGraph {
+    /// JSON value of a registered property, `null` when it is undefined for this graph.
+    fn property_json(&self, name: &str) -> String;
+    fn spectrum(&self, laplacian: bool) -> Vec<f64>;
+}
+
+impl<B: Bits> LoadedGraph for Graph<B> {
+    fn property_json(&self, name: &str) -> String {
+        if let Some(b) = eval_bool(self, name) {
+            return b.to_string();
         }
-        first = false;
-        push_json_str(out, name);
-        out.push(':');
-        if let Some(b) = eval_bool(g, name) {
-            out.push_str(if b { "true" } else { "false" });
-        } else if let Some(x) = eval_num(g, name) {
-            if x.is_finite() {
-                use std::fmt::Write;
-                let _ = write!(out, "{x:.6}");
-            } else {
-                out.push_str("null");
-            }
-        } else {
-            out.push_str("null");
+        match eval_num(self, name) {
+            Some(x) if x.is_finite() => x.to_string(),
+            _ => "null".to_string(),
         }
     }
-    out.push('}');
+
+    fn spectrum(&self, laplacian: bool) -> Vec<f64> {
+        if laplacian {
+            laplacian_spectrum(self)
+        } else {
+            adjacency_spectrum(self)
+        }
+    }
 }
 
 fn write_error_json(msg: &str) {
@@ -113,12 +115,12 @@ fn write_error_json(msg: &str) {
 
 struct MinDegreeConstraint(usize);
 
-impl Constraint for MinDegreeConstraint {
+impl<B: Bits> Constraint<B> for MinDegreeConstraint {
     fn name(&self) -> &str {
         "min_degree"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         let mut pen = 0.0;
         for d in g.degrees() {
             if d < self.0 {
@@ -128,7 +130,7 @@ impl Constraint for MinDegreeConstraint {
         pen
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let min_d = g.degrees().into_iter().min().unwrap_or(0);
         Certificate {
             property: "min_degree".to_string(),
@@ -140,12 +142,12 @@ impl Constraint for MinDegreeConstraint {
 
 struct MaxDiameterConstraint(usize);
 
-impl Constraint for MaxDiameterConstraint {
+impl<B: Bits> Constraint<B> for MaxDiameterConstraint {
     fn name(&self) -> &str {
         "max_diameter"
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         match g.diameter() {
             Some(d) if d <= self.0 => 0.0,
             Some(d) => (d - self.0) as f64,
@@ -153,7 +155,7 @@ impl Constraint for MaxDiameterConstraint {
         }
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         let d = g.diameter();
         Certificate {
             property: "max_diameter".to_string(),
@@ -166,11 +168,23 @@ impl Constraint for MaxDiameterConstraint {
     }
 }
 
-fn random_graph_with_edges(n: usize, m: usize, rng: &mut Rng) -> BitGraph {
+fn random_graph_with_edges<B: Bits>(n: usize, m: usize, rng: &mut Rng) -> Graph<B> {
     let max_m = n.saturating_mul(n.saturating_sub(1)) / 2;
     let target = m.min(max_m);
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
     if target == 0 || n < 2 {
+        return g;
+    }
+    if n > 128 && target <= max_m / 2 {
+        // Listing every pair would take a gigabyte at the largest sizes.
+        let mut added = 0;
+        while added < target {
+            let (u, v) = (rng.next_usize(n), rng.next_usize(n));
+            if u != v && !g.has_edge(u, v) {
+                g.add_edge(u, v);
+                added += 1;
+            }
+        }
         return g;
     }
     let mut edges = Vec::with_capacity(max_m);
@@ -189,7 +203,7 @@ fn random_graph_with_edges(n: usize, m: usize, rng: &mut Rng) -> BitGraph {
     g
 }
 
-fn random_regular_start(n: usize, k: usize, rng: &mut Rng) -> Option<BitGraph> {
+fn random_regular_start<B: Bits>(n: usize, k: usize, rng: &mut Rng) -> Option<Graph<B>> {
     let mut g = regular_circulant(n, k)?;
     if n < 4 || k == 0 || k >= n - 1 {
         return Some(g);
@@ -226,54 +240,88 @@ fn random_regular_start(n: usize, k: usize, rng: &mut Rng) -> Option<BitGraph> {
     Some(g)
 }
 
-/// Evaluate all 121 registered properties and adjacency eigenvalues for a `graph6` string.
-#[no_mangle]
-pub unsafe extern "C" fn wasm_eval_all(ptr: *const u8, len: usize) -> i32 {
+/// Read the UTF-8 argument of an exported function, reporting a bad one as an error result.
+unsafe fn read_input<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     if ptr.is_null() {
         write_error_json("null pointer");
-        return 0;
+        return None;
     }
-    let bytes = slice::from_raw_parts(ptr, len);
-    let s = match std::str::from_utf8(bytes) {
-        Ok(v) => v,
+    match std::str::from_utf8(slice::from_raw_parts(ptr, len)) {
+        Ok(s) => Some(s),
         Err(e) => {
             write_error_json(&format!("invalid utf-8: {e}"));
-            return 0;
-        }
-    };
-    let g = match decode_graph6(s) {
-        Ok(graph) => graph,
-        Err(e) => {
-            write_error_json(&e);
-            return 0;
-        }
-    };
-
-    let mut out = String::with_capacity(4096);
-    out.push_str("{\"ok\":true,\"graph6\":");
-    push_json_str(&mut out, &encode_graph6(&g));
-    out.push_str(",\"n\":");
-    use std::fmt::Write;
-    let _ = write!(out, "{}", g.n());
-    out.push_str(",\"m\":");
-    let _ = write!(out, "{}", g.m());
-    out.push_str(",\"eigenvalues\":[");
-    let eigs = adjacency_spectrum(&g);
-    for (i, ev) in eigs.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        if ev.is_finite() {
-            let _ = write!(out, "{ev:.6}");
-        } else {
-            out.push('0');
+            None
         }
     }
-    out.push_str("],\"props\":");
-    write_props_json(&mut out, &g);
-    out.push('}');
-    set_result(out.into_bytes());
-    1
+}
+
+/// Store the result of an exported function and return its status code.
+fn finish(result: Result<String, String>) -> i32 {
+    match result {
+        Ok(json) => {
+            set_result(json.into_bytes());
+            1
+        }
+        Err(e) => {
+            write_error_json(&e);
+            0
+        }
+    }
+}
+
+fn load_graph(g6: &str) -> Result<Box<dyn LoadedGraph>, String> {
+    let n = graph6_vertex_count(g6)?;
+    check_vertex_count(n)?;
+    with_row_type!(n, B => Ok(Box::new(decode_graph6::<B>(g6)?)))
+}
+
+/// Decode a `graph6` string for later `wasm_eval_property` and `wasm_spectrum` calls.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_load_graph(ptr: *const u8, len: usize) -> i32 {
+    let Some(g6) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(load_graph(g6).map(|g| {
+        LOADED.with(|loaded| *loaded.borrow_mut() = Some(g));
+        "{\"ok\":true}".to_string()
+    }))
+}
+
+fn with_loaded(f: impl FnOnce(&dyn LoadedGraph) -> Result<String, String>) -> i32 {
+    finish(LOADED.with(|loaded| match loaded.borrow().as_deref() {
+        Some(g) => f(g),
+        None => Err("no graph loaded".to_string()),
+    }))
+}
+
+/// Evaluate one registered property, named by the input, of the loaded graph.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
+    let Some(name) = read_input(ptr, len) else {
+        return 0;
+    };
+    with_loaded(|g| {
+        if !all_properties().contains(&name) {
+            return Err(format!("unknown property '{name}'"));
+        }
+        Ok(format!("{{\"ok\":true,\"value\":{}}}", g.property_json(name)))
+    })
+}
+
+/// Eigenvalues of the loaded graph's `adjacency` or `laplacian` matrix, as named by the input.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_spectrum(ptr: *const u8, len: usize) -> i32 {
+    let Some(kind) = read_input(ptr, len) else {
+        return 0;
+    };
+    with_loaded(|g| {
+        let values: Vec<String> = g
+            .spectrum(kind == "laplacian")
+            .iter()
+            .map(f64::to_string)
+            .collect();
+        Ok(format!("{{\"ok\":true,\"value\":[{}]}}", values.join(",")))
+    })
 }
 
 struct ParsedRequest {
@@ -333,11 +381,7 @@ fn parse_request(req: &str) -> Result<ParsedRequest, String> {
                 let n: u64 = v
                     .parse()
                     .map_err(|_| format!("invalid vertex count n={v}"))?;
-                if n > MAX_WEB_VERTICES as u64 {
-                    return Err(format!(
-                        "n={n} is too large: the web app is limited to {MAX_WEB_VERTICES} vertices"
-                    ));
-                }
+                check_vertex_count(usize::try_from(n).unwrap_or(usize::MAX))?;
                 pr.n = n as usize;
             }
             "regular" => pr.regular = v.parse::<usize>().ok(),
@@ -528,17 +572,8 @@ fn write_unsat_json(reason: &str, conflicting: &[String], derivation: &[String])
 /// a contradiction is mathematically proven, or `{ ok: true, unsat: false }`.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_check_feasibility(ptr: *const u8, len: usize) -> i32 {
-    if ptr.is_null() {
-        write_error_json("null pointer");
+    let Some(req) = read_input(ptr, len) else {
         return 0;
-    }
-    let bytes = slice::from_raw_parts(ptr, len);
-    let req = match std::str::from_utf8(bytes) {
-        Ok(v) => v,
-        Err(e) => {
-            write_error_json(&format!("invalid utf-8: {e}"));
-            return 0;
-        }
     };
     let pr = match parse_request(req) {
         Ok(pr) => pr,
@@ -566,17 +601,8 @@ pub unsafe extern "C" fn wasm_check_feasibility(ptr: *const u8, len: usize) -> i
 /// Input format: newline-delimited `key=value` lines.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
-    if ptr.is_null() {
-        write_error_json("null pointer");
+    let Some(req) = read_input(ptr, len) else {
         return 0;
-    }
-    let bytes = slice::from_raw_parts(ptr, len);
-    let req = match std::str::from_utf8(bytes) {
-        Ok(v) => v,
-        Err(e) => {
-            write_error_json(&format!("invalid utf-8: {e}"));
-            return 0;
-        }
     };
 
     let pr = match parse_request(req) {
@@ -586,6 +612,10 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
             return 0;
         }
     };
+    with_row_type!(pr.n, B => synthesize::<B>(pr))
+}
+
+fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
     let n = pr.n;
     let regular = pr.regular;
     let target_m = pr.target_m;
@@ -632,7 +662,7 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
         return 1;
     }
 
-    let mut constraints: Vec<Box<dyn Constraint>> = Vec::new();
+    let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
     if connected {
         constraints.push(Box::new(ConnectedConstraint));
     }
@@ -747,10 +777,8 @@ pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
     push_json_str(&mut out, &encode_graph6(&res.graph));
     let _ = write!(
         out,
-        ",\"iterations\":{total_iters},\"restartsUsed\":{restarts_used},\"energy\":{best_pen:.6},\"satisfied\":{sat_count},\"total\":{total_certs},\"props\":"
+        ",\"iterations\":{total_iters},\"restartsUsed\":{restarts_used},\"energy\":{best_pen:.6},\"satisfied\":{sat_count},\"total\":{total_certs}}}"
     );
-    write_props_json(&mut out, &res.graph);
-    out.push('}');
     set_result(out.into_bytes());
     1
 }
@@ -767,14 +795,13 @@ mod tests {
 
     #[test]
     fn oversized_n_is_an_error_not_a_smaller_graph() {
-        for n in ["65", "130", "5000000000"] {
+        for n in ["16001", "5000000000"] {
             let req = format!("n={n}\nregular=2\nconnected=1");
             for f in [wasm_synthesize, wasm_check_feasibility] {
                 let (status, json) = call(f, &req);
                 assert_eq!(status, 0, "{json}");
                 assert!(json.contains("\"ok\":false"), "{json}");
-                assert!(json.contains(&format!("n={n} is too large")), "{json}");
-                assert!(json.contains("limited to 64 vertices"), "{json}");
+                assert!(json.contains("limited to 16000 vertices"), "{json}");
             }
         }
     }
@@ -787,10 +814,36 @@ mod tests {
     }
 
     #[test]
-    fn largest_web_n_is_accepted() {
-        // Feasibility only: synthesis also evaluates every property, which is slow at this size.
-        let (status, json) = call(wasm_check_feasibility, "n=64\nregular=2\nconnected=1");
-        assert_eq!(status, 1, "{json}");
-        assert!(json.contains("\"unsat\":false"), "{json}");
+    fn synthesizes_past_128_vertices() {
+        for req in [
+            "n=300\nregular=3\nconnected=1\ngirth_min=5",
+            "n=300\nm=450\nbipartite=1\nmax_iters=50000",
+        ] {
+            let (status, json) = call(wasm_synthesize, req);
+            assert_eq!(status, 1, "{json}");
+            assert!(json.contains("\"found\":true"), "{json}");
+        }
+    }
+
+    #[test]
+    fn evaluates_properties_of_a_loaded_graph() {
+        assert!(call(wasm_eval_property, "girth").1.contains("no graph loaded"));
+        for n in [10, 200, 1000] {
+            let g = regular_circulant::<crate::bits::Wide<16>>(n, 2).unwrap();
+            assert_eq!(call(wasm_load_graph, &encode_graph6(&g)).0, 1);
+            let value = |name: &str| call(wasm_eval_property, name).1;
+            assert_eq!(value("girth"), format!("{{\"ok\":true,\"value\":{n}}}"));
+            assert_eq!(value("is_bipartite"), "{\"ok\":true,\"value\":true}");
+            assert!(value("girht").contains("unknown property"));
+        }
+        assert_eq!(call(wasm_load_graph, &encode_graph6(&regular_circulant::<u128>(4, 2).unwrap())).0, 1);
+        let json = call(wasm_spectrum, "laplacian").1;
+        let values: Vec<f64> = json[json.find('[').unwrap() + 1..json.find(']').unwrap()]
+            .split(',')
+            .map(|x| x.parse().unwrap())
+            .collect();
+        for (got, want) in values.iter().zip([0.0, 2.0, 2.0, 4.0]) {
+            assert!((got - want).abs() < 1e-9, "{json}");
+        }
     }
 }

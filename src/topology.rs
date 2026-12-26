@@ -3,7 +3,7 @@
 //! non-Hamiltonian counterexample to Tait's conjecture.
 
 use crate::bits::Bits;
-use crate::graph::{BitGraph, Graph};
+use crate::graph::{BitGraph, DfsEvent, Graph, LowpointDfs};
 
 /// Fast bitset BFS checking whether `G - removed` is connected.
 #[inline]
@@ -48,60 +48,23 @@ fn check_no_cut_of_size<B: Bits>(g: &Graph<B>, start: usize, rem: usize, removed
 
 /// Fast O(n + m) Tarjan check whether `G - removed` is biconnected (connected with no
 /// articulation points). Assumes `alive` has at least 3 vertices.
-fn is_biconnected_without<B: Bits>(adj: &[B], n: usize, removed: B, disc: &mut [usize], low: &mut [usize]) -> bool {
-    let alive = B::first(n) & !removed;
+fn is_biconnected_without<B: Bits>(g: &Graph<B>, removed: B, search: &mut LowpointDfs) -> bool {
+    let alive = B::first(g.n()) & !removed;
     if alive.count_ones() < 3 {
         return false;
     }
-    disc[..n].fill(0);
-    low[..n].fill(0);
-    let start = alive.trailing_zeros() as usize;
-    let mut timer = 0usize;
-    let mut visited = 0usize;
-
-    #[allow(clippy::too_many_arguments)]
-    fn dfs<B: Bits>(
-        u: usize,
-        parent: usize,
-        adj: &[B],
-        alive: B,
-        timer: &mut usize,
-        visited: &mut usize,
-        disc: &mut [usize],
-        low: &mut [usize],
-    ) -> bool {
-        *timer += 1;
-        *visited += 1;
-        disc[u] = *timer;
-        low[u] = *timer;
-        let mut children = 0usize;
-        let mut mask = adj[u] & alive;
-        while mask != B::ZERO {
-            let v = mask.trailing_zeros() as usize;
-            mask.clear_lowest();
-            if disc[v] == 0 {
-                children += 1;
-                if !dfs(v, u, adj, alive, timer, visited, disc, low) {
-                    return false;
-                }
-                if low[v] < low[u] {
-                    low[u] = low[v];
-                }
-                if parent != usize::MAX && low[v] >= disc[u] {
-                    return false;
-                }
-            } else if v != parent && disc[v] < low[u] {
-                low[u] = disc[v];
-            }
+    let root = alive.trailing_zeros() as usize;
+    let mut root_children = 0;
+    search.reset();
+    let no_cut_vertex = search.run(g.rows(), alive, root, |dfs, event| match event {
+        DfsEvent::Finished(u, _) if u == root => {
+            root_children += 1;
+            root_children < 2
         }
-        if parent == usize::MAX && children > 1 {
-            return false;
-        }
-        true
-    }
-
-    dfs(start, usize::MAX, adj, alive, &mut timer, &mut visited, disc, low)
-        && visited == alive.count_ones() as usize
+        DfsEvent::Finished(u, v) => dfs.low[v] < dfs.disc[u],
+        _ => true,
+    });
+    no_cut_vertex && search.reached() == alive.count_ones() as usize
 }
 
 /// Exact k-vertex-connectivity test.
@@ -125,27 +88,14 @@ pub fn is_k_vertex_connected<B: Bits>(g: &Graph<B>, k: usize) -> bool {
     }
     match k {
         1 => is_connected_without(g, B::ZERO),
-        2 => {
-            let mut adj = vec![B::ZERO; n];
-            for v in 0..n {
-                adj[v] = g.row(v);
-            }
-            let mut disc = vec![0usize; n];
-            let mut low = vec![0usize; n];
-            is_biconnected_without(&adj, n, B::ZERO, &mut disc, &mut low)
-        }
+        2 => is_biconnected_without(g, B::ZERO, &mut LowpointDfs::new(n)),
         3 => {
-            let mut adj = vec![B::ZERO; n];
-            for v in 0..n {
-                adj[v] = g.row(v);
-            }
-            let mut disc = vec![0usize; n];
-            let mut low = vec![0usize; n];
-            if !is_biconnected_without(&adj, n, B::ZERO, &mut disc, &mut low) {
+            let mut search = LowpointDfs::new(n);
+            if !is_biconnected_without(g, B::ZERO, &mut search) {
                 return false;
             }
             for a in 0..n {
-                if !is_biconnected_without(&adj, n, B::bit(a), &mut disc, &mut low) {
+                if !is_biconnected_without(g, B::bit(a), &mut search) {
                     return false;
                 }
             }
@@ -165,39 +115,17 @@ pub fn is_k_vertex_connected<B: Bits>(g: &Graph<B>, k: usize) -> bool {
 /// Compute biconnected components (blocks) as edge lists using Tarjan's DFS.
 fn biconnected_blocks<B: Bits>(g: &Graph<B>) -> Vec<Vec<(usize, usize)>> {
     let n = g.n();
-    let mut disc = vec![0usize; n];
-    let mut low = vec![0usize; n];
-    let mut parent = vec![usize::MAX; n];
-    let mut timer = 0usize;
     let mut edge_stack: Vec<(usize, usize)> = Vec::new();
     let mut blocks: Vec<Vec<(usize, usize)>> = Vec::new();
-
-    fn dfs<B: Bits>(
-        g: &Graph<B>,
-        u: usize,
-        timer: &mut usize,
-        disc: &mut [usize],
-        low: &mut [usize],
-        parent: &mut [usize],
-        edge_stack: &mut Vec<(usize, usize)>,
-        blocks: &mut Vec<Vec<(usize, usize)>>,
-    ) {
-        *timer += 1;
-        disc[u] = *timer;
-        low[u] = *timer;
-
-        let mut mask = g.row(u);
-        while mask != B::ZERO {
-            let v = mask.trailing_zeros() as usize;
-            mask.clear_lowest();
-            if disc[v] == 0 {
-                parent[v] = u;
-                edge_stack.push((u, v));
-                dfs(g, v, timer, disc, low, parent, edge_stack, blocks);
-                if low[v] < low[u] {
-                    low[u] = low[v];
-                }
-                if low[v] >= disc[u] {
+    let mut search = LowpointDfs::new(n);
+    for s in 0..n {
+        if search.disc[s] != 0 {
+            continue;
+        }
+        search.run(g.rows(), B::first(n), s, |dfs, event| {
+            match event {
+                DfsEvent::Tree(u, v) | DfsEvent::Back(u, v) => edge_stack.push((u, v)),
+                DfsEvent::Finished(u, v) if dfs.low[v] >= dfs.disc[u] => {
                     let mut block = Vec::new();
                     while let Some(e) = edge_stack.pop() {
                         block.push(e);
@@ -207,69 +135,43 @@ fn biconnected_blocks<B: Bits>(g: &Graph<B>) -> Vec<Vec<(usize, usize)>> {
                     }
                     blocks.push(block);
                 }
-            } else if v != parent[u] && disc[v] < disc[u] {
-                edge_stack.push((u, v));
-                if disc[v] < low[u] {
-                    low[u] = disc[v];
-                }
+                DfsEvent::Finished(..) => {}
             }
-        }
-    }
-
-    for s in 0..n {
-        if disc[s] == 0 {
-            dfs(
-                g,
-                s,
-                &mut timer,
-                &mut disc,
-                &mut low,
-                &mut parent,
-                &mut edge_stack,
-                &mut blocks,
-            );
-        }
+            true
+        });
     }
     blocks
 }
 
 /// Find a simple cycle in a biconnected simple graph given by `adj` (n >= 3).
 fn find_initial_cycle<B: Bits>(adj: &[B]) -> Vec<usize> {
-    fn dfs<B: Bits>(
-        adj: &[B],
-        u: usize,
-        p: usize,
-        state: &mut [u8],
-        stack: &mut Vec<usize>,
-    ) -> Option<Vec<usize>> {
-        state[u] = 1; // on current recursion stack
-        stack.push(u);
-        let mut mask = adj[u];
-        while mask != B::ZERO {
-            let v = mask.trailing_zeros() as usize;
-            mask.clear_lowest();
-            if v == p {
-                continue;
-            }
-            if state[v] == 1 {
-                let pos = stack.iter().position(|&x| x == v).unwrap();
-                return Some(stack[pos..].to_vec());
-            }
-            if state[v] == 0 {
-                if let Some(c) = dfs(adj, v, u, state, stack) {
-                    return Some(c);
-                }
-            }
+    let mut path = vec![0];
+    let mut rest = vec![adj[0]];
+    let mut on_path = B::bit(0);
+    let mut seen = on_path;
+    while let Some(mask) = rest.last_mut() {
+        if *mask == B::ZERO {
+            rest.pop();
+            on_path &= !B::bit(path.pop().unwrap());
+            continue;
         }
-        stack.pop();
-        state[u] = 2;
-        None
+        let v = mask.trailing_zeros() as usize;
+        mask.clear_lowest();
+        if path.len() >= 2 && path[path.len() - 2] == v {
+            continue;
+        }
+        if on_path.has(v) {
+            let start = path.iter().position(|&x| x == v).unwrap();
+            return path.split_off(start);
+        }
+        if !seen.has(v) {
+            path.push(v);
+            rest.push(adj[v]);
+            on_path |= B::bit(v);
+            seen |= B::bit(v);
+        }
     }
-
-    let n = adj.len();
-    let mut state = vec![0u8; n];
-    let mut stack = Vec::new();
-    dfs(adj, 0, usize::MAX, &mut state, &mut stack).unwrap_or_default()
+    Vec::new()
 }
 
 struct Fragment<B> {
