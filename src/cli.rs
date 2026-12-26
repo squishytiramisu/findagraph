@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 
+use crate::bits::Bits;
 use crate::schema::{SearchResult, Spec};
 
 /// Parse a declarative graph specification query into a [`Spec`].
@@ -143,7 +144,7 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
 }
 
 /// Format a [`SearchResult`] into a human-readable multi-line summary.
-pub fn format_result(result: &SearchResult) -> String {
+pub fn format_result<B: Bits>(result: &SearchResult<B>) -> String {
     let mut out = String::new();
 
     match result {
@@ -270,7 +271,7 @@ fn parse_degree_seq(val: &str) -> Result<Vec<usize>, String> {
 mod tests {
     use super::*;
     use crate::graph::BitGraph;
-    use crate::schema::Certificate;
+use crate::schema::Certificate;
 
     #[test]
     fn parse_b1_petersen_spec() {
@@ -375,7 +376,7 @@ mod tests {
         assert!(found_text.contains("Edges: (0, 1), (1, 2)"));
         assert!(found_text.contains("[PASS] connected: single BFS component of size 3"));
 
-        let unsat = SearchResult::Unsat {
+        let unsat: SearchResult = SearchResult::Unsat {
             reason: "handshaking lemma".to_string(),
             conflicting: vec!["n=5".to_string(), "regular=3".to_string()],
             derivation: vec!["n*k = 15 is odd".to_string()],

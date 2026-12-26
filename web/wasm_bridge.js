@@ -73,7 +73,9 @@ export function initWasm(url = './findagraph.wasm') {
         typeof exp.wasm_dealloc !== 'function' ||
         typeof exp.wasm_synthesize !== 'function' ||
         typeof exp.wasm_check_feasibility !== 'function' ||
-        typeof exp.wasm_eval_all !== 'function'
+        typeof exp.wasm_load_graph !== 'function' ||
+        typeof exp.wasm_eval_property !== 'function' ||
+        typeof exp.wasm_spectrum !== 'function'
       ) {
         throw new Error('WASM module missing expected exports');
       }
@@ -98,11 +100,30 @@ export function getWasmError() {
   return loadError;
 }
 
-export function wasmEvalAll(graph6) {
-  if (!wasmExports) {
-    return { ok: false, error: 'WASM engine not loaded' };
+/** Load the graph that later `wasmEvalJob` calls are about. */
+export function wasmLoadGraph(graph6) {
+  if (!wasmExports) return { ok: false, error: 'WASM engine not loaded' };
+  return callWithUtf8(wasmExports, 'wasm_load_graph', graph6);
+}
+
+/** Properties whose undefined value stands for infinity (no cycle, or not connected). */
+const INFINITE_WHEN_NULL = new Set(['girth', 'kirchhoff_index']);
+
+/**
+ * Evaluate a property id, `spectrum:adjacency` (descending) or `spectrum:laplacian` (ascending)
+ * on the loaded graph. Returns `{ ok, value }` with the values the JS engine would give.
+ */
+export function wasmEvalJob(job) {
+  if (!wasmExports) return { ok: false, error: 'WASM engine not loaded' };
+  if (job.startsWith('spectrum:')) {
+    const kind = job.slice('spectrum:'.length);
+    const res = callWithUtf8(wasmExports, 'wasm_spectrum', kind);
+    if (res.ok) res.value.sort(kind === 'laplacian' ? (a, b) => a - b : (a, b) => b - a);
+    return res;
   }
-  return callWithUtf8(wasmExports, 'wasm_eval_all', String(graph6 || '').trim());
+  const res = callWithUtf8(wasmExports, 'wasm_eval_property', job);
+  if (res.ok && res.value === null && INFINITE_WHEN_NULL.has(job)) res.value = Infinity;
+  return res;
 }
 
 function serializeSynthRequest(req) {

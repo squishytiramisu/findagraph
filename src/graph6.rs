@@ -4,23 +4,21 @@
 //! - Header:
 //!   - `0 <= n <= 62`: single byte `(n as u8) + 63`.
 //!   - `63 <= n <= 258047`: `126` followed by three 6-bit big-endian bytes, each `+ 63`.
-//!   - (This crate's `BitGraph` supports `n <= 128`.)
 //! - Payload:
 //!   - Upper triangle of the adjacency matrix in column-major order:
 //!     for `j in 1..n`, for `i in 0..j`, emit bit `1` if `(i, j)` is an edge else `0`.
 //!   - Bits are packed 6 per byte MSB-first, zero-padded in the final chunk,
 //!     and each 6-bit value is offset by `+ 63` (ASCII `63..=126`, `'?'..='~'`).
 
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::{Graph, MAX_VERTICES};
 
 const OFFSET: u8 = 63;
 const MAX_SMALL_N: usize = 62;
-const MAX_BITGRAPH_N: usize = 128;
 
-/// Encode a `BitGraph` (`n <= 128`) as a standard `graph6` ASCII string.
-pub fn encode_graph6(g: &BitGraph) -> String {
+/// Encode a graph as a standard `graph6` ASCII string.
+pub fn encode_graph6<B: Bits>(g: &Graph<B>) -> String {
     let n = g.n();
-    assert!(n <= MAX_BITGRAPH_N, "graph6 encoder supports n <= {MAX_BITGRAPH_N}");
 
     let num_bits = n.saturating_mul(n.saturating_sub(1)) / 2;
     let payload_len = (num_bits + 5) / 6;
@@ -61,11 +59,15 @@ pub fn encode_graph6(g: &BitGraph) -> String {
     String::from_utf8(out).expect("graph6 output is pure ASCII")
 }
 
-/// Decode a standard `graph6` ASCII string into a `BitGraph` (`n <= 128`).
+/// Read the vertex count from a `graph6` string, checking every byte but not the payload length.
 ///
-/// Trailing `\r` and `\n` characters are ignored. Validates the header,
-/// ASCII byte range (`63..=126`), vertex count (`n <= 128`), and payload length.
-pub fn decode_graph6(s: &str) -> Result<BitGraph, String> {
+/// Trailing `\r` and `\n` characters are ignored.
+pub fn graph6_vertex_count(s: &str) -> Result<usize, String> {
+    split_header(s).map(|(n, _)| n)
+}
+
+/// Split a `graph6` string into its vertex count and payload bytes.
+fn split_header(s: &str) -> Result<(usize, &[u8]), String> {
     let trimmed = s.trim_end_matches(&['\n', '\r'][..]);
     let bytes = trimmed.as_bytes();
     if bytes.is_empty() {
@@ -80,24 +82,33 @@ pub fn decode_graph6(s: &str) -> Result<BitGraph, String> {
         }
     }
 
-    let (n, payload) = if bytes[0] == 126 {
-        if bytes.len() < 4 {
-            return Err("truncated extended graph6 header (expected 4 bytes)".to_string());
-        }
-        if bytes[1] == 126 {
-            return Err("graph6 vertex count exceeds BitGraph maximum (n <= 128)".to_string());
-        }
-        let n = (((bytes[1] - OFFSET) as usize) << 12)
-            | (((bytes[2] - OFFSET) as usize) << 6)
-            | ((bytes[3] - OFFSET) as usize);
-        (n, &bytes[4..])
-    } else {
-        ((bytes[0] - OFFSET) as usize, &bytes[1..])
-    };
-
-    if n > MAX_BITGRAPH_N {
+    if bytes[0] != 126 {
+        return Ok(((bytes[0] - OFFSET) as usize, &bytes[1..]));
+    }
+    if bytes.len() < 4 {
+        return Err("truncated extended graph6 header (expected 4 bytes)".to_string());
+    }
+    if bytes[1] == 126 {
         return Err(format!(
-            "graph6 vertex count n={n} exceeds BitGraph maximum ({MAX_BITGRAPH_N})"
+            "graph6 string has more than 258047 vertices: graphs are limited to {MAX_VERTICES}"
+        ));
+    }
+    let n = (((bytes[1] - OFFSET) as usize) << 12)
+        | (((bytes[2] - OFFSET) as usize) << 6)
+        | ((bytes[3] - OFFSET) as usize);
+    Ok((n, &bytes[4..]))
+}
+
+/// Decode a standard `graph6` ASCII string into a graph with at most `B::CAPACITY` vertices.
+///
+/// Trailing `\r` and `\n` characters are ignored. Validates the header, ASCII byte range
+/// (`63..=126`), vertex count, and payload length.
+pub fn decode_graph6<B: Bits>(s: &str) -> Result<Graph<B>, String> {
+    let (n, payload) = split_header(s)?;
+    if n > B::CAPACITY {
+        return Err(format!(
+            "graph6 vertex count n={n} exceeds this graph type's maximum ({})",
+            B::CAPACITY
         ));
     }
 
@@ -110,7 +121,7 @@ pub fn decode_graph6(s: &str) -> Result<BitGraph, String> {
         ));
     }
 
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
     let mut bit_idx = 0usize;
     for j in 1..n {
         for i in 0..j {
@@ -129,6 +140,7 @@ pub fn decode_graph6(s: &str) -> Result<BitGraph, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use crate::builders::Rng;
 
     #[test]
@@ -155,7 +167,7 @@ mod tests {
         assert_eq!(decode_graph6("C~").unwrap(), k4);
 
         // C_5 (isomorphic labeling DUW)
-        let c5 = decode_graph6("DUW").unwrap();
+        let c5 = decode_graph6::<u128>("DUW").unwrap();
         assert_eq!(c5.n(), 5);
         assert_eq!(c5.m(), 5);
         assert!(c5.is_connected());
@@ -164,7 +176,7 @@ mod tests {
         assert_eq!(encode_graph6(&c5), "DUW");
 
         // Petersen graph (canonical IheA@GUAo)
-        let pet = decode_graph6("IheA@GUAo").unwrap();
+        let pet = decode_graph6::<u128>("IheA@GUAo").unwrap();
         assert_eq!(pet.n(), 10);
         assert_eq!(pet.m(), 15);
         assert!(pet.is_connected());
@@ -199,14 +211,14 @@ mod tests {
 
     #[test]
     fn rejects_invalid_inputs() {
-        assert!(decode_graph6("").is_err());
-        assert!(decode_graph6("\n").is_err());
+        assert!(decode_graph6::<u128>("").is_err());
+        assert!(decode_graph6::<u128>("\n").is_err());
         // Byte below 63
-        assert!(decode_graph6(">").is_err());
+        assert!(decode_graph6::<u128>(">").is_err());
         // Truncated extended header
-        assert!(decode_graph6("~?").is_err());
+        assert!(decode_graph6::<u128>("~?").is_err());
         // Huge n prefix (~~)
-        assert!(decode_graph6("~~???").is_err());
+        assert!(decode_graph6::<u128>("~~???").is_err());
         // n = 129 (> 128)
         let n = 129usize;
         let hdr = [
@@ -216,9 +228,9 @@ mod tests {
             (n & 0x3f) as u8 + OFFSET,
         ];
         let s = String::from_utf8(hdr.to_vec()).unwrap();
-        assert!(decode_graph6(&s).is_err());
+        assert!(decode_graph6::<u128>(&s).is_err());
         // Wrong payload length for K_4
-        assert!(decode_graph6("C").is_err());
-        assert!(decode_graph6("C~~").is_err());
+        assert!(decode_graph6::<u128>("C").is_err());
+        assert!(decode_graph6::<u128>("C~~").is_err());
     }
 }

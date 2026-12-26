@@ -1,4 +1,5 @@
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::schema::Spec;
 
 /// Fast deterministic xorshift64* PRNG using only `std`.
@@ -43,10 +44,10 @@ fn shuffle(slice: &mut [usize], rng: &mut Rng) {
 }
 
 /// Realize a simple graph with the exact given degree sequence via Havel-Hakimi.
-/// Returns `None` if the sequence is not graphical or exceeds `BitGraph` capacity (`n > 128`).
-pub fn havel_hakimi(degrees: &[usize]) -> Option<BitGraph> {
+/// Returns `None` if the sequence is not graphical or exceeds `BitGraph` capacity (`n > B::CAPACITY`).
+pub fn havel_hakimi<B: Bits>(degrees: &[usize]) -> Option<Graph<B>> {
     let n = degrees.len();
-    if n > 128 {
+    if n > B::CAPACITY {
         return None;
     }
 
@@ -61,14 +62,14 @@ pub fn havel_hakimi(degrees: &[usize]) -> Option<BitGraph> {
         return None;
     }
 
-    let mut rem = [(0usize, 0usize); 128];
+    let mut rem = vec![(0usize, 0usize); n];
     for (i, &d) in degrees.iter().enumerate() {
         rem[i] = (d, i);
     }
     let mut head = 0usize;
     let mut tail = n;
     rem[..tail].sort_unstable_by(|a, b| b.0.cmp(&a.0));
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
 
     loop {
         while tail > head && rem[tail - 1].0 == 0 {
@@ -100,16 +101,16 @@ pub fn havel_hakimi(degrees: &[usize]) -> Option<BitGraph> {
 
 /// Build a `k`-regular circulant graph on `n` vertices (connected whenever `k >= 2`,
 /// or `k == 1 && n == 2`, or `k == 0 && n == 1`).
-/// Requires `1 <= n <= 128`, `k < n`, and `n * k` even.
-pub fn regular_circulant(n: usize, k: usize) -> Option<BitGraph> {
-    if n == 0 || n > 128 || k >= n {
+/// Requires `1 <= n <= B::CAPACITY`, `k < n`, and `n * k` even.
+pub fn regular_circulant<B: Bits>(n: usize, k: usize) -> Option<Graph<B>> {
+    if n == 0 || n > B::CAPACITY || k >= n {
         return None;
     }
     if n.checked_mul(k)? % 2 != 0 {
         return None;
     }
 
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
     let half = k / 2;
     for u in 0..n {
         for d in 1..=half {
@@ -127,9 +128,9 @@ pub fn regular_circulant(n: usize, k: usize) -> Option<BitGraph> {
 
 /// Build a `k`-regular bipartite graph on `n` vertices with parts `0..h` and `h..n` (`h = n / 2`).
 /// Connects `u in 0..h` to `(u + i) % h + h` for `i in 0..k`.
-/// Requires even `n >= 2`, `n <= 128`, and `k <= n / 2`.
-pub fn regular_bipartite(n: usize, k: usize) -> Option<BitGraph> {
-    if n < 2 || n > 128 || n % 2 != 0 {
+/// Requires even `n >= 2`, `n <= B::CAPACITY`, and `k <= n / 2`.
+pub fn regular_bipartite<B: Bits>(n: usize, k: usize) -> Option<Graph<B>> {
+    if n < 2 || n > B::CAPACITY || n % 2 != 0 {
         return None;
     }
     let h = n / 2;
@@ -137,7 +138,7 @@ pub fn regular_bipartite(n: usize, k: usize) -> Option<BitGraph> {
         return None;
     }
 
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
     for u in 0..h {
         for i in 0..k {
             g.add_edge(u, (u + i) % h + h);
@@ -147,9 +148,9 @@ pub fn regular_bipartite(n: usize, k: usize) -> Option<BitGraph> {
 }
 
 /// Choose the tightest constructive seeder matching `spec`.
-pub fn seed_for_spec(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
+pub fn seed_for_spec<B: Bits>(spec: &Spec, rng: &mut Rng) -> Option<Graph<B>> {
     let n = spec.n;
-    if n > 128 {
+    if n > B::CAPACITY {
         return None;
     }
 
@@ -175,7 +176,7 @@ pub fn seed_for_spec(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
     seed_general(spec, rng)
 }
 
-fn seed_bipartite(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
+fn seed_bipartite<B: Bits>(spec: &Spec, rng: &mut Rng) -> Option<Graph<B>> {
     let n = spec.n;
     let left_len = n / 2;
     let right_len = n - left_len;
@@ -204,7 +205,7 @@ fn seed_bipartite(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
         }
     };
 
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
 
     if spec.connected && n > 1 {
         if left_len == 0 || right_len == 0 || max_deg == 0 {
@@ -217,8 +218,8 @@ fn seed_bipartite(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
             return None;
         }
 
-        let mut left_buf = [0usize; 128];
-        let mut right_buf = [0usize; 128];
+        let mut left_buf = vec![0usize; n];
+        let mut right_buf = vec![0usize; n];
         for i in 0..left_len {
             left_buf[i] = i;
         }
@@ -284,7 +285,7 @@ fn seed_bipartite(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
     Some(g)
 }
 
-fn seed_general(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
+fn seed_general<B: Bits>(spec: &Spec, rng: &mut Rng) -> Option<Graph<B>> {
     let n = spec.n;
     let max_possible = n.saturating_mul(n.saturating_sub(1)) / 2;
     let max_deg = spec.max_degree.unwrap_or(n.saturating_sub(1));
@@ -307,7 +308,7 @@ fn seed_general(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
         }
     };
 
-    let mut g = BitGraph::empty(n);
+    let mut g = Graph::empty(n);
 
     if spec.connected && n > 1 {
         if max_deg == 0 || target_m < n - 1 {
@@ -317,7 +318,7 @@ fn seed_general(spec: &Spec, rng: &mut Rng) -> Option<BitGraph> {
             return None;
         }
 
-        let mut perm_buf = [0usize; 128];
+        let mut perm_buf = vec![0usize; n];
         for i in 0..n {
             perm_buf[i] = i;
         }
@@ -397,50 +398,50 @@ mod tests {
     #[test]
     fn havel_hakimi_valid_and_invalid() {
         let seq = [3, 3, 2, 2, 2];
-        let g = havel_hakimi(&seq).expect("sequence is graphical");
+        let g = havel_hakimi::<u128>(&seq).expect("sequence is graphical");
         let mut got = g.degrees();
         got.sort_unstable_by(|a, b| b.cmp(a));
         assert_eq!(got, seq);
 
-        let empty = havel_hakimi(&[]).expect("empty is graphical");
+        let empty = havel_hakimi::<u128>(&[]).expect("empty is graphical");
         assert_eq!(empty.n(), 0);
         assert_eq!(empty.m(), 0);
 
-        assert!(havel_hakimi(&[3, 1, 1]).is_none());
-        assert!(havel_hakimi(&[4, 1, 1, 1]).is_none());
-        assert!(havel_hakimi(&[3, 3, 3, 1]).is_none());
+        assert!(havel_hakimi::<u128>(&[3, 1, 1]).is_none());
+        assert!(havel_hakimi::<u128>(&[4, 1, 1, 1]).is_none());
+        assert!(havel_hakimi::<u128>(&[3, 3, 3, 1]).is_none());
     }
 
     #[test]
     fn regular_circulant_even_and_odd_k() {
-        let g_even = regular_circulant(8, 4).expect("8,4 valid");
+        let g_even = regular_circulant::<u128>(8, 4).expect("8,4 valid");
         assert!(g_even.is_connected());
         assert!(g_even.degrees().into_iter().all(|d| d == 4));
 
-        let g_odd = regular_circulant(6, 3).expect("6,3 valid");
+        let g_odd = regular_circulant::<u128>(6, 3).expect("6,3 valid");
         assert!(g_odd.is_connected());
         assert!(g_odd.degrees().into_iter().all(|d| d == 3));
 
-        assert!(regular_circulant(5, 3).is_none());
-        assert!(regular_circulant(4, 4).is_none());
-        assert!(regular_circulant(0, 0).is_none());
+        assert!(regular_circulant::<u128>(5, 3).is_none());
+        assert!(regular_circulant::<u128>(4, 4).is_none());
+        assert!(regular_circulant::<u128>(0, 0).is_none());
     }
 
     #[test]
     fn regular_bipartite_valid_and_invalid() {
-        let g = regular_bipartite(8, 3).expect("8,3 bipartite valid");
+        let g = regular_bipartite::<u128>(8, 3).expect("8,3 bipartite valid");
         assert!(g.is_bipartite());
         assert!(g.is_connected());
         assert!(g.degrees().into_iter().all(|d| d == 3));
 
-        let g2 = regular_bipartite(6, 2).expect("6,2 bipartite valid");
+        let g2 = regular_bipartite::<u128>(6, 2).expect("6,2 bipartite valid");
         assert!(g2.is_bipartite());
         assert!(g2.is_connected());
         assert!(g2.degrees().into_iter().all(|d| d == 2));
 
-        assert!(regular_bipartite(5, 2).is_none());
-        assert!(regular_bipartite(6, 4).is_none());
-        assert!(regular_bipartite(0, 0).is_none());
+        assert!(regular_bipartite::<u128>(5, 2).is_none());
+        assert!(regular_bipartite::<u128>(6, 4).is_none());
+        assert!(regular_bipartite::<u128>(0, 0).is_none());
     }
 
     #[test]
@@ -452,7 +453,7 @@ mod tests {
             degree_seq: Some(vec![2, 2, 1, 1]),
             ..Spec::default()
         };
-        let g_deg = seed_for_spec(&deg_spec, &mut rng).expect("degree_seq");
+        let g_deg = seed_for_spec::<u128>(&deg_spec, &mut rng).expect("degree_seq");
         let mut got = g_deg.degrees();
         got.sort_unstable_by(|a, b| b.cmp(a));
         assert_eq!(got, vec![2, 2, 1, 1]);
@@ -463,7 +464,7 @@ mod tests {
             bipartite: true,
             ..Spec::default()
         };
-        let g_rb = seed_for_spec(&reg_bip_spec, &mut rng).expect("regular bipartite");
+        let g_rb = seed_for_spec::<u128>(&reg_bip_spec, &mut rng).expect("regular bipartite");
         assert!(g_rb.is_bipartite());
         assert!(g_rb.degrees().into_iter().all(|d| d == 2));
 
@@ -472,7 +473,7 @@ mod tests {
             regular: Some(3),
             ..Spec::default()
         };
-        let g_reg = seed_for_spec(&reg_spec, &mut rng).expect("regular circulant");
+        let g_reg = seed_for_spec::<u128>(&reg_spec, &mut rng).expect("regular circulant");
         assert!(g_reg.is_connected());
         assert!(g_reg.degrees().into_iter().all(|d| d == 3));
 
@@ -484,7 +485,7 @@ mod tests {
             max_degree: Some(4),
             ..Spec::default()
         };
-        let g_bip = seed_for_spec(&bip_spec, &mut rng).expect("random bipartite");
+        let g_bip = seed_for_spec::<u128>(&bip_spec, &mut rng).expect("random bipartite");
         assert!(g_bip.is_bipartite());
         assert!(g_bip.is_connected());
         assert_eq!(g_bip.m(), 9);
@@ -497,7 +498,7 @@ mod tests {
             max_degree: Some(4),
             ..Spec::default()
         };
-        let g_gen = seed_for_spec(&gen_spec, &mut rng).expect("random connected");
+        let g_gen = seed_for_spec::<u128>(&gen_spec, &mut rng).expect("random connected");
         assert!(g_gen.is_connected());
         assert_eq!(g_gen.m(), 15);
         assert!(g_gen.degrees().into_iter().all(|d| d <= 4));

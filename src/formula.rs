@@ -4,7 +4,8 @@
 //! Pure Rust `std`, zero external crates.
 
 use crate::adaptive::Constraint;
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
 use crate::schema::Certificate;
 
@@ -467,7 +468,7 @@ fn missing_value(name: &str, kind: PropertyKind) -> String {
     }
 }
 
-fn eval_num_expr(g: &BitGraph, expr: &NumExpr) -> Result<f64, String> {
+fn eval_num_expr<B: Bits>(g: &Graph<B>, expr: &NumExpr) -> Result<f64, String> {
     match expr {
         NumExpr::Lit(x) => Ok(*x),
         NumExpr::Prop(name) => {
@@ -507,7 +508,7 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
 ///
 /// Returns `Err` when the truth value cannot be determined. An `&&` with a false side is
 /// false, and an `||` with a true side is true, even if the other side is undefined on `g`.
-pub fn eval_formula(g: &BitGraph, expr: &BoolExpr) -> Result<bool, String> {
+pub fn eval_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> Result<bool, String> {
     match expr {
         BoolExpr::BoolProp(name) => {
             eval_bool(g, name).ok_or_else(|| missing_value(name, PropertyKind::Boolean))
@@ -540,7 +541,7 @@ pub fn eval_formula(g: &BitGraph, expr: &BoolExpr) -> Result<bool, String> {
     }
 }
 
-fn penalty_cmp(g: &BitGraph, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -> f64 {
+fn penalty_cmp<B: Bits>(g: &Graph<B>, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -> f64 {
     let (Ok(l), Ok(r)) = (eval_num_expr(g, lhs), eval_num_expr(g, rhs)) else {
         return 1e6;
     };
@@ -562,7 +563,7 @@ fn penalty_cmp(g: &BitGraph, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -> f64 {
 
 /// Smooth non-negative penalty for `expr` on `g`. Guaranteed `0.0` iff
 /// `eval_formula(g, expr) == Ok(true)`.
-pub fn penalty_formula(g: &BitGraph, expr: &BoolExpr) -> f64 {
+pub fn penalty_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> f64 {
     match expr {
         BoolExpr::BoolProp(name) => match eval_bool(g, name) {
             Some(true) => 0.0,
@@ -668,16 +669,16 @@ fn format_bool_expr(expr: &BoolExpr) -> String {
     }
 }
 
-impl Constraint for FormulaConstraint {
+impl<B: Bits> Constraint<B> for FormulaConstraint {
     fn name(&self) -> &str {
         &self.source
     }
 
-    fn penalty(&self, g: &BitGraph) -> f64 {
+    fn penalty(&self, g: &Graph<B>) -> f64 {
         penalty_formula(g, &self.expr)
     }
 
-    fn verify(&self, g: &BitGraph) -> Certificate {
+    fn verify(&self, g: &Graph<B>) -> Certificate {
         match eval_formula(g, &self.expr) {
             Ok(true) => Certificate {
                 property: self.source.clone(),
@@ -701,6 +702,7 @@ impl Constraint for FormulaConstraint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use crate::adaptive::solve_adaptive;
 
     fn k4() -> BitGraph {
@@ -824,9 +826,9 @@ mod tests {
         )
         .expect("valid conjunction");
         assert_eq!(parts.len(), 4);
-        assert_eq!(parts[0].name(), "is_connected");
-        assert_eq!(parts[1].name(), "num_triangles == 0");
-        assert_eq!(parts[2].name(), "max_degree <= 4");
-        assert_eq!(parts[3].name(), "diameter <= 2");
+        assert_eq!(Constraint::<u128>::name(&parts[0]), "is_connected");
+        assert_eq!(Constraint::<u128>::name(&parts[1]), "num_triangles == 0");
+        assert_eq!(Constraint::<u128>::name(&parts[2]), "max_degree <= 4");
+        assert_eq!(Constraint::<u128>::name(&parts[3]), "diameter <= 2");
     }
 }

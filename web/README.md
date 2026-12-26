@@ -22,6 +22,21 @@ npx serve web
 
 The WASM solver runs in a module worker (`synth_worker.js`, driven by `synth_client.js`), so the page stays responsive during long searches. **Stop** terminates the worker and keeps the graph already on the canvas, because the solver only returns a graph when it finishes. If the worker cannot start, the search falls back to the page's main thread.
 
+## Large graphs
+
+The page accepts graphs of up to 16,000 vertices, the limit of the Rust engine. Above 24 vertices, properties are computed by a few module workers (`props_worker.js`, driven by `props_client.js`) and appear as they finish. A property that takes more than 3 seconds is stopped and marked **slow ↻**; click it to compute it without a time limit.
+
+- Without the WASM engine, graphs are limited to 64 vertices.
+- At most 60,000 edges are drawn. The title shows how many when some are left out.
+- Permalinks work up to roughly 1,000 vertices. Copy the `graph6` text for larger graphs.
+
+After changing Rust code, rebuild the engine from the repository root:
+
+```sh
+cargo build --release --lib --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/findagraph.wasm web/
+```
+
 ## GitHub Pages deployment
 
 1. Push the repository to GitHub with `main` as the default branch.

@@ -78,9 +78,9 @@ fn main() {
     println!("=== findagraph release benchmark suite ===");
     let pet = petersen();
     let c14_3 = regular_circulant(14, 3).unwrap();
-    let c16_4 = regular_circulant(16, 4).unwrap();
-    let c20_3 = regular_circulant(20, 3).unwrap();
-    let bip12 = regular_bipartite(12, 3).unwrap();
+    let c16_4 = regular_circulant::<u128>(16, 4).unwrap();
+    let c20_3 = regular_circulant::<u128>(20, 3).unwrap();
+    let bip12 = regular_bipartite::<u128>(12, 3).unwrap();
     let tutte = tutte_graph();
     let mut rng_setup = Rng::new(42);
     let planar_tri_20 = seed_planar_triangulation(20, &mut rng_setup).unwrap();
@@ -133,7 +133,7 @@ fn main() {
         ..Default::default()
     };
     bench_ns("search/solve_b1_direct_n12_3reg_bip", 2, 200, || {
-        solve(&spec_b1, 1_000, 12345)
+        solve::<u128>(&spec_b1, 1_000, 12345)
     });
 
     let spec_b3 = Spec {
@@ -145,7 +145,7 @@ fn main() {
         ..Default::default()
     };
     bench_ns("search/solve_b3_n14_3reg_girth5", 1, 20, || {
-        solve(&spec_b3, 10_000, 12345)
+        solve::<u128>(&spec_b3, 10_000, 12345)
     });
 
     let spec_b4 = Spec {
@@ -157,7 +157,7 @@ fn main() {
         ..Default::default()
     };
     bench_ns("search/solve_b4_n10_diam2_tf_d4", 1, 10, || {
-        solve(&spec_b4, 15_000, 99)
+        solve::<u128>(&spec_b4, 15_000, 99)
     });
 
     let spec_b6 = Spec {
@@ -168,7 +168,7 @@ fn main() {
         ..Default::default()
     };
     bench_ns("search/solve_b6_n12_3reg_gap1", 1, 20, || {
-        solve(&spec_b6, 5_000, 77)
+        solve::<u128>(&spec_b6, 5_000, 77)
     });
 
     let c_girth: Vec<Box<dyn Constraint>> = vec![
@@ -204,17 +204,17 @@ fn main() {
 
     let degs_20 = vec![3usize; 20];
     bench_ns("builders/havel_hakimi_n20_3reg", 10, 10_000, || {
-        havel_hakimi(&degs_20)
+        havel_hakimi::<u128>(&degs_20)
     });
     bench_ns("builders/regular_circulant_n40_k6", 10, 10_000, || {
-        regular_circulant(40, 6)
+        regular_circulant::<u128>(40, 6)
     });
     bench_ns("builders/regular_bipartite_n30_k5", 10, 10_000, || {
-        regular_bipartite(30, 5)
+        regular_bipartite::<u128>(30, 5)
     });
     bench_ns("builders/seed_for_spec_b3_n14_3reg", 10, 5_000, || {
         let mut r = Rng::new(42);
-        seed_for_spec(&spec_b3, &mut r)
+        seed_for_spec::<u128>(&spec_b3, &mut r)
     });
 
     bench_ns("planar_moves/seed_triangulation_n30", 5, 500, || {
@@ -262,7 +262,7 @@ fn main() {
     bench_ns("snark/chromatic_index_petersen", 5, 200, || {
         chromatic_index(&pet)
     });
-    bench_ns("snark/find_snark_n10", 1, 5, || find_snark(10, 20_000, 42));
+    bench_ns("snark/find_snark_n10", 1, 5, || find_snark::<u128>(10, 20_000, 42));
 
     let mut pet_relabel = BitGraph::empty(10);
     let perm = [3, 7, 1, 9, 4, 0, 8, 2, 6, 5];
@@ -397,7 +397,7 @@ fn main() {
         graph_energy(&c20_3)
     });
     bench_ns("spectral/optimize_gap_n12_3reg_500iters", 1, 10, || {
-        optimize_spectral_gap_regular(12, 3, 500, 42)
+        optimize_spectral_gap_regular::<u128>(12, 3, 500, 42)
     });
 
     bench_ns("topology/is_k_vertex_connected_3_c16_4", 5, 500, || {

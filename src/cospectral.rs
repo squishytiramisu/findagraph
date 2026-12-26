@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
 use crate::builders::Rng;
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::{BitGraph, Graph};
 use crate::spectral::adjacency_spectrum;
 
 /// Run 1-WL color refinement jointly on `a` and `b`.
 /// Returns `Some((colors_a, colors_b))` with canonical shared color IDs if the
 /// color histograms match at every refinement step, or `None` if they diverge.
-fn wl_color_refinement(a: &BitGraph, b: &BitGraph) -> Option<(Vec<usize>, Vec<usize>)> {
+fn wl_color_refinement<B: Bits>(a: &Graph<B>, b: &Graph<B>) -> Option<(Vec<usize>, Vec<usize>)> {
     let n = a.n();
     let mut colors_a = a.degrees();
     let mut colors_b = b.degrees();
@@ -24,14 +25,14 @@ fn wl_color_refinement(a: &BitGraph, b: &BitGraph) -> Option<(Vec<usize>, Vec<us
         nbr_pool.clear();
         sigs.clear();
 
-        let mut push_graph = |g: &BitGraph, cur: &[usize], is_b: bool| {
+        let mut push_graph = |g: &Graph<B>, cur: &[usize], is_b: bool| {
             for u in 0..n {
                 let start = nbr_pool.len();
                 let mut mask = g.row(u);
-                while mask != 0 {
+                while mask != B::ZERO {
                     let v = mask.trailing_zeros() as usize;
                     nbr_pool.push(cur[v]);
-                    mask &= mask - 1;
+                    mask.clear_lowest();
                 }
                 let len = nbr_pool.len() - start;
                 nbr_pool[start..start + len].sort_unstable();
@@ -98,7 +99,7 @@ fn wl_color_refinement(a: &BitGraph, b: &BitGraph) -> Option<(Vec<usize>, Vec<us
 
 /// Exact graph isomorphism test between `a` and `b` using degree check,
 /// 1-WL color refinement partitioning, and backtracking with adjacency-consistency checks.
-pub fn are_isomorphic(a: &BitGraph, b: &BitGraph) -> bool {
+pub fn are_isomorphic<B: Bits>(a: &Graph<B>, b: &Graph<B>) -> bool {
     let n = a.n();
     if n != b.n() || a.m() != b.m() {
         return false;
@@ -142,18 +143,18 @@ pub fn are_isomorphic(a: &BitGraph, b: &BitGraph) -> bool {
         order.extend_from_slice(&class_a[c]);
     }
 
-    let mut map_a_to_b = [usize::MAX; 128];
+    let mut map_a_to_b = vec![usize::MAX; n];
 
-    fn backtrack(
+    fn backtrack<B: Bits>(
         idx: usize,
-        a: &BitGraph,
-        b: &BitGraph,
+        a: &Graph<B>,
+        b: &Graph<B>,
         order: &[usize],
         colors_a: &[usize],
         class_b: &[Vec<usize>],
-        map_a_to_b: &mut [usize; 128],
-        mapped_a: u128,
-        mapped_b: u128,
+        map_a_to_b: &mut [usize],
+        mapped_a: B,
+        mapped_b: B,
     ) -> bool {
         if idx == order.len() {
             return true;
@@ -163,17 +164,17 @@ pub fn are_isomorphic(a: &BitGraph, b: &BitGraph) -> bool {
 
         // Compute the exact required neighbor mask in `b` among already-mapped vertices.
         let mut m = a.row(u) & mapped_a;
-        let mut req_b = 0u128;
-        while m != 0 {
+        let mut req_b = B::ZERO;
+        while m != B::ZERO {
             let prev_u = m.trailing_zeros() as usize;
-            req_b |= 1u128 << map_a_to_b[prev_u];
-            m &= m - 1;
+            req_b |= B::bit(map_a_to_b[prev_u]);
+            m.clear_lowest();
         }
 
-        let next_mapped_a = mapped_a | (1u128 << u);
+        let next_mapped_a = mapped_a | B::bit(u);
         for &v in &class_b[c] {
-            let v_bit = 1u128 << v;
-            if (mapped_b & v_bit) != 0 {
+            let v_bit = B::bit(v);
+            if (mapped_b & v_bit) != B::ZERO {
                 continue;
             }
             if (b.row(v) & mapped_b) != req_b {
@@ -198,7 +199,7 @@ pub fn are_isomorphic(a: &BitGraph, b: &BitGraph) -> bool {
         false
     }
 
-    backtrack(0, a, b, &order, &colors_a, &class_b, &mut map_a_to_b, 0, 0)
+    backtrack(0, a, b, &order, &colors_a, &class_b, &mut map_a_to_b, B::ZERO, B::ZERO)
 }
 
 fn spectrum_key(spec: &[f64]) -> Vec<i64> {

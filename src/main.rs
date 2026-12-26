@@ -4,9 +4,11 @@ use findagraph::builders::{seed_for_spec, Rng};
 use findagraph::cli::{format_result, parse_spec};
 use findagraph::conjecture::{find_formula_counterexample, find_min_n, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
+use findagraph::bits::Bits;
 use findagraph::formula::FormulaConstraint;
-use findagraph::graph::BitGraph;
-use findagraph::graph6::{decode_graph6, encode_graph6};
+use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
+use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use findagraph::propagator::check_feasibility;
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category};
 use findagraph::schema::Spec;
@@ -14,6 +16,7 @@ use findagraph::search::solve;
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
 use findagraph::spectral::{optimize_spectral_gap_regular, spectral_gap};
 use findagraph::topology::{hamiltonian_path_between, is_k_vertex_connected, is_planar, tutte_fragment, tutte_graph};
+use findagraph::with_row_type;
 use findagraph::witness::{chromatic_number, clique_number, find_ramsey_witness, independence_number, mycielski};
 
 fn run_bench() {
@@ -34,7 +37,7 @@ fn run_bench() {
 
     for (name, spec, iters, seed) in cases {
         println!("=== {} ===", name);
-        println!("{}\n", format_result(&solve(&spec, iters, seed)));
+        println!("{}\n", format_result(&solve::<u128>(&spec, iters, seed)));
     }
 
     // B5: Mycielski / Grötzsch graph (reference construction: n=11, omega=2, chi=4)
@@ -49,14 +52,14 @@ fn run_bench() {
 
     // B6: Spectral gap maximization (n=12, 3-regular)
     println!("=== B6: n=12, 3-regular, maximize spectral gap [spectral optimizer] ===");
-    if let Some((g, gap)) = optimize_spectral_gap_regular(12, 3, 2_000, 42) {
+    if let Some((g, gap)) = optimize_spectral_gap_regular::<u128>(12, 3, 2_000, 42) {
         println!("FOUND: n={}, m={}, connected={}, spectral_gap={:.4} (verify={:.4})\n",
             g.n(), g.m(), g.is_connected(), gap, spectral_gap(&g));
     }
 
     // B7: Snark (n=10, cubic, bridgeless, chi'=4)
     println!("=== B7: n=10, cubic, bridgeless, chi'=4 [snark search] ===");
-    if let Some(g) = find_snark(10, 50_000, 42) {
+    if let Some(g) = find_snark::<u128>(10, 50_000, 42) {
         println!("FOUND: n={}, m={}, bridgeless={}, girth={:?}, chi'={}\n",
             g.n(), g.m(), is_bridgeless(&g), g.girth(), chromatic_index(&g));
     }
@@ -69,7 +72,7 @@ fn run_bench() {
 
     // B9: Ramsey witness R(3,5) > 13 (n=13, omega<=2, alpha<=4)
     println!("=== B9: n=13, omega<=2, alpha<=4 [ramsey search] ===");
-    if let Some(g) = find_ramsey_witness(13, 2, 4, 200_000, 42) {
+    if let Some(g) = find_ramsey_witness::<u128>(13, 2, 4, 200_000, 42) {
         println!("FOUND: n={}, m={}, omega={}, alpha={}\n",
             g.n(), g.m(), clique_number(&g), independence_number(&g));
     }
@@ -89,6 +92,11 @@ fn usage_error(msg: &str) -> ! {
     std::process::exit(1);
 }
 
+/// Exit with a clear error if `n` is larger than the solver supports.
+fn require_vertex_count(n: usize) {
+    check_vertex_count(n).unwrap_or_else(|e| usage_error(&e));
+}
+
 fn inject_n_if_missing(raw_query: &str, n: usize) -> String {
     let has_n = raw_query
         .split(|c: char| c.is_whitespace() || c == ',')
@@ -100,7 +108,89 @@ fn inject_n_if_missing(raw_query: &str, n: usize) -> String {
     }
 }
 
+fn run_eval<B: Bits>(graph6: &str, raw_props: &str) {
+    let g: Graph<B> =
+        decode_graph6(graph6).unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
+    for prop in raw_props.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = eval_num(&g, prop) {
+            println!("{prop} = {v}");
+        } else if let Some(b) = eval_bool(&g, prop) {
+            println!("{prop} = {b}");
+        } else {
+            usage_error(&format!("unknown or unsupported property '{prop}'"));
+        }
+    }
+}
+
+fn run_formula<B: Bits>(n: usize, fcs: Vec<FormulaConstraint>) {
+    let seed_spec = Spec {
+        n,
+        connected: n >= 1,
+        ..Default::default()
+    };
+    let mut rng = Rng::new(42);
+    let initial = seed_for_spec(&seed_spec, &mut rng).unwrap_or_else(|| Graph::<B>::empty(n));
+    let constraints: Vec<Box<dyn Constraint<B>>> = fcs
+        .into_iter()
+        .map(|c| Box::new(c) as Box<dyn Constraint<B>>)
+        .collect();
+    let res = solve_adaptive(initial, &constraints, false, 200_000, 42);
+    println!("Status: {}", if res.found { "Found" } else { "BudgetExhausted" });
+    println!("Iterations: {}", res.iterations);
+    println!("Graph: n={}, m={}, degrees={:?}", res.graph.n(), res.graph.m(), res.graph.degrees());
+    println!("graph6: {}", encode_graph6(&res.graph));
+    println!("Certificates:");
+    for c in &res.certificates {
+        let tag = if c.satisfied { "PASS" } else { "FAIL" };
+        println!("  - [{tag}] {}: {}", c.property, c.evidence);
+    }
+}
+
+fn run_conjecture<B: Bits>(min_n: usize, max_n: usize, spec: &Spec, claim: &str) {
+    let search = find_formula_counterexample::<B>(min_n, max_n, spec, claim, 100_000, 42)
+        .unwrap_or_else(|e| usage_error(&format!("invalid claim formula: {e}")));
+    print!("{}", format_conjecture(&search.outcome));
+    if let ConjectureOutcome::Counterexample { graph, .. } = &search.outcome {
+        println!("graph6: {}", encode_graph6(graph));
+    } else if let Some(reason) = &search.undefined_reason {
+        println!(
+            "  note: the claim was undefined in {} checks, which were skipped (first reason: {reason})",
+            search.undefined_checks
+        );
+    }
+}
+
+fn run_min_n<B: Bits>(min_n: usize, max_n: usize, spec: &Spec) {
+    match find_min_n::<B>(min_n, max_n, spec, 100_000, 42) {
+        Some((n, res)) => {
+            println!("MIN_N={n}");
+            println!("{}", format_result(&res));
+        }
+        None => {
+            println!("NO_GRAPH_FOUND in range [{min_n}, {max_n}]");
+        }
+    }
+}
+
 fn main() {
+    // Exact solvers recurse once per vertex with vertex sets on the stack, which overflows the
+    // default stack on large graphs. The memory is only reserved, not used, until it is needed.
+    #[cfg(target_pointer_width = "64")]
+    const STACK_BYTES: usize = 4 << 30;
+    #[cfg(not(target_pointer_width = "64"))]
+    const STACK_BYTES: usize = 64 << 20;
+
+    let handle = std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(run)
+        .expect("start solver thread");
+    if handle.join().is_err() {
+        // The panic message is already printed.
+        std::process::exit(101);
+    }
+}
+
+fn run() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || (args.len() == 1 && args[0] == "--bench") {
         run_bench();
@@ -122,17 +212,10 @@ fn main() {
         if args.len() < 3 {
             usage_error("--eval requires <graph6> <prop1,prop2,...>");
         }
-        let g = decode_graph6(&args[1]).unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
-        let raw_props = args[2..].join(",");
-        for prop in raw_props.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(v) = eval_num(&g, prop) {
-                println!("{prop} = {v}");
-            } else if let Some(b) = eval_bool(&g, prop) {
-                println!("{prop} = {b}");
-            } else {
-                usage_error(&format!("unknown or unsupported property '{prop}'"));
-            }
-        }
+        let n = graph6_vertex_count(&args[1])
+            .unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
+        require_vertex_count(n);
+        with_row_type!(n, B => run_eval::<B>(&args[1], &args[2..].join(",")));
         return;
     }
 
@@ -141,31 +224,11 @@ fn main() {
             usage_error("--formula requires <n> <formula>");
         }
         let n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <n> vertex count"));
+        require_vertex_count(n);
         let formula_str = args[2..].join(" ");
         let fcs = FormulaConstraint::split_conjuncts(&formula_str)
             .unwrap_or_else(|e| usage_error(&format!("invalid formula: {e}")));
-        let seed_spec = Spec {
-            n,
-            connected: n >= 1,
-            ..Default::default()
-        };
-        let mut rng = Rng::new(42);
-        let initial = seed_for_spec(&seed_spec, &mut rng)
-            .unwrap_or_else(|| BitGraph::empty(n));
-        let constraints: Vec<Box<dyn Constraint>> = fcs
-            .into_iter()
-            .map(|c| Box::new(c) as Box<dyn Constraint>)
-            .collect();
-        let res = solve_adaptive(initial, &constraints, false, 200_000, 42);
-        println!("Status: {}", if res.found { "Found" } else { "BudgetExhausted" });
-        println!("Iterations: {}", res.iterations);
-        println!("Graph: n={}, m={}, degrees={:?}", res.graph.n(), res.graph.m(), res.graph.degrees());
-        println!("graph6: {}", encode_graph6(&res.graph));
-        println!("Certificates:");
-        for c in &res.certificates {
-            let tag = if c.satisfied { "PASS" } else { "FAIL" };
-            println!("  - [{tag}] {}: {}", c.property, c.evidence);
-        }
+        with_row_type!(n, B => run_formula::<B>(n, fcs));
         return;
     }
 
@@ -175,6 +238,7 @@ fn main() {
         }
         let min_n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <min_n> vertex count"));
         let max_n: usize = args[2].parse().unwrap_or_else(|_| usage_error("invalid <max_n> vertex count"));
+        require_vertex_count(min_n.max(max_n));
         let claim_pos = args[3..]
             .iter()
             .position(|a| a == "--claim")
@@ -187,17 +251,7 @@ fn main() {
         }
         let assume_query = inject_n_if_missing(&raw_assume, min_n);
         let spec = parse_spec(&assume_query).unwrap_or_else(|e| usage_error(&e));
-        let search = find_formula_counterexample(min_n, max_n, &spec, &claim_str, 100_000, 42)
-            .unwrap_or_else(|e| usage_error(&format!("invalid claim formula: {e}")));
-        print!("{}", format_conjecture(&search.outcome));
-        if let ConjectureOutcome::Counterexample { graph, .. } = &search.outcome {
-            println!("graph6: {}", encode_graph6(graph));
-        } else if let Some(reason) = &search.undefined_reason {
-            println!(
-                "  note: the claim was undefined in {} checks, which were skipped (first reason: {reason})",
-                search.undefined_checks
-            );
-        }
+        with_row_type!(max_n, B => run_conjecture::<B>(min_n, max_n, &spec, &claim_str));
         return;
     }
 
@@ -207,18 +261,11 @@ fn main() {
         }
         let min_n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <min> vertex count"));
         let max_n: usize = args[2].parse().unwrap_or_else(|_| usage_error("invalid <max> vertex count"));
+        require_vertex_count(min_n.max(max_n));
         let raw_query = args[3..].join(" ");
         let query = inject_n_if_missing(&raw_query, min_n);
         let spec = parse_spec(&query).unwrap_or_else(|e| usage_error(&e));
-        match find_min_n(min_n, max_n, &spec, 100_000, 42) {
-            Some((n, res)) => {
-                println!("MIN_N={n}");
-                println!("{}", format_result(&res));
-            }
-            None => {
-                println!("NO_GRAPH_FOUND in range [{min_n}, {max_n}]");
-            }
-        }
+        with_row_type!(max_n, B => run_min_n::<B>(min_n, max_n, &spec));
         return;
     }
 
@@ -232,15 +279,22 @@ fn main() {
 
     match parse_spec(&query) {
         Ok(spec) => {
-            if explain_only {
-                println!("{}", explain_plan(&compile_plan(&spec)));
-            } else if adaptive_mode {
-                println!("{}", explain_plan(&compile_plan(&spec)));
-                println!();
-                println!("{}", format_result(&solve(&spec, 300_000, 42)));
-            } else {
-                println!("{}", format_result(&solve(&spec, 300_000, 42)));
+            // Impossibility proofs hold at any size, so only reject sizes that need a search.
+            if check_feasibility(&spec).is_none() {
+                require_vertex_count(spec.n);
             }
+            if explain_only || adaptive_mode {
+                println!("{}", explain_plan(&compile_plan(&spec)));
+            }
+            if explain_only {
+                return;
+            }
+            if adaptive_mode {
+                println!();
+            }
+            with_row_type!(spec.n.min(MAX_VERTICES), B => {
+                println!("{}", format_result(&solve::<B>(&spec, 300_000, 42)))
+            });
         }
         Err(err) => usage_error(&err),
     }

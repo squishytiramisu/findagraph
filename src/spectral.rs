@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
 
 use crate::builders::{Rng, regular_circulant};
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::Graph;
 
 #[inline]
 fn pythag(a: f64, b: f64) -> f64 {
@@ -171,25 +172,25 @@ pub fn symmetric_eigenvalues(mat: &[Vec<f64>]) -> Vec<f64> {
 
 /// Fill lower triangle of flat row-major matrix `a` with adjacency matrix of `g`.
 #[inline]
-fn fill_adjacency_lower(g: &BitGraph, a: &mut [f64], n: usize) {
+fn fill_adjacency_lower<B: Bits>(g: &Graph<B>, a: &mut [f64], n: usize) {
     a.fill(0.0);
     for u in 0..n {
         let mut mask = g.row(u);
         let row = u * n;
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if v > u {
                 break;
             }
             a[row + v] = 1.0;
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
 }
 
 /// Compute adjacency spectral gap `λ1 - λ2` using reusable scratch buffers.
 #[inline]
-fn spectral_gap_with_buf(g: &BitGraph, a: &mut [f64], d: &mut [f64], e: &mut [f64]) -> f64 {
+fn spectral_gap_with_buf<B: Bits>(g: &Graph<B>, a: &mut [f64], d: &mut [f64], e: &mut [f64]) -> f64 {
     let n = g.n();
     if n < 2 {
         return 0.0;
@@ -210,7 +211,7 @@ fn spectral_gap_with_buf(g: &BitGraph, a: &mut [f64], d: &mut [f64], e: &mut [f6
 }
 
 /// Adjacency matrix eigenvalues of `g`, sorted **descending** (`λ1 >= λ2 >= ... >= λn`).
-pub fn adjacency_spectrum(g: &BitGraph) -> Vec<f64> {
+pub fn adjacency_spectrum<B: Bits>(g: &Graph<B>) -> Vec<f64> {
     let n = g.n();
     if n == 0 {
         return Vec::new();
@@ -229,7 +230,7 @@ pub fn adjacency_spectrum(g: &BitGraph) -> Vec<f64> {
 
 /// Combinatorial Laplacian (`L = D - A`) eigenvalues of `g`, sorted **ascending**
 /// (`0 = μ1 <= μ2 <= ... <= μn`).
-pub fn laplacian_spectrum(g: &BitGraph) -> Vec<f64> {
+pub fn laplacian_spectrum<B: Bits>(g: &Graph<B>) -> Vec<f64> {
     let n = g.n();
     if n == 0 {
         return Vec::new();
@@ -242,13 +243,13 @@ pub fn laplacian_spectrum(g: &BitGraph) -> Vec<f64> {
         let row = u * n;
         a[row + u] = g.degree(u) as f64;
         let mut mask = g.row(u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if v >= u {
                 break;
             }
             a[row + v] = -1.0;
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
     let mut d = vec![0.0_f64; n];
@@ -259,7 +260,7 @@ pub fn laplacian_spectrum(g: &BitGraph) -> Vec<f64> {
 }
 
 /// Adjacency spectral gap `λ1 - λ2` (returns `0.0` if `n < 2`).
-pub fn spectral_gap(g: &BitGraph) -> f64 {
+pub fn spectral_gap<B: Bits>(g: &Graph<B>) -> f64 {
     let n = g.n();
     if n < 2 {
         return 0.0;
@@ -272,7 +273,7 @@ pub fn spectral_gap(g: &BitGraph) -> f64 {
 
 /// Algebraic connectivity (Fiedler value `μ2`) from the Laplacian spectrum
 /// (returns `0.0` if `n < 2`).
-pub fn algebraic_connectivity(g: &BitGraph) -> f64 {
+pub fn algebraic_connectivity<B: Bits>(g: &Graph<B>) -> f64 {
     let spec = laplacian_spectrum(g);
     if spec.len() < 2 {
         0.0
@@ -282,13 +283,13 @@ pub fn algebraic_connectivity(g: &BitGraph) -> f64 {
 }
 
 /// Graph energy `sum_i |λi|` of the adjacency spectrum.
-pub fn graph_energy(g: &BitGraph) -> f64 {
+pub fn graph_energy<B: Bits>(g: &Graph<B>) -> f64 {
     adjacency_spectrum(g).into_iter().map(f64::abs).sum()
 }
 
 /// Returns `true` if `a` and `b` have the same number of vertices and their
 /// adjacency spectra match element-wise within `tol`.
-pub fn are_cospectral(a: &BitGraph, b: &BitGraph, tol: f64) -> bool {
+pub fn are_cospectral<B: Bits>(a: &Graph<B>, b: &Graph<B>, tol: f64) -> bool {
     if a.n() != b.n() {
         return false;
     }
@@ -302,12 +303,12 @@ pub fn are_cospectral(a: &BitGraph, b: &BitGraph, tol: f64) -> bool {
 /// Starting from `regular_circulant(n, k)`, apply degree-preserving `two_switch`
 /// moves (preserving connectivity) with simulated annealing to **maximize**
 /// the adjacency spectral gap `λ1 - λ2`.
-pub fn optimize_spectral_gap_regular(
+pub fn optimize_spectral_gap_regular<B: Bits>(
     n: usize,
     k: usize,
     iters: usize,
     seed: u64,
-) -> Option<(BitGraph, f64)> {
+) -> Option<(Graph<B>, f64)> {
     let mut current = regular_circulant(n, k)?;
     let mut a_buf = vec![0.0_f64; n * n];
     let mut d_buf = vec![0.0_f64; n];
@@ -378,6 +379,7 @@ pub fn optimize_spectral_gap_regular(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
 
     fn complete_graph(n: usize) -> BitGraph {
         let mut g = BitGraph::empty(n);
@@ -423,11 +425,11 @@ mod tests {
 
     #[test]
     fn benchmark_b6_optimize_spectral_gap_regular() {
-        let init = regular_circulant(12, 3).expect("12,3 circulant exists");
+        let init = regular_circulant::<u128>(12, 3).expect("12,3 circulant exists");
         let init_gap = spectral_gap(&init);
 
         let (opt, opt_gap) =
-            optimize_spectral_gap_regular(12, 3, 2_000, 42).expect("optimization succeeds");
+            optimize_spectral_gap_regular::<u128>(12, 3, 2_000, 42).expect("optimization succeeds");
 
         assert!(opt.is_connected(), "optimized graph must remain connected");
         assert!(

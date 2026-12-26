@@ -1,8 +1,9 @@
 use std::cell::RefCell;
 
 use crate::builders::Rng;
+use crate::bits::Bits;
 use crate::formula::{eval_formula, parse_formula, validate_formula};
-use crate::graph::BitGraph;
+use crate::graph::Graph;
 use crate::planar_moves::{bipartite_two_switch, planar_edge_swap_preserving};
 use crate::propagator::check_feasibility;
 use crate::schema::{Certificate, SearchResult, Spec};
@@ -10,10 +11,10 @@ use crate::search::{energy, solve, verify_spec};
 
 /// Outcome of searching for a counterexample `P(G) ∧ ¬Q(G)` across `min_n..=max_n`.
 #[derive(Clone, Debug)]
-pub enum ConjectureOutcome {
+pub enum ConjectureOutcome<B: Bits = u128> {
     Counterexample {
         n: usize,
-        graph: BitGraph,
+        graph: Graph<B>,
         assumptions: Vec<Certificate>,
         refuted_claim: Vec<Certificate>,
     },
@@ -45,43 +46,43 @@ fn seed_for_n(seed: u64, n: usize) -> u64 {
 }
 
 /// Compute a 2-coloring bitmask (`side_a`) if `g` is bipartite.
-fn bipartition_side_a(g: &BitGraph) -> Option<u128> {
+fn bipartition_side_a<B: Bits>(g: &Graph<B>) -> Option<B> {
     let n = g.n();
-    let mut visited: u128 = 0;
-    let mut side_a: u128 = 0;
+    let mut visited: B = B::ZERO;
+    let mut side_a: B = B::ZERO;
 
     for start in 0..n {
-        if ((visited >> start) & 1) == 1 {
+        if visited.has(start) {
             continue;
         }
-        let mut cur: u128 = 1u128 << start;
+        let mut cur: B = B::bit(start);
         let mut in_a = true;
         visited |= cur;
 
-        while cur != 0 {
+        while cur != B::ZERO {
             if in_a {
                 side_a |= cur;
             }
-            let mut next: u128 = 0;
+            let mut next: B = B::ZERO;
             let mut f = cur;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 let nbrs = g.row(u);
-                if (nbrs & cur) != 0 {
+                if (nbrs & cur) != B::ZERO {
                     return None;
                 }
                 next |= nbrs;
-                f &= f - 1;
+                f.clear_lowest();
             }
             let seen_next = next & visited;
             if in_a {
                 // Neighbors of side_a must not already be in side_a.
-                if (seen_next & side_a) != 0 {
+                if (seen_next & side_a) != B::ZERO {
                     return None;
                 }
             } else {
                 // Neighbors of side_b must not already be in side_b.
-                if (seen_next & !side_a) != 0 {
+                if (seen_next & !side_a) != B::ZERO {
                     return None;
                 }
             }
@@ -96,10 +97,10 @@ fn bipartition_side_a(g: &BitGraph) -> Option<u128> {
 }
 
 /// Build a `refute_claim` closure from any boolean graph predicate and claim description.
-pub fn refute_by_flag(
-    predicate: impl Fn(&BitGraph) -> bool,
+pub fn refute_by_flag<B: Bits>(
+    predicate: impl Fn(&Graph<B>) -> bool,
     claim_desc: &str,
-) -> impl Fn(&BitGraph) -> Result<(), String> {
+) -> impl Fn(&Graph<B>) -> Result<(), String> {
     let desc = claim_desc.to_string();
     move |g| {
         if predicate(g) {
@@ -111,13 +112,13 @@ pub fn refute_by_flag(
 }
 
 /// Find the smallest `n` in `min_n..=max_n` for which `solve` finds a graph satisfying `template`.
-pub fn find_min_n(
+pub fn find_min_n<B: Bits>(
     min_n: usize,
     max_n: usize,
     template: &Spec,
     max_iters_per_n: usize,
     seed: u64,
-) -> Option<(usize, SearchResult)> {
+) -> Option<(usize, SearchResult<B>)> {
     for n in min_n..=max_n {
         let mut spec = template.clone();
         spec.n = n;
@@ -133,14 +134,14 @@ pub fn find_min_n(
 ///
 /// `refute_claim` returns `Ok(())` when the conjectured claim holds on `g`, and `Err(reason)` when
 /// the claim is refuted (witnessing a counterexample).
-pub fn find_smallest_counterexample(
+pub fn find_smallest_counterexample<B: Bits>(
     min_n: usize,
     max_n: usize,
     assume: &Spec,
-    refute_claim: impl Fn(&BitGraph) -> Result<(), String>,
+    refute_claim: impl Fn(&Graph<B>) -> Result<(), String>,
     max_iters_per_n: usize,
     seed: u64,
-) -> ConjectureOutcome {
+) -> ConjectureOutcome<B> {
     let mut unsat_n = Vec::new();
     let mut exhausted_n = Vec::new();
 
@@ -213,8 +214,8 @@ pub fn find_smallest_counterexample(
 
 /// Result of [`find_formula_counterexample`].
 #[derive(Clone, Debug)]
-pub struct FormulaSearch {
-    pub outcome: ConjectureOutcome,
+pub struct FormulaSearch<B: Bits = u128> {
+    pub outcome: ConjectureOutcome<B>,
     /// How many times the claim had no truth value on a checked graph.
     pub undefined_checks: usize,
     /// Why the claim had no truth value the first time that happened.
@@ -226,19 +227,19 @@ pub struct FormulaSearch {
 /// Returns `Err` without searching when `claim` does not parse, names an unknown property, or
 /// uses a property with the wrong type. A graph on which the claim is undefined (for example the
 /// diameter of a disconnected graph) is counted, never reported as a counterexample.
-pub fn find_formula_counterexample(
+pub fn find_formula_counterexample<B: Bits>(
     min_n: usize,
     max_n: usize,
     assume: &Spec,
     claim: &str,
     max_iters_per_n: usize,
     seed: u64,
-) -> Result<FormulaSearch, String> {
+) -> Result<FormulaSearch<B>, String> {
     let expr = parse_formula(claim)?;
     validate_formula(&expr)?;
 
     let undefined: RefCell<(usize, Option<String>)> = RefCell::new((0, None));
-    let outcome = find_smallest_counterexample(
+    let outcome = find_smallest_counterexample::<B>(
         min_n,
         max_n,
         assume,
@@ -266,13 +267,13 @@ pub fn find_formula_counterexample(
 /// Perturb a valid graph satisfying `spec` using degree-preserving `two_switch` moves (for regular
 /// or fixed-degree-sequence specs) or edge add/remove/swap moves, checking `refute_claim` whenever
 /// a mutated graph satisfies all constraints in `spec`.
-fn explore_for_counterexample(
-    mut g: BitGraph,
+fn explore_for_counterexample<B: Bits>(
+    mut g: Graph<B>,
     spec: &Spec,
-    refute_claim: &impl Fn(&BitGraph) -> Result<(), String>,
+    refute_claim: &impl Fn(&Graph<B>) -> Result<(), String>,
     max_iters: usize,
     seed: u64,
-) -> Option<(BitGraph, Vec<Certificate>, String)> {
+) -> Option<(Graph<B>, Vec<Certificate>, String)> {
     let n = g.n();
     if n < 2 || max_iters == 0 {
         return None;
@@ -295,7 +296,7 @@ fn explore_for_counterexample(
 
     // Keep temperature warm enough to cross short-cycle barriers between valid graphs.
     let temp = 2.0f64;
-    let mut cand = BitGraph::empty(n);
+    let mut cand = Graph::empty(n);
 
     for _ in 0..max_iters {
         let mut moved = false;
@@ -395,7 +396,7 @@ fn explore_for_counterexample(
                         if b >= a {
                             b += 1;
                         }
-                        if ((mask >> a) & 1) == ((mask >> b) & 1) {
+                        if mask.has(a) == mask.has(b) {
                             continue;
                         }
                         (a, b)
@@ -453,7 +454,7 @@ fn explore_for_counterexample(
                     b += 1;
                 }
                 if let Some(mask) = side_a {
-                    if ((mask >> a) & 1) == ((mask >> b) & 1) {
+                    if mask.has(a) == mask.has(b) {
                         continue;
                     }
                 }
@@ -497,7 +498,7 @@ fn explore_for_counterexample(
 }
 
 /// Format a `ConjectureOutcome` as a clean human-readable report.
-pub fn format_conjecture(outcome: &ConjectureOutcome) -> String {
+pub fn format_conjecture<B: Bits>(outcome: &ConjectureOutcome<B>) -> String {
     match outcome {
         ConjectureOutcome::Counterexample {
             n,
@@ -543,7 +544,7 @@ mod tests {
             bipartite: true,
             ..Default::default()
         };
-        let (n, res) = find_min_n(4, 10, &template, 5_000, 42)
+        let (n, res) = find_min_n::<u128>(4, 10, &template, 5_000, 42)
             .expect("should find K_{3,3} at n=6");
         assert_eq!(n, 6);
         match res {
@@ -570,7 +571,7 @@ mod tests {
             connected: true,
             ..Default::default()
         };
-        let outcome = find_smallest_counterexample(
+        let outcome = find_smallest_counterexample::<u128>(
             1,
             10,
             &assume,
@@ -617,7 +618,7 @@ mod tests {
             4,
             12,
             &assume,
-            |g| {
+            |g: &crate::graph::BitGraph| {
                 if crate::snark::is_k_edge_colorable(g, 3).is_some() {
                     Ok(())
                 } else {
@@ -660,7 +661,7 @@ mod tests {
             ..Default::default()
         };
         for claim in ["girht >= 3", "is_hamiltonian == true", "order", "girth >="] {
-            let res = find_formula_counterexample(4, 8, &assume, claim, 1_000, 42);
+            let res = find_formula_counterexample::<u128>(4, 8, &assume, claim, 1_000, 42);
             assert!(res.is_err(), "claim '{claim}' gave {res:?}");
         }
     }
@@ -672,7 +673,7 @@ mod tests {
             connected: true,
             ..Default::default()
         };
-        let res = find_formula_counterexample(4, 8, &assume, "is_bipartite", 1_000, 42)
+        let res = find_formula_counterexample::<u128>(4, 8, &assume, "is_bipartite", 1_000, 42)
             .expect("valid claim");
         match res.outcome {
             ConjectureOutcome::Counterexample { n, graph, .. } => {
@@ -690,7 +691,7 @@ mod tests {
             m: Some(2),
             ..Default::default()
         };
-        let res = find_formula_counterexample(4, 4, &assume, "diameter <= 9", 1_000, 42)
+        let res = find_formula_counterexample::<u128>(4, 4, &assume, "diameter <= 9", 1_000, 42)
             .expect("valid claim");
         assert!(matches!(
             res.outcome,
@@ -701,14 +702,14 @@ mod tests {
 
         // The claim is false whatever the diameter, so this is a real counterexample.
         let claim = "diameter <= 9 && is_connected";
-        let res = find_formula_counterexample(4, 4, &assume, claim, 1_000, 42)
+        let res = find_formula_counterexample::<u128>(4, 4, &assume, claim, 1_000, 42)
             .expect("valid claim");
         assert!(matches!(res.outcome, ConjectureOutcome::Counterexample { .. }));
     }
 
     #[test]
     fn format_no_counterexample_in_range() {
-        let outcome = ConjectureOutcome::NoCounterexampleInRange {
+        let outcome: ConjectureOutcome = ConjectureOutcome::NoCounterexampleInRange {
             min_n: 4,
             max_n: 8,
             unsat_n: vec![5, 7],

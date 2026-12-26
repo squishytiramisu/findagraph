@@ -5,7 +5,8 @@
 //! - [`eval_structural_num`]
 //! - [`eval_structural_bool`]
 
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::{DfsEvent, Graph, LowpointDfs};
 use crate::invariants::degeneracy;
 use crate::snark::is_bridgeless;
 use crate::topology::{is_hamiltonian, is_k_vertex_connected, is_planar};
@@ -67,41 +68,21 @@ pub const STRUCTURAL_PROPERTIES: &[&str] = &[
     "is_self_complementary",
 ];
 
-#[inline]
-fn upper_mask(shift: usize) -> u128 {
-    if shift >= 128 {
-        0
-    } else {
-        !0u128 << shift
-    }
-}
-
-#[inline]
-fn all_mask(n: usize) -> u128 {
-    if n == 0 {
-        0
-    } else if n >= 128 {
-        !0u128
-    } else {
-        (1u128 << n) - 1
-    }
-}
-
-fn component_sizes(g: &BitGraph) -> Vec<usize> {
+fn component_sizes<B: Bits>(g: &Graph<B>) -> Vec<usize> {
     let n = g.n();
-    let mut unvisited = all_mask(n);
+    let mut unvisited = B::first(n);
     let mut sizes = Vec::new();
-    while unvisited != 0 {
+    while unvisited != B::ZERO {
         let start = unvisited.trailing_zeros() as usize;
-        let mut visited = 1u128 << start;
+        let mut visited = B::bit(start);
         let mut frontier = visited;
-        while frontier != 0 {
-            let mut next = 0u128;
+        while frontier != B::ZERO {
+            let mut next = B::ZERO;
             let mut f = frontier;
-            while f != 0 {
+            while f != B::ZERO {
                 let u = f.trailing_zeros() as usize;
                 next |= g.row(u);
-                f &= f - 1;
+                f.clear_lowest();
             }
             next &= !visited;
             visited |= next;
@@ -113,27 +94,27 @@ fn component_sizes(g: &BitGraph) -> Vec<usize> {
     sizes
 }
 
-fn non_isolated_single_component(g: &BitGraph) -> bool {
+fn non_isolated_single_component<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
-    let mut active = 0u128;
+    let mut active = B::ZERO;
     for u in 0..n {
-        if g.row(u) != 0 {
-            active |= 1u128 << u;
+        if g.row(u) != B::ZERO {
+            active |= B::bit(u);
         }
     }
-    if active == 0 {
+    if active == B::ZERO {
         return true;
     }
     let start = active.trailing_zeros() as usize;
-    let mut visited = 1u128 << start;
+    let mut visited = B::bit(start);
     let mut frontier = visited;
-    while frontier != 0 {
-        let mut next = 0u128;
+    while frontier != B::ZERO {
+        let mut next = B::ZERO;
         let mut f = frontier;
-        while f != 0 {
+        while f != B::ZERO {
             let u = f.trailing_zeros() as usize;
             next |= g.row(u);
-            f &= f - 1;
+            f.clear_lowest();
         }
         next &= active & !visited;
         visited |= next;
@@ -143,70 +124,33 @@ fn non_isolated_single_component(g: &BitGraph) -> bool {
 }
 
 /// Returns `(num_bridges, num_articulation_points)` via Tarjan's O(n + m) DFS.
-fn bridges_and_articulations(g: &BitGraph) -> (usize, usize) {
+fn bridges_and_articulations<B: Bits>(g: &Graph<B>) -> (usize, usize) {
     let n = g.n();
     if n <= 1 {
         return (0, 0);
     }
-    let mut disc = vec![0usize; n];
-    let mut low = vec![0usize; n];
     let mut is_ap = vec![false; n];
-    let mut timer = 0usize;
     let mut bridges = 0usize;
-
-    #[allow(clippy::too_many_arguments)]
-    fn dfs(
-        g: &BitGraph,
-        u: usize,
-        parent: usize,
-        timer: &mut usize,
-        disc: &mut [usize],
-        low: &mut [usize],
-        is_ap: &mut [bool],
-        bridges: &mut usize,
-    ) {
-        *timer += 1;
-        disc[u] = *timer;
-        low[u] = *timer;
-        let mut children = 0usize;
-        let mut mask = g.row(u);
-        while mask != 0 {
-            let v = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            if disc[v] == 0 {
-                children += 1;
-                dfs(g, v, u, timer, disc, low, is_ap, bridges);
-                if low[v] < low[u] {
-                    low[u] = low[v];
+    let mut search = LowpointDfs::new(n);
+    for s in 0..n {
+        if search.disc[s] != 0 {
+            continue;
+        }
+        let mut root_children = 0;
+        search.run(g.rows(), B::first(n), s, |dfs, event| {
+            if let DfsEvent::Finished(u, v) = event {
+                if dfs.low[v] > dfs.disc[u] {
+                    bridges += 1;
                 }
-                if low[v] > disc[u] {
-                    *bridges += 1;
-                }
-                if parent != usize::MAX && low[v] >= disc[u] {
+                if u == s {
+                    root_children += 1;
+                } else if dfs.low[v] >= dfs.disc[u] {
                     is_ap[u] = true;
                 }
-            } else if v != parent && disc[v] < low[u] {
-                low[u] = disc[v];
             }
-        }
-        if parent == usize::MAX && children >= 2 {
-            is_ap[u] = true;
-        }
-    }
-
-    for s in 0..n {
-        if disc[s] == 0 {
-            dfs(
-                g,
-                s,
-                usize::MAX,
-                &mut timer,
-                &mut disc,
-                &mut low,
-                &mut is_ap,
-                &mut bridges,
-            );
-        }
+            true
+        });
+        is_ap[s] = root_children >= 2;
     }
     let ap_count = is_ap.into_iter().filter(|&b| b).count();
     (bridges, ap_count)
@@ -214,7 +158,7 @@ fn bridges_and_articulations(g: &BitGraph) -> (usize, usize) {
 
 /// Returns `(radius, diameter, wiener_index, avg_distance)` for a connected graph,
 /// or `None` if disconnected (for `n > 1`).
-fn distance_stats(g: &BitGraph) -> Option<(usize, usize, usize, f64)> {
+fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
     let n = g.n();
     if n == 0 {
         return Some((0, 0, 0, 0.0));
@@ -229,29 +173,28 @@ fn distance_stats(g: &BitGraph) -> Option<(usize, usize, usize, f64)> {
     let mut queue = Vec::with_capacity(n);
 
     for s in 0..n {
-        dist.fill(usize::MAX);
         queue.clear();
         dist[s] = 0;
         queue.push(s);
+        let mut unvisited = B::first(n) & !B::bit(s);
         let mut head = 0usize;
         let mut ecc = 0usize;
         while head < queue.len() {
             let u = queue[head];
             head += 1;
             let du = dist[u];
-            let mut mask = g.row(u);
-            while mask != 0 {
+            let mut mask = g.row(u) & unvisited;
+            unvisited &= !mask;
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
-                if dist[v] == usize::MAX {
-                    let nd = du + 1;
-                    dist[v] = nd;
-                    dist_sum += nd;
-                    if nd > ecc {
-                        ecc = nd;
-                    }
-                    queue.push(v);
+                let nd = du + 1;
+                dist[v] = nd;
+                dist_sum += nd;
+                if nd > ecc {
+                    ecc = nd;
                 }
-                mask &= mask - 1;
+                queue.push(v);
+                mask.clear_lowest();
             }
         }
         if queue.len() < n {
@@ -271,9 +214,9 @@ fn distance_stats(g: &BitGraph) -> Option<(usize, usize, usize, f64)> {
     Some((radius, diameter, wiener, avg))
 }
 
-fn count_claws(g: &BitGraph) -> usize {
+fn count_claws<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
-    let mut adj = [0u128; 128];
+    let mut adj = vec![B::ZERO; n];
     for u in 0..n {
         adj[u] = g.row(u);
     }
@@ -284,14 +227,14 @@ fn count_claws(g: &BitGraph) -> usize {
             continue;
         }
         let mut ma = nu;
-        while ma != 0 {
+        while ma != B::ZERO {
             let a = ma.trailing_zeros() as usize;
-            ma &= ma - 1;
+            ma.clear_lowest();
             let non_a = ma & !adj[a];
             let mut mb = non_a;
-            while mb != 0 {
+            while mb != B::ZERO {
                 let b = mb.trailing_zeros() as usize;
-                mb &= mb - 1;
+                mb.clear_lowest();
                 total += (mb & !adj[b]).count_ones() as usize;
             }
         }
@@ -299,19 +242,19 @@ fn count_claws(g: &BitGraph) -> usize {
     total
 }
 
-fn count_k4(g: &BitGraph) -> usize {
+fn count_k4<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     let mut total = 0usize;
     for u in 0..n {
         let row_u = g.row(u);
-        let mut mask_v = row_u & upper_mask(u + 1);
-        while mask_v != 0 {
+        let mut mask_v = row_u & B::at_least(u + 1);
+        while mask_v != B::ZERO {
             let v = mask_v.trailing_zeros() as usize;
-            mask_v &= mask_v - 1;
-            let mut common = row_u & g.row(v) & upper_mask(v + 1);
-            while common != 0 {
+            mask_v.clear_lowest();
+            let mut common = row_u & g.row(v) & B::at_least(v + 1);
+            while common != B::ZERO {
                 let w = common.trailing_zeros() as usize;
-                common &= common - 1;
+                common.clear_lowest();
                 total += (g.row(w) & common).count_ones() as usize;
             }
         }
@@ -319,21 +262,21 @@ fn count_k4(g: &BitGraph) -> usize {
     total
 }
 
-fn count_p3_induced(g: &BitGraph) -> usize {
+fn count_p3_induced<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
     let mut total = 0usize;
     for u in 0..n {
         let mut mask = g.row(u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let a = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
+            mask.clear_lowest();
             total += (mask & !g.row(a)).count_ones() as usize;
         }
     }
     total
 }
 
-fn is_complete_bipartite(g: &BitGraph) -> bool {
+fn is_complete_bipartite<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 2 {
         return false;
@@ -349,7 +292,7 @@ fn is_complete_bipartite(g: &BitGraph) -> bool {
         while let Some(u) = stack.pop() {
             let nc = 3 - color[u];
             let mut mask = g.row(u);
-            while mask != 0 {
+            while mask != B::ZERO {
                 let v = mask.trailing_zeros() as usize;
                 if color[v] == 0 {
                     color[v] = nc;
@@ -357,7 +300,7 @@ fn is_complete_bipartite(g: &BitGraph) -> bool {
                 } else if color[v] != nc {
                     return false;
                 }
-                mask &= mask - 1;
+                mask.clear_lowest();
             }
         }
     }
@@ -367,7 +310,7 @@ fn is_complete_bipartite(g: &BitGraph) -> bool {
 }
 
 /// Exact chordality test using Maximum Cardinality Search (MCS) + PEO verification.
-fn is_chordal(g: &BitGraph) -> bool {
+fn is_chordal<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 3 {
         return true;
@@ -390,42 +333,42 @@ fn is_chordal(g: &BitGraph) -> bool {
         pos[best_u] = step;
         order.push(best_u);
         let mut mask = g.row(best_u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if !numbered[v] {
                 weight[v] += 1;
             }
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
     }
 
     // Verify PEO: in `order` (reversed MCS numbering), `later` neighbors of `u` must form a clique.
     for u in 0..n {
         let pu = pos[u];
-        let mut later = 0u128;
+        let mut later = B::ZERO;
         let mut mask = g.row(u);
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
             if pos[v] > pu {
-                later |= 1u128 << v;
+                later |= B::bit(v);
             }
-            mask &= mask - 1;
+            mask.clear_lowest();
         }
         let mut check = later;
-        while check != 0 {
+        while check != B::ZERO {
             let v = check.trailing_zeros() as usize;
-            let rest = later & !(1u128 << v);
+            let rest = later & !B::bit(v);
             if (g.row(v) & rest) != rest {
                 return false;
             }
-            check &= check - 1;
+            check.clear_lowest();
         }
     }
     true
 }
 
 /// Exact split graph test via Hammer–Simeone degree-sequence characterization.
-fn is_split(g: &BitGraph) -> bool {
+fn is_split<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 3 {
         return true;
@@ -446,24 +389,24 @@ fn is_split(g: &BitGraph) -> bool {
 }
 
 /// Exact threshold graph test via repeated peeling of isolated or universal vertices.
-fn is_threshold(g: &BitGraph) -> bool {
+fn is_threshold<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
-    let mut rem = all_mask(n);
-    while rem != 0 {
+    let mut rem = B::first(n);
+    while rem != B::ZERO {
         let cnt = rem.count_ones() as usize;
         let mut found = None;
         let mut scan = rem;
-        while scan != 0 {
+        while scan != B::ZERO {
             let u = scan.trailing_zeros() as usize;
             let d = (g.row(u) & rem).count_ones() as usize;
             if d == 0 || d + 1 == cnt {
                 found = Some(u);
                 break;
             }
-            scan &= scan - 1;
+            scan.clear_lowest();
         }
         match found {
-            Some(u) => rem &= !(1u128 << u),
+            Some(u) => rem &= !B::bit(u),
             None => return false,
         }
     }
@@ -471,25 +414,25 @@ fn is_threshold(g: &BitGraph) -> bool {
 }
 
 /// Exact cograph test: `g` is a cograph iff it contains no induced `P_4`.
-fn is_cograph(g: &BitGraph) -> bool {
+fn is_cograph<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n < 4 {
         return true;
     }
     for b in 0..n {
         let nb = g.row(b);
-        let mut mask = nb & upper_mask(b + 1);
-        while mask != 0 {
+        let mut mask = nb & B::at_least(b + 1);
+        while mask != B::ZERO {
             let c = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
+            mask.clear_lowest();
             let nc = g.row(c);
-            let only_b = nb & !nc & !(1u128 << c);
-            let only_c = nc & !nb & !(1u128 << b);
+            let only_b = nb & !nc & !B::bit(c);
+            let only_c = nc & !nb & !B::bit(b);
             let mut ma = only_b;
-            while ma != 0 {
+            while ma != B::ZERO {
                 let a = ma.trailing_zeros() as usize;
-                ma &= ma - 1;
-                if (only_c & !g.row(a)) != 0 {
+                ma.clear_lowest();
+                if (only_c & !g.row(a)) != B::ZERO {
                     return false;
                 }
             }
@@ -498,7 +441,7 @@ fn is_cograph(g: &BitGraph) -> bool {
     true
 }
 
-fn is_traceable(g: &BitGraph) -> bool {
+fn is_traceable<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return true;
@@ -512,30 +455,30 @@ fn is_traceable(g: &BitGraph) -> bool {
     if is_hamiltonian(g).is_some() {
         return true;
     }
-    let all = all_mask(n);
-    fn dfs(g: &BitGraph, u: usize, visited: u128, all: u128) -> bool {
+    let all = B::first(n);
+    fn dfs<B: Bits>(g: &Graph<B>, u: usize, visited: B, all: B) -> bool {
         if visited == all {
             return true;
         }
         let mut mask = g.row(u) & !visited;
-        while mask != 0 {
+        while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            if dfs(g, v, visited | (1u128 << v), all) {
+            mask.clear_lowest();
+            if dfs(g, v, visited | B::bit(v), all) {
                 return true;
             }
         }
         false
     }
     for s in 0..n {
-        if dfs(g, s, 1u128 << s, all) {
+        if dfs(g, s, B::bit(s), all) {
             return true;
         }
     }
     false
 }
 
-fn is_self_complementary(g: &BitGraph) -> bool {
+fn is_self_complementary<B: Bits>(g: &Graph<B>) -> bool {
     let n = g.n();
     if n <= 1 {
         return true;
@@ -557,16 +500,16 @@ fn is_self_complementary(g: &BitGraph) -> bool {
         return false;
     }
 
-    let all = all_mask(n);
-    let comp: Vec<u128> = (0..n).map(|u| all & !g.row(u) & !(1u128 << u)).collect();
+    let all = B::first(n);
+    let comp: Vec<B> = (0..n).map(|u| all & !g.row(u) & !B::bit(u)).collect();
     let mut map = vec![usize::MAX; n];
     let mut used = vec![false; n];
 
-    fn bt(
+    fn bt<B: Bits>(
         u: usize,
         n: usize,
-        g: &BitGraph,
-        comp: &[u128],
+        g: &Graph<B>,
+        comp: &[B],
         deg_g: &[usize],
         deg_c: &[usize],
         map: &mut [usize],
@@ -582,7 +525,7 @@ fn is_self_complementary(g: &BitGraph) -> bool {
             let mut ok = true;
             for prev in 0..u {
                 let adj_g = g.has_edge(u, prev);
-                let adj_c = ((comp[v] >> map[prev]) & 1) == 1;
+                let adj_c = comp[v].has(map[prev]);
                 if adj_g != adj_c {
                     ok = false;
                     break;
@@ -606,7 +549,7 @@ fn is_self_complementary(g: &BitGraph) -> bool {
 
 /// Evaluate a numeric structural property by name on `g`.
 /// Returns `None` for unknown property names or undefined metrics (e.g. diameter of a disconnected graph).
-pub fn eval_structural_num(g: &BitGraph, name: &str) -> Option<f64> {
+pub fn eval_structural_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
     let m = g.m();
     match name {
@@ -683,7 +626,7 @@ pub fn eval_structural_num(g: &BitGraph, name: &str) -> Option<f64> {
 
 /// Evaluate a boolean structural class property by name on `g`.
 /// Returns `None` for unknown property names.
-pub fn eval_structural_bool(g: &BitGraph, name: &str) -> Option<bool> {
+pub fn eval_structural_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     let n = g.n();
     let m = g.m();
     match name {
@@ -732,6 +675,7 @@ pub fn eval_structural_bool(g: &BitGraph, name: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::BitGraph;
     use std::collections::HashSet;
 
     fn k4() -> BitGraph {

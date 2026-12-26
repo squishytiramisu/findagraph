@@ -2,7 +2,8 @@
 //! Pure Rust `std` with zero external crates.
 
 use crate::builders::Rng;
-use crate::graph::BitGraph;
+use crate::bits::Bits;
+use crate::graph::{BitGraph, Graph};
 use crate::topology::is_planar;
 
 /// Build a maximal planar triangulation on `n` vertices together with its
@@ -231,7 +232,7 @@ impl PlanarTriangulation {
 ///
 /// Removes a random existing edge `(u, v)` and adds a random non-edge `(x, y)`,
 /// accepting the move only if `is_planar(g)` remains true. Reverts otherwise.
-pub fn planar_edge_swap_preserving(g: &mut BitGraph, rng: &mut Rng) -> bool {
+pub fn planar_edge_swap_preserving<B: Bits>(g: &mut Graph<B>, rng: &mut Rng) -> bool {
     let n = g.n();
     let m = g.m();
     if n < 2 || m == 0 {
@@ -249,13 +250,13 @@ pub fn planar_edge_swap_preserving(g: &mut BitGraph, rng: &mut Rng) -> bool {
         if i + 1 >= n {
             break;
         }
-        let mask = g.row(i) & (!0u128 << (i + 1));
+        let mask = g.row(i) & B::at_least(i + 1);
         let cnt = mask.count_ones() as usize;
         if target < cnt {
             u = i;
             let mut msk = mask;
             for _ in 0..target {
-                msk &= msk - 1;
+                msk.clear_lowest();
             }
             v = msk.trailing_zeros() as usize;
             break;
@@ -299,42 +300,42 @@ pub fn planar_edge_swap_preserving(g: &mut BitGraph, rng: &mut Rng) -> bool {
 ///
 /// Only swaps pairs of edges oriented from `side_a` to `!side_a`, replacing
 /// `(u, v)` and `(x, y)` with `(u, y)` and `(x, v)`.
-pub fn bipartite_two_switch(g: &mut BitGraph, side_a: u128, rng: &mut Rng) -> bool {
+pub fn bipartite_two_switch<B: Bits>(g: &mut Graph<B>, side_a: B, rng: &mut Rng) -> bool {
     if g.m() < 2 {
         return false;
     }
 
     let n = g.n();
     let side_b = !side_a;
-    let n_mask = if n == 128 { !0u128 } else { (1u128 << n) - 1 };
+    let n_mask = B::first(n);
     let a_mask = side_a & n_mask;
 
     let mut total_cross = 0usize;
     let mut a_iter = a_mask;
-    while a_iter != 0 {
+    while a_iter != B::ZERO {
         let u = a_iter.trailing_zeros() as usize;
         total_cross += (g.row(u) & side_b).count_ones() as usize;
-        a_iter &= a_iter - 1;
+        a_iter.clear_lowest();
     }
     if total_cross < 2 {
         return false;
     }
 
-    fn nth_cross(g: &BitGraph, a_mask: u128, side_b: u128, target: usize) -> (usize, usize) {
+    fn nth_cross<B: Bits>(g: &Graph<B>, a_mask: B, side_b: B, target: usize) -> (usize, usize) {
         let mut rem = target;
         let mut it = a_mask;
-        while it != 0 {
+        while it != B::ZERO {
             let u = it.trailing_zeros() as usize;
             let mut nbrs = g.row(u) & side_b;
             let cnt = nbrs.count_ones() as usize;
             if rem < cnt {
                 for _ in 0..rem {
-                    nbrs &= nbrs - 1;
+                    nbrs.clear_lowest();
                 }
                 return (u, nbrs.trailing_zeros() as usize);
             }
             rem -= cnt;
-            it &= it - 1;
+            it.clear_lowest();
         }
         unreachable!()
     }
