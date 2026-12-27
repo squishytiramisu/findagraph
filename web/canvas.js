@@ -840,7 +840,8 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     throw new Error('createGraphCanvas requires a <canvas> or container element');
   }
 
-  canvas.style.touchAction = 'none';
+  // One finger scrolls the page up and down, unless it starts on a vertex (see `onTouchStart`).
+  canvas.style.touchAction = 'pan-y';
   canvas.style.userSelect = 'none';
   canvas.style.webkitUserSelect = 'none';
 
@@ -1510,10 +1511,45 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     };
   }
 
+  /** Where each finger touches the canvas, by pointer. */
+  const fingers = new Map();
+
+  /** Keep the page still if the touch moves a vertex or uses two fingers. */
+  function onTouchStart(ev) {
+    const pt = getLocalPoint(ev.touches[0]);
+    if (ev.touches.length > 1 || hitTestVertex(pt.x, pt.y) !== null) ev.preventDefault();
+  }
+
+  /** Middle and distance of the two fingers. */
+  function pinchOf([a, b]) {
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, size: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+
+  /** Two fingers move and zoom the view. */
+  function onPinchMove(pt, id) {
+    const before = pinchOf([...fingers.values()]);
+    fingers.set(id, pt);
+    const after = pinchOf([...fingers.values()]);
+    panX += after.x - before.x;
+    panY += after.y - before.y;
+    zoomBy(after.size / before.size, after.x, after.y);
+    scheduleRender();
+  }
+
   function onPointerDown(ev) {
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
     cancelAnim();
     const pt = getLocalPoint(ev);
+    if (ev.pointerType === 'touch') {
+      if (ev.isPrimary) fingers.clear();
+      fingers.set(ev.pointerId, pt);
+      if (fingers.size > 1) {
+        activePointerId = null;
+        dragKind = null;
+        dragVertex = -1;
+        return;
+      }
+    }
     pointerScreen = pt;
     activePointerId = ev.pointerId;
     dragStartX = pt.x;
@@ -1542,6 +1578,10 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
   function onPointerMove(ev) {
     const pt = getLocalPoint(ev);
     pointerScreen = pt;
+    if (fingers.size > 1) {
+      if (fingers.size === 2 && fingers.has(ev.pointerId)) onPinchMove(pt, ev.pointerId);
+      return;
+    }
 
     if (activePointerId === ev.pointerId && dragKind) {
       const dx = pt.x - dragStartX;
@@ -1577,6 +1617,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
   }
 
   function onPointerUp(ev) {
+    fingers.delete(ev.pointerId);
     if (activePointerId !== ev.pointerId) return;
     const pt = getLocalPoint(ev);
     const wasMoved = dragMoved;
@@ -1632,6 +1673,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
   }
 
   function onPointerCancel(ev) {
+    fingers.delete(ev.pointerId);
     if (activePointerId !== ev.pointerId) return;
     activePointerId = null;
     dragKind = null;
@@ -1668,6 +1710,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     }
   }
 
+  canvas.addEventListener('touchstart', onTouchStart, { passive: false });
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
@@ -2052,6 +2095,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     }
     if (resizeObserver) resizeObserver.disconnect();
     window.removeEventListener('resize', resize);
+    canvas.removeEventListener('touchstart', onTouchStart);
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);

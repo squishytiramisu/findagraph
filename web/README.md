@@ -6,7 +6,7 @@ The page is a thin client of the Rust engine, compiled to `findagraph.wasm`: the
 
 | File | Purpose |
 | :--- | :--- |
-| `app.js` | The page: canvas, constraints, certificate, inspector |
+| `app.js` | The page: query, constraints, canvas, certificate, inspector. `src/query.rs` parses and writes the query |
 | `kinds.js` | The Kinds view: directed graphs, hypergraphs, and the others |
 | `wasm_bridge.js` | One function for each export of the engine |
 | `props_client.js`, `props_worker.js` | Property values, in workers |

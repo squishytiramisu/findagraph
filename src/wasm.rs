@@ -27,6 +27,7 @@ use crate::portfolio::{self, Answer, Query};
 use crate::propagator::check_feasibility_with;
 use crate::property_info::{property_info, FORMULA_PRESETS};
 use crate::props_hard::HARD_PROPERTIES;
+use crate::query::{self, Other};
 use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
 use crate::schema::{SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
@@ -366,6 +367,57 @@ pub extern "C" fn wasm_list_vocabulary() -> i32 {
     )))
 }
 
+/// Read a query of the web page. Returns `{ ok, controls, constraints, formulas }`: `controls` has
+/// the keys of a request for [`wasm_synthesize`] with their numbers, `constraints` are `{ name, op,
+/// target, boolean }` for one property each, where `op` is `true` or `false` for a boolean one, and
+/// `formulas` are `{ src, properties }` for the rest.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_parse_query(ptr: *const u8, len: usize) -> i32 {
+    let Some(input) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(query::parse(input).and_then(|q| {
+        let controls: Vec<String> = q.controls.iter().map(|(key, value)| format!("\"{key}\":{value}")).collect();
+        let (mut constraints, mut formulas) = (Vec::new(), Vec::new());
+        for other in &q.others {
+            match other {
+                Other::Number { name, op, value } => constraints.push(format!(
+                    "{{\"name\":{},\"op\":\"{}\",\"target\":{value},\"boolean\":false}}",
+                    json_str(name),
+                    op.symbol()
+                )),
+                Other::Flag { name, value } => constraints.push(format!(
+                    "{{\"name\":{},\"op\":\"{value}\",\"target\":null,\"boolean\":true}}",
+                    json_str(name)
+                )),
+                Other::Formula(src) => {
+                    let names = properties_of(&parse_expression(Kind::Simple, src)?);
+                    formulas.push(format!(
+                        "{{\"src\":{},\"properties\":{}}}",
+                        json_str(src),
+                        json_list(names.iter().map(|name| json_str(name)))
+                    ));
+                }
+            }
+        }
+        Ok(format!(
+            "{{\"ok\":true,\"controls\":{{{}}},\"constraints\":{},\"formulas\":{}}}",
+            controls.join(","),
+            json_list(constraints.into_iter()),
+            json_list(formulas.into_iter()),
+        ))
+    }))
+}
+
+/// The query for a request in the form that [`wasm_synthesize`] takes, as `{ ok, value }`.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_write_query(ptr: *const u8, len: usize) -> i32 {
+    let Some(request) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(Ok(format!("{{\"ok\":true,\"value\":{}}}", json_str(&query::write(request)))))
+}
+
 /// Split off the first line, which names the kind of graph that the rest is about.
 fn split_kind(input: &str) -> Result<(Kind, &str), String> {
     let (kind, rest) = input.split_once('\n').ok_or("expected a kind of graph and a formula")?;
@@ -577,9 +629,9 @@ fn parse_request(req: &str) -> Result<ParsedRequest, String> {
         diam_eq: None,
         min_deg: None,
         max_deg: None,
-        max_iters: 6000,
-        restarts: 3,
-        seed: 42,
+        max_iters: query::DEFAULT_STEPS as usize,
+        restarts: query::DEFAULT_RESTARTS as usize,
+        seed: query::DEFAULT_SEED,
         formulas: Vec::new(),
     };
     for raw_line in req.lines() {
@@ -930,6 +982,21 @@ mod tests {
                 assert!(json.contains("limited to 16000 vertices"), "{json}");
             }
         }
+    }
+
+    #[test]
+    fn a_query_is_read_and_written() {
+        let (status, json) = call(wasm_parse_query, "n=10, girth>=5, chi >= 4, !planar, size > order || cubic");
+        assert_eq!(status, 1, "{json}");
+        assert_eq!(
+            json,
+            "{\"ok\":true,\"controls\":{\"n\":10,\"girth_min\":5},\"constraints\":[\
+             {\"name\":\"chromatic_number\",\"op\":\">=\",\"target\":4,\"boolean\":false},\
+             {\"name\":\"is_planar\",\"op\":\"false\",\"target\":null,\"boolean\":true}],\
+             \"formulas\":[{\"src\":\"size > order || cubic\",\"properties\":[\"size\",\"order\",\"is_cubic\"]}]}"
+        );
+        assert_eq!(call(wasm_parse_query, "n=10, nope").0, 0);
+        assert_eq!(call(wasm_write_query, "n=9\nconnected=1\nseed=42").1, "{\"ok\":true,\"value\":\"n=9, connected\"}");
     }
 
     #[test]

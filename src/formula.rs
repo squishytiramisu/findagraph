@@ -101,6 +101,17 @@ pub enum CmpOp {
 }
 
 impl CmpOp {
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            CmpOp::Eq => "==",
+            CmpOp::Ne => "!=",
+            CmpOp::Lt => "<",
+            CmpOp::Le => "<=",
+            CmpOp::Gt => ">",
+            CmpOp::Ge => ">=",
+        }
+    }
+
     pub(crate) fn negate(self) -> Self {
         match self {
             CmpOp::Eq => CmpOp::Ne,
@@ -1064,15 +1075,7 @@ pub(crate) fn format_bool_expr(expr: &BoolExpr) -> String {
         BoolExpr::Iff(a, b) => format!("({}) == ({})", format_bool_expr(a), format_bool_expr(b)),
         BoolExpr::BoolProp(name) => name.clone(),
         BoolExpr::Cmp { op, lhs, rhs } => {
-            let sym = match op {
-                CmpOp::Eq => "==",
-                CmpOp::Ne => "!=",
-                CmpOp::Lt => "<",
-                CmpOp::Le => "<=",
-                CmpOp::Gt => ">",
-                CmpOp::Ge => ">=",
-            };
-            format!("{} {sym} {}", format_num_expr(lhs), format_num_expr(rhs))
+            format!("{} {} {}", format_num_expr(lhs), op.symbol(), format_num_expr(rhs))
         }
         BoolExpr::Not(inner) => format!("!({})", format_bool_expr(inner)),
         BoolExpr::And(a, b) => format!("{} && {}", format_bool_expr(a), format_bool_expr(b)),

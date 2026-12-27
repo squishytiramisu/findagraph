@@ -18,6 +18,8 @@ const REQUIRED_EXPORTS = [
   'wasm_spectrum',
   'wasm_list_vocabulary',
   'wasm_check_formula',
+  'wasm_parse_query',
+  'wasm_write_query',
   'wasm_eval_formula',
   'wasm_apply_construction',
   'wasm_list_kinds',
@@ -251,6 +253,20 @@ function serializeSynthRequest(req) {
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Read a query such as `n=10, connected, girth>=5`. Returns `{ ok, controls, constraints, formulas }`
+ * or `{ ok: false, error }`; `src/wasm.rs` describes the parts.
+ */
+export function wasmParseQuery(text) {
+  if (!wasmExports) return NOT_LOADED;
+  return callWithUtf8(wasmExports, 'wasm_parse_query', text);
+}
+
+/** The query that says the same as a synthesis request. */
+export function wasmWriteQuery(req) {
+  return callWithUtf8(wasmExports, 'wasm_write_query', serializeSynthRequest(req)).value;
 }
 
 export function wasmCheckFeasibility(req) {

@@ -35,6 +35,8 @@ import {
   wasmEvalFormula,
   wasmListProperties,
   wasmListVocabulary,
+  wasmParseQuery,
+  wasmWriteQuery,
 } from './wasm_bridge.js';
 import { fmtMs, fmtNum, valueText } from './format.js';
 import { attachSuggestions, formulaWords } from './formula_input.js';
@@ -77,6 +79,9 @@ const MAX_OUTDATED_MS = 300;
 const MAX_LINK_GRAPH6 = 100000;
 
 const state = {
+  /** The query that the controls stand for, and what is wrong with the one in the field. */
+  query: null,
+  queryError: null,
   graph: null,
   drawing: null,            // drawingData() of the graph
   allProps: {},             // values for the current graph only, by name with arguments
@@ -217,6 +222,30 @@ const BASE_CONSTRAINT_PROPS = {
   min_deg: ['min_degree'],
   max_deg: ['max_degree'],
 };
+
+/** Inputs by the key that a query uses for them. A checkbox turns the optional ones on. */
+const NUMBER_CONTROLS = {
+  n: 'c-n',
+  girth_min: 'c-girth-min',
+  diameter_max: 'c-diam-max',
+  diameter_eq: 'c-diam-eq',
+  min_deg: 'c-min-deg',
+  max_deg: 'c-max-deg',
+};
+const FLAG_CONTROLS = {
+  connected: 'c-connected',
+  bridgeless: 'c-bridgeless',
+  triangle_free: 'c-triangle-free',
+  bipartite: 'c-bipartite',
+};
+const OPTIONAL_CONTROLS = { regular: ['c-regular', 'c-k'], m: ['c-use-edges', 'c-edges'] };
+const SETTING_CONTROLS = {
+  max_iters: ['c-max-steps', 'solver-budget'],
+  restarts: ['solver-restarts'],
+  seed: ['solver-seed'],
+};
+
+const NO_ORDER = 'Add the number of vertices, such as n=10';
 
 /** Properties that the certificate depends on. */
 function certificateProps() {
@@ -637,8 +666,7 @@ function addActiveFormula() {
   if (input) input.value = '';
   updateFormulaStatus();
   renderActiveFormulaPills();
-  updateCertificatePanel();
-  runLiveFeasibilityCheck();
+  constraintsChanged();
 }
 
 function renderActiveFormulaPills() {
@@ -677,8 +705,7 @@ function renderActiveFormulaPills() {
         requestValues(parsed.properties);
         f.editing = false;
         renderActiveFormulaPills();
-        updateCertificatePanel();
-        runLiveFeasibilityCheck();
+        constraintsChanged();
       };
 
       inp.addEventListener('keydown', (e) => {
@@ -737,8 +764,7 @@ function renderActiveFormulaPills() {
     rm.addEventListener('click', () => {
       state.activeFormulas = state.activeFormulas.filter((item) => item.uid !== f.uid);
       renderActiveFormulaPills();
-      updateCertificatePanel();
-      runLiveFeasibilityCheck();
+      constraintsChanged();
     });
 
     controls.append(badge, editBtn, rm);
@@ -907,8 +933,7 @@ function addActivePropConstraint(property = null) {
   });
   requestValues([picked.name]);
   renderActivePropConstraintPills();
-  updateCertificatePanel();
-  runLiveFeasibilityCheck();
+  constraintsChanged();
   if (property) showToast(`Constrained ${picked.name}`);
 }
 
@@ -950,8 +975,7 @@ function renderActivePropConstraintPills() {
     rm.addEventListener('click', () => {
       state.activePropConstraints = state.activePropConstraints.filter((item) => item.uid !== c.uid);
       renderActivePropConstraintPills();
-      updateCertificatePanel();
-      runLiveFeasibilityCheck();
+      constraintsChanged();
     });
 
     right.append(badge, rm);
@@ -976,8 +1000,7 @@ function renderActivePropConstraintPills() {
     opSel.addEventListener('change', () => {
       c.op = opSel.value;
       renderActivePropConstraintPills();
-      updateCertificatePanel();
-      runLiveFeasibilityCheck();
+      constraintsChanged();
     });
     editRow.appendChild(opSel);
 
@@ -995,8 +1018,7 @@ function renderActivePropConstraintPills() {
         }
         c.target = next;
         renderActivePropConstraintPills();
-        updateCertificatePanel();
-        runLiveFeasibilityCheck();
+        constraintsChanged();
       };
       valInp.addEventListener('change', commitVal);
       valInp.addEventListener('keydown', (e) => {
@@ -1195,7 +1217,9 @@ async function startEngine() {
   updateFormulaStatus();
   analyzeGraph();
   renderPropsRegistry();
-  runLiveFeasibilityCheck();
+  // The query may have been typed while the engine was loading.
+  if ($('query-input').value.trim()) readQuery();
+  else constraintsChanged();
 }
 
 function classifyUnsatTheorem(reason = '', derivation = []) {
@@ -1396,12 +1420,13 @@ function renderUnsatProofCard(unsat) {
 
 function buildWasmSynthRequest(spec, cfg = null) {
   const formulas = [
+    ...(spec.regular && spec.k === undefined ? ['is_regular'] : []),
     ...state.activeFormulas.map((f) => f.src),
     ...state.activePropConstraints.map(propConstraintToFormula),
   ];
   return {
     n: spec.n,
-    regular: spec.regular ? spec.k : null,
+    regular: spec.regular ? spec.k ?? null : null,
     m: spec.edges ?? null,
     connected: Boolean(spec.connected),
     bridgeless: Boolean(spec.bridgeless),
@@ -1417,6 +1442,78 @@ function buildWasmSynthRequest(spec, cfg = null) {
     seed: cfg?.seed ?? 42,
     formulas,
   };
+}
+
+/** Show the consequences of a changed constraint, and the query that says the same. */
+function constraintsChanged() {
+  if ($('synth-status').dataset.state === 'error') setSynthStatus('idle', 'Idle');
+  updateBaseConstraintHint();
+  updateCertificatePanel();
+  writeQuery();
+  runLiveFeasibilityCheck();
+}
+
+/** The query for what the controls show. */
+function queryOfControls() {
+  return wasmWriteQuery(buildWasmSynthRequest(readConstraintsFromForm(), readSolverSettings()));
+}
+
+/** Write the query, unless the field already says the same in other words. */
+function writeQuery() {
+  if (!isWasmReady()) return;
+  const text = queryOfControls();
+  if (text === state.query) return;
+  state.query = text;
+  $('query-input').value = text;
+  fitQueryInput();
+  showQueryError(readOptionalInt('c-n') === undefined ? NO_ORDER : null);
+}
+
+function showQueryError(error) {
+  state.queryError = error;
+  const el = $('query-error');
+  el.hidden = !error;
+  el.textContent = error ?? '';
+  $('query-input').setAttribute('aria-invalid', String(Boolean(error)));
+}
+
+function fitQueryInput() {
+  const input = $('query-input');
+  input.style.blockSize = 'auto';
+  input.style.blockSize = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+}
+
+/** Set the controls to what the query says. They stay as they are while it has a mistake. */
+function readQuery() {
+  const parsed = wasmParseQuery($('query-input').value);
+  if (!parsed.ok) {
+    showQueryError(parsed.error);
+    return;
+  }
+  const { controls } = parsed;
+  for (const [key, id] of Object.entries(NUMBER_CONTROLS)) $(id).value = controls[key] ?? '';
+  for (const [key, id] of Object.entries(FLAG_CONTROLS)) $(id).checked = key in controls;
+  for (const [key, [box, id]] of Object.entries(OPTIONAL_CONTROLS)) {
+    $(box).checked = key in controls;
+    $(id).disabled = !(key in controls);
+    if (key in controls) $(id).value = controls[key];
+  }
+  for (const [key, ids] of Object.entries(SETTING_CONTROLS)) {
+    for (const id of ids) $(id).value = controls[key] ?? $(id).defaultValue;
+  }
+  state.activePropConstraints = parsed.constraints.map(({ name, op, target, boolean }) => ({
+    uid: state.uidCounter++,
+    propId: name,
+    label: (propertyMap.get(name) ?? properties.find((p) => p.base === name.split('(')[0]))?.label ?? name,
+    kind: boolean ? 'bool' : 'num',
+    op,
+    target: target ?? undefined,
+  }));
+  state.activeFormulas = parsed.formulas.map((f) => ({ uid: state.uidCounter++, ...f }));
+  requestDraftValues([...certificateProps()]);
+  state.query = queryOfControls();
+  constraintsChanged();
+  showQueryError(controls.n === undefined ? NO_ORDER : null);
 }
 
 function runLiveFeasibilityCheck() {
@@ -1501,41 +1598,25 @@ function startSynthesizer() {
     showToast(engineMissingMessage(), 2600);
     return;
   }
+  if (state.queryError) {
+    setSynthStatus('error', 'The query has a mistake', 0, null, null);
+    $('query-input').focus();
+    return;
+  }
   startWasmSynthesizer(spec, cfg);
 }
 
 function resetConstraints() {
   stopSynthesizer();
-  $('c-n').value = '10';
-  $('c-regular').checked = true;
-  $('c-k').value = '3';
-  $('c-k').disabled = false;
-  $('c-use-edges').checked = false;
-  $('c-edges').value = '15';
-  $('c-edges').disabled = true;
-  $('c-connected').checked = true;
-  $('c-bridgeless').checked = true;
-  $('c-triangle-free').checked = true;
-  $('c-bipartite').checked = false;
-  $('c-girth-min').value = '5';
-  $('c-diam-max').value = '2';
-  $('c-diam-eq').value = '';
-  $('c-min-deg').value = '';
-  $('c-max-deg').value = '';
-  if ($('c-max-steps')) $('c-max-steps').value = '6000';
-  if ($('solver-budget')) $('solver-budget').value = '6000';
-  if ($('solver-restarts')) $('solver-restarts').value = '1';
-  if ($('solver-seed')) $('solver-seed').value = '42';
-  if ($('formula-presets')) $('formula-presets').value = '';
-  if ($('formula-input')) $('formula-input').value = '';
-  if ($('prop-constraint-search')) $('prop-constraint-search').value = '';
-  if ($('prop-constraint-val')) $('prop-constraint-val').value = '';
+  $('synth-form').reset();
+  for (const [box, id] of Object.values(OPTIONAL_CONTROLS)) $(id).disabled = !$(box).checked;
   state.activeFormulas = [];
   state.activePropConstraints = [];
   populatePropConstraintPicker();
   setSynthStatus('idle', 'Idle', 0, null, null);
   loadFamily('petersen', null, false);
-  runLiveFeasibilityCheck();
+  state.query = null;
+  constraintsChanged();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2264,6 +2345,21 @@ function bindEvents() {
   syncBudget('c-max-steps', 'solver-budget');
   syncBudget('solver-budget', 'c-max-steps');
 
+  // Query
+  const query = $('query-input');
+  attachSuggestions(query, () => words, () => true);
+  query.addEventListener('input', () => {
+    fitQueryInput();
+    if (isWasmReady()) readQuery();
+  });
+  query.addEventListener('keydown', (e) => {
+    // A chosen suggestion has already used the key.
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.defaultPrevented) {
+      e.preventDefault();
+      startSynthesizer();
+    }
+  });
+
   // Formula bar
   $('formula-presets')?.addEventListener('change', (e) => {
     if (!e.target.value) return;
@@ -2317,9 +2413,7 @@ function bindEvents() {
     const cur = readOptionalInt('c-n') ?? 10;
     const next = Math.max(2, Math.min(MAX_N, cur + delta));
     nEl.value = String(next);
-    updateBaseConstraintHint();
-    updateCertificatePanel();
-    runLiveFeasibilityCheck();
+    constraintsChanged();
   };
   $('c-n-dec')?.addEventListener('click', () => stepN(-1));
   $('c-n-inc')?.addEventListener('click', () => stepN(1));
@@ -2327,33 +2421,19 @@ function bindEvents() {
   $('c-regular')?.addEventListener('change', (e) => {
     const kEl = $('c-k');
     if (kEl) kEl.disabled = !e.target.checked;
-    updateBaseConstraintHint();
-    updateCertificatePanel();
-    runLiveFeasibilityCheck();
+    constraintsChanged();
   });
   $('c-use-edges')?.addEventListener('change', (e) => {
     const mEl = $('c-edges');
     if (mEl) mEl.disabled = !e.target.checked;
-    updateBaseConstraintHint();
-    updateCertificatePanel();
-    runLiveFeasibilityCheck();
+    constraintsChanged();
   });
   $('synth-form')?.addEventListener('input', (e) => {
     const t = e.target;
     if (t instanceof HTMLElement && t.closest('.active-pill')) {
       return;
     }
-    updateBaseConstraintHint();
-    updateCertificatePanel();
-    runLiveFeasibilityCheck();
-  });
-  $('synth-form')?.addEventListener('change', (e) => {
-    const t = e.target;
-    if (t instanceof HTMLElement && t.closest('.active-pill')) {
-      runLiveFeasibilityCheck();
-      return;
-    }
-    runLiveFeasibilityCheck();
+    constraintsChanged();
   });
   $('unsat-lean-link')?.addEventListener('click', () => setView('proofs'));
   $('synth-form')?.addEventListener('submit', (e) => {
@@ -2508,6 +2588,7 @@ function bindEvents() {
   });
 
   window.addEventListener('resize', () => {
+    fitQueryInput();
     if ((state.activeView === 'synthesize' || state.activeView === 'inspect') &&
       (state.activeTab === 'spectrum' || state.activeTab === 'degree')) {
       renderActiveCharts();

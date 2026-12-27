@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Find graphs with given properties, inspect them, and browse graph families and Lean 4 proofs. Also for directed, signed, weighted, edge-colored, multi-, hyper- and temporal graphs.">
   <title>findagraph</title>
-  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body data-view="synthesize">
   <a class="skip-link" href="#main-workbench">Skip to workspace</a>
@@ -64,6 +64,55 @@
 
   <p id="engine-error" class="engine-error" role="alert" hidden>The findagraph engine (<code>findagraph.wasm</code>) did not load, so properties and searches are not available. Reload the page to try again.</p>
 
+  <!-- The query: every requirement as text, in step with the controls below -->
+  <section id="query-bar" class="query-bar" aria-label="Query">
+    <div class="query-row">
+      <div class="query-field">
+        <label for="query-input" class="sr-only">Query: all requirements, separated by commas</label>
+        <textarea id="query-input" class="query-input mono" rows="1" form="synth-form" spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="search" placeholder="n=10, regular=3, connected, girth&gt;=5" aria-describedby="query-error"></textarea>
+      </div>
+      <div class="query-actions">
+        <button type="submit" class="btn-primary" id="btn-synth-run" form="synth-form">Synthesize</button>
+        <button type="button" class="btn-secondary" id="btn-synth-stop" disabled>Stop</button>
+        <button type="button" class="btn-text" id="btn-synth-preset-reset" title="Reset the query to the example">Reset</button>
+      </div>
+    </div>
+    <p id="query-error" class="form-error query-error" role="status" hidden></p>
+    <div id="synth-status" class="synth-status" role="status" aria-live="polite" data-state="idle">
+      <div class="status-line">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="synth-status-text">Idle</span>
+      </div>
+      <dl class="status-metrics">
+        <div>
+          <dt>iter</dt>
+          <dd id="synth-iter" class="mono tabular">0</dd>
+        </div>
+        <div>
+          <dt>energy</dt>
+          <dd id="synth-energy" class="mono tabular">—</dd>
+        </div>
+        <div>
+          <dt>best</dt>
+          <dd id="synth-best" class="mono tabular">—</dd>
+        </div>
+      </dl>
+    </div>
+    <section id="unsat-proof-card" class="unsat-proof-card" aria-live="polite" hidden>
+      <div class="unsat-head">
+        <span class="unsat-stamp mono">PROVEN IMPOSSIBLE</span>
+        <span id="unsat-theorem-tag" class="unsat-tag mono"></span>
+      </div>
+      <h3 id="unsat-theorem-title" class="unsat-title"></h3>
+      <p id="unsat-theorem-statement" class="unsat-statement"></p>
+      <div id="unsat-conflicting" class="unsat-chips" aria-label="Conflicting constraints"></div>
+      <ol id="unsat-derivation" class="unsat-derivation mono tabular"></ol>
+      <div class="unsat-footer">
+        <button type="button" class="btn-text unsat-lean-link" id="unsat-lean-link" hidden>Open Lean 4 proofs →</button>
+      </div>
+    </section>
+  </section>
+
   <main id="main-workbench" class="app-main">
     <!-- 3-Pane Workbench (shared by Synthesize & Inspect views) -->
     <div id="view-workbench" class="workbench">
@@ -72,10 +121,9 @@
         <section id="section-synthesize" class="rail-section" aria-labelledby="heading-synthesize">
           <div class="section-head">
             <h2 id="heading-synthesize" class="section-title">Constraints</h2>
-            <button type="button" class="btn-text" id="btn-synth-preset-reset" title="Reset constraints to defaults">Reset</button>
           </div>
 
-          <form id="synth-form" class="synth-form" autocomplete="off">
+          <form id="synth-form" class="synth-form" autocomplete="off" novalidate>
             <!-- Core fast-access parameters -->
             <div class="field-row field-row-stepper">
               <label for="c-n" class="field-label">Vertices <code>n</code></label>
@@ -224,46 +272,8 @@
               </div>
             </details>
 
-            <div class="synth-actions">
-              <button type="submit" class="btn-primary" id="btn-synth-run">Synthesize</button>
-              <button type="button" class="btn-secondary" id="btn-synth-stop" disabled>Stop</button>
-            </div>
           </form>
 
-          <div id="synth-status" class="synth-status" role="status" aria-live="polite" data-state="idle">
-            <div class="status-line">
-              <span class="status-dot" aria-hidden="true"></span>
-              <span id="synth-status-text">Idle</span>
-            </div>
-            <dl class="status-metrics">
-              <div>
-                <dt>iter</dt>
-                <dd id="synth-iter" class="mono tabular">0</dd>
-              </div>
-              <div>
-                <dt>energy</dt>
-                <dd id="synth-energy" class="mono tabular">—</dd>
-              </div>
-              <div>
-                <dt>best</dt>
-                <dd id="synth-best" class="mono tabular">—</dd>
-              </div>
-            </dl>
-          </div>
-
-          <section id="unsat-proof-card" class="unsat-proof-card" aria-live="polite" hidden>
-            <div class="unsat-head">
-              <span class="unsat-stamp mono">PROVEN IMPOSSIBLE</span>
-              <span id="unsat-theorem-tag" class="unsat-tag mono"></span>
-            </div>
-            <h3 id="unsat-theorem-title" class="unsat-title"></h3>
-            <p id="unsat-theorem-statement" class="unsat-statement"></p>
-            <div id="unsat-conflicting" class="unsat-chips" aria-label="Conflicting constraints"></div>
-            <ol id="unsat-derivation" class="unsat-derivation mono tabular"></ol>
-            <div class="unsat-footer">
-              <button type="button" class="btn-text unsat-lean-link" id="unsat-lean-link" hidden>Open Lean 4 proofs →</button>
-            </div>
-          </section>
         </section>
 
         <section id="section-builder" class="rail-section" aria-labelledby="heading-builder">

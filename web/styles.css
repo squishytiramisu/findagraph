@@ -47,10 +47,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-@media (min-width: 960px) {
+/* On a large screen, the panes scroll and the page does not. */
+@media (min-width: 960px) and (min-height: 500px) {
   body:not([data-view="proofs"]):not([data-view="families"]) {
+    display: flex;
+    flex-direction: column;
     height: 100dvb;
     overflow: hidden;
+  }
+
+  body:not([data-view="proofs"]):not([data-view="families"]) > .app-main {
+    flex: 1 1 0;
+    min-block-size: 0;
   }
 }
 
@@ -408,6 +416,101 @@ button {
   text-decoration: underline;
 }
 
+/* Query bar */
+.query-bar {
+  flex: none;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+
+body:not([data-view="synthesize"]) .query-bar {
+  display: none;
+}
+
+.query-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.query-field {
+  position: relative;
+  flex: 1 1 320px;
+  min-inline-size: 0;
+}
+
+.query-field .suggestions {
+  inset-inline: 0;
+  margin-block-start: 2px;
+}
+
+.query-input {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 36px;
+  max-block-size: 40dvb;
+  padding: 7px 10px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  resize: none;
+}
+
+.query-input[aria-invalid="true"] {
+  border-color: var(--fail);
+}
+
+.query-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.query-actions .btn-primary,
+.query-actions .btn-secondary {
+  block-size: 36px;
+}
+
+.query-error {
+  margin: 8px 0 0;
+}
+
+.query-bar .synth-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-block-start: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.query-bar .status-line {
+  margin: 0;
+}
+
+.query-bar .status-metrics {
+  display: flex;
+  gap: 14px;
+}
+
+.query-bar .status-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.query-bar .unsat-proof-card {
+  max-block-size: 38dvb;
+  overflow-y: auto;
+}
+
 /* Main shell */
 .app-main {
   min-block-size: calc(100dvb - var(--topbar-h));
@@ -416,7 +519,8 @@ button {
 .workbench {
   display: grid;
   grid-template-columns: 304px minmax(0, 1fr) 336px;
-  block-size: calc(100dvb - var(--topbar-h));
+  grid-template-rows: minmax(0, 1fr);
+  block-size: 100%;
   min-block-size: 0;
 }
 
@@ -427,6 +531,8 @@ button {
 
 /* Rails */
 .rail {
+  /* Holds the visually hidden labels, which would otherwise make the page itself scroll. */
+  position: relative;
   display: flex;
   flex-direction: column;
   min-block-size: 0;
@@ -857,7 +963,7 @@ body[data-view="inspect"] #left-rail {
   position: relative;
   display: grid;
   min-inline-size: 0;
-  min-block-size: 360px;
+  min-block-size: 0;
   background-color: var(--bg);
   background-image: radial-gradient(var(--dot) 1px, transparent 1px);
   background-size: 20px 20px;
@@ -879,7 +985,6 @@ body[data-view="inspect"] #left-rail {
   display: block;
   inline-size: 100%;
   block-size: 100%;
-  touch-action: none;
   cursor: grab;
 }
 
@@ -1116,6 +1221,7 @@ body[data-view="inspect"] #left-rail {
 }
 
 .inspector-panels {
+  position: relative;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow-y: auto;
@@ -1908,9 +2014,26 @@ dialog::backdrop {
   max-inline-size: calc(100dvw - 32px);
 }
 
-/* Responsive collapse below 960px */
-@media (max-width: 959px) {
+/* On a small screen, there is one column and the page scrolls */
+@media (max-width: 959px), (max-height: 499px) {
+  /* A pane that does not scroll itself must not keep swipes from the page. */
+  .rail,
+  .inspector-panels {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  /* Smaller text would make iOS zoom in when the field gets the focus. */
+  .query-input {
+    font-size: 16px;
+  }
+
+  .query-bar .unsat-proof-card {
+    max-block-size: none;
+  }
+
   .topbar {
+    position: static;
     flex-wrap: wrap;
     block-size: auto;
     padding-block: 6px;
@@ -1919,7 +2042,8 @@ dialog::backdrop {
 
   .workbench,
   body[data-view="inspect"] .workbench {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
     block-size: auto;
   }
 
@@ -1936,11 +2060,6 @@ dialog::backdrop {
 
   .rail-right {
     border-inline-start: 0;
-    overflow: visible;
-  }
-
-  .inspector-panels {
-    overflow: visible;
   }
 }
 

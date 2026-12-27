@@ -15,6 +15,7 @@ pub mod invariants;
 pub mod planar_moves;
 pub mod portfolio;
 pub mod propagator;
+pub mod query;
 pub mod property_info;
 pub mod props_classes;
 pub mod props_hard;
