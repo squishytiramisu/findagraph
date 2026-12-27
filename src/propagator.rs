@@ -79,8 +79,7 @@ pub fn check_feasibility(spec: &Spec) -> Option<SearchResult> {
 /// [`crate::theory`] then look for contradictions that take more than one of them.
 pub fn check_feasibility_with(spec: &Spec, formulas: &[Requirement]) -> Option<SearchResult> {
     check_direct_rules(spec).or_else(|| {
-        let mut query = formulas.to_vec();
-        query.extend(spec_requirements(spec));
+        let query = requirements(spec, formulas);
         let found = refute(spec.n, &query)?;
         Some(SearchResult::Unsat {
             reason: found.reason,
@@ -88,6 +87,13 @@ pub fn check_feasibility_with(spec: &Spec, formulas: &[Requirement]) -> Option<S
             derivation: found.derivation,
         })
     })
+}
+
+/// Everything that a query asks for, as formulas.
+pub(crate) fn requirements(spec: &Spec, formulas: &[Requirement]) -> Vec<Requirement> {
+    let mut query = formulas.to_vec();
+    query.extend(spec_requirements(spec));
+    query
 }
 
 /// The fields of `spec` as formulas over registered properties, labelled as in a query.
@@ -160,7 +166,7 @@ fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
     out
 }
 
-fn check_direct_rules(spec: &Spec) -> Option<SearchResult> {
+pub(crate) fn check_direct_rules(spec: &Spec) -> Option<SearchResult> {
     let n = spec.n;
     let n_u = n as u128;
 

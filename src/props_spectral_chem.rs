@@ -308,85 +308,69 @@ fn first_zagreb<B: Bits>(g: &Graph<B>) -> u64 {
     g.degrees().into_iter().map(|d| (d * d) as u64).sum()
 }
 
+/// The value of a property that follows from the adjacency spectrum, largest eigenvalue first, with 1
+/// for true and 0 for false.
+pub(crate) fn adjacency_value(spec: &[f64], name: &str) -> Option<f64> {
+    let count = |keep: fn(f64) -> bool| spec.iter().filter(|&&x| keep(x)).count() as f64;
+    let at = |i: usize| spec.get(i).copied().unwrap_or(0.0);
+    Some(match name {
+        "spectral_radius" => at(0),
+        "second_eigenvalue" => at(1),
+        "smallest_eigenvalue" => spec.last().copied().unwrap_or(0.0),
+        "spectral_gap" => if spec.len() < 2 { 0.0 } else { spec[0] - spec[1] },
+        "graph_energy" => spec.iter().map(|x| x.abs()).sum(),
+        "num_positive_eigenvalues" => count(|x| x > 1e-6),
+        "num_negative_eigenvalues" => count(|x| x < -1e-6),
+        "num_zero_eigenvalues" => count(|x| x.abs() <= 1e-6),
+        "num_distinct_eigenvalues" => num_distinct_eigs(spec, 1e-5) as f64,
+        "estrada_index" => spec.iter().map(|x| x.exp()).sum(),
+        "spectral_spread" => if spec.is_empty() { 0.0 } else { spec[0] - spec[spec.len() - 1] },
+        "adjacency_sum_sq" => spec.iter().map(|x| x * x).sum(),
+        "is_integral_spectrum" => f64::from(spec.iter().all(|x| (x - x.round()).abs() <= 1e-5)),
+        "is_symmetric_spectrum" => {
+            f64::from(spec.iter().zip(spec.iter().rev()).all(|(a, b)| (a + b).abs() <= 1e-5))
+        }
+        _ => return None,
+    })
+}
+
+/// The value of a property that follows from the Laplacian spectrum, smallest eigenvalue first.
+pub(crate) fn laplacian_value<B: Bits>(g: &Graph<B>, lap: &[f64], name: &str) -> Option<f64> {
+    let n = g.n();
+    Some(match name {
+        "algebraic_connectivity" => if n < 2 { 0.0 } else { lap[1] },
+        "laplacian_largest" => lap.last().copied().unwrap_or(0.0),
+        "laplacian_energy" => {
+            let avg_deg = if n == 0 { 0.0 } else { (2 * g.m()) as f64 / n as f64 };
+            lap.iter().map(|mu| (mu - avg_deg).abs()).sum()
+        }
+        "laplacian_trace" => lap.iter().sum(),
+        "kirchhoff_index" => {
+            if n <= 1 {
+                0.0
+            } else if !g.is_connected() {
+                f64::INFINITY
+            } else {
+                n as f64 * lap.iter().filter(|&&mu| mu > 1e-6).map(|mu| 1.0 / mu).sum::<f64>()
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// Evaluate a numeric spectral or chemical/topological-index property by name.
 pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
     match name {
         // Spectral numeric
-        "spectral_radius" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.first().copied().unwrap_or(0.0))
-        }
-        "second_eigenvalue" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.get(1).copied().unwrap_or(0.0))
-        }
-        "smallest_eigenvalue" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.last().copied().unwrap_or(0.0))
-        }
+        "spectral_radius" | "second_eigenvalue" | "smallest_eigenvalue" | "num_positive_eigenvalues"
+        | "num_negative_eigenvalues" | "num_zero_eigenvalues" | "num_distinct_eigenvalues" | "estrada_index"
+        | "spectral_spread" | "adjacency_sum_sq" => adjacency_value(&adjacency_spectrum(g), name),
         "spectral_gap" => Some(spectral_gap(g)),
         "graph_energy" => Some(graph_energy(g)),
         "algebraic_connectivity" => Some(algebraic_connectivity(g)),
-        "laplacian_largest" => {
-            let lap = laplacian_spectrum(g);
-            Some(lap.last().copied().unwrap_or(0.0))
-        }
-        "laplacian_energy" => {
-            if n == 0 {
-                return Some(0.0);
-            }
-            let lap = laplacian_spectrum(g);
-            let avg_deg = (2 * g.m()) as f64 / n as f64;
-            Some(lap.into_iter().map(|mu| (mu - avg_deg).abs()).sum())
-        }
-        "laplacian_trace" => Some(laplacian_spectrum(g).into_iter().sum()),
-        "num_positive_eigenvalues" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().filter(|&x| x > 1e-6).count() as f64)
-        }
-        "num_negative_eigenvalues" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().filter(|&x| x < -1e-6).count() as f64)
-        }
-        "num_zero_eigenvalues" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().filter(|&x| x.abs() <= 1e-6).count() as f64)
-        }
-        "num_distinct_eigenvalues" => {
-            let spec = adjacency_spectrum(g);
-            Some(num_distinct_eigs(&spec, 1e-5) as f64)
-        }
-        "estrada_index" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().map(f64::exp).sum())
-        }
-        "kirchhoff_index" => {
-            if n <= 1 {
-                return Some(0.0);
-            }
-            if !g.is_connected() {
-                return Some(f64::INFINITY);
-            }
-            let lap = laplacian_spectrum(g);
-            let sum_inv: f64 = lap
-                .into_iter()
-                .filter(|&mu| mu > 1e-6)
-                .map(|mu| 1.0 / mu)
-                .sum();
-            Some(n as f64 * sum_inv)
-        }
-        "spectral_spread" => {
-            let spec = adjacency_spectrum(g);
-            if spec.is_empty() {
-                Some(0.0)
-            } else {
-                Some(spec[0] - spec[spec.len() - 1])
-            }
-        }
-        "adjacency_sum_sq" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().map(|x| x * x).sum())
+        "laplacian_largest" | "laplacian_energy" | "laplacian_trace" | "kirchhoff_index" => {
+            laplacian_value(g, &laplacian_spectrum(g), name)
         }
 
         // Chemical / topological indices
@@ -448,14 +432,8 @@ pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> 
 /// Evaluate a boolean algebraic or symmetry property by name.
 pub fn eval_spectral_chem_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     match name {
-        "is_integral_spectrum" => {
-            let spec = adjacency_spectrum(g);
-            Some(spec.into_iter().all(|x| (x - x.round()).abs() <= 1e-5))
-        }
-        "is_symmetric_spectrum" => {
-            let spec = adjacency_spectrum(g);
-            let n = spec.len();
-            Some((0..n).all(|i| (spec[i] + spec[n - 1 - i]).abs() <= 1e-5))
+        "is_integral_spectrum" | "is_symmetric_spectrum" => {
+            adjacency_value(&adjacency_spectrum(g), name).map(|x| x == 1.0)
         }
         "is_strongly_regular" => Some(is_strongly_regular(g)),
         "is_distance_regular" => Some(is_distance_regular(g)),

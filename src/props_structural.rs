@@ -165,7 +165,7 @@ fn bridges_and_articulations<B: Bits>(g: &Graph<B>) -> (usize, usize) {
 
 /// Returns `(radius, diameter, wiener_index, avg_distance)` for a connected graph,
 /// or `None` if disconnected (for `n > 1`).
-fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, u64, f64)> {
+pub(crate) fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, u64, f64)> {
     let n = g.n();
     if n == 0 {
         return Some((0, 0, 0, 0.0));
@@ -219,6 +219,17 @@ fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, u64, f64)> {
     let pairs = n * (n - 1) / 2;
     let avg = wiener as f64 / pairs as f64;
     Some((radius, diameter, wiener, avg))
+}
+
+/// The value of a property that [`distance_stats`] gives.
+pub(crate) fn distance_value(stats: (usize, usize, u64, f64), name: &str) -> Option<f64> {
+    Some(match name {
+        "radius" => stats.0 as f64,
+        "diameter" => stats.1 as f64,
+        "wiener_index" => stats.2 as f64,
+        "avg_distance" => stats.3,
+        _ => return None,
+    })
 }
 
 fn count_claws<B: Bits>(g: &Graph<B>) -> u64 {
@@ -709,10 +720,9 @@ pub fn eval_structural_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
         "num_articulation_points" => Some(bridges_and_articulations(g).1 as f64),
         "num_components" => Some(component_sizes(g).len() as f64),
         "largest_component" => Some(component_sizes(g).into_iter().max().unwrap_or(0) as f64),
-        "radius" => distance_stats(g).map(|(r, _, _, _)| r as f64),
-        "diameter" => distance_stats(g).map(|(_, d, _, _)| d as f64),
-        "wiener_index" => distance_stats(g).map(|(_, _, w, _)| w as f64),
-        "avg_distance" => distance_stats(g).map(|(_, _, _, a)| a),
+        "radius" | "diameter" | "wiener_index" | "avg_distance" => {
+            distance_stats(g).and_then(|stats| distance_value(stats, name))
+        }
         "girth" => Some(g.girth().map_or(f64::INFINITY, |gv| gv as f64)),
         "num_triangles" => Some(g.total_triangles() as f64),
         "num_c4" => Some(g.total_c4() as f64),

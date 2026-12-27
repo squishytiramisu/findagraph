@@ -4,8 +4,10 @@
 use super::exact::Exact;
 use super::fold::{fold, fold_term, Algebra, TooLarge};
 use super::parameter::{Accepts, Arg, Cost, Parameter, Value};
+use super::partition::potts;
 use super::semiring::{Count, Decide, Interpretation, Maximize, Minimize};
 use super::structure::{Kind, Structure};
+use super::subsets;
 use super::term::Term;
 use crate::bits::MAX_CAPACITY;
 use crate::graph::Graph;
@@ -328,8 +330,27 @@ pub fn flows(s: &Structure, k: u32) -> Result<Exact, TooLarge> {
     Ok(if s.cells.len() % 2 == 1 { out.negated() } else { out })
 }
 
+/// [`flows`] of a connected simple graph, where the sum over maps is a [`subsets::Potts`] model.
+fn flows_of_graph(s: &Structure, k: u32) -> Result<Exact, TooLarge> {
+    if k < 2 {
+        return flows(s, k);
+    }
+    // The values on the edges outside a spanning tree decide the rest.
+    let bits = ((k as f64).log2() * (s.cells.len() + 1 - s.n) as f64) as usize + 1;
+    let k = i64::from(k);
+    let found = potts(s, subsets::Potts { colors: k, inside: 1 - k, across: 1, divisor: k }, bits)?;
+    Ok(if s.cells.len() % 2 == 1 { found.negated() } else { found })
+}
+
 fn num_flows(s: &Structure, args: &[Arg]) -> Value {
-    flows(s, whole(args) as u32).map_or_else(Value::from, |x| Value::Num(x.to_f64()))
+    let mut product = Exact::from(1);
+    for part in s.components() {
+        match flows_of_graph(&s.induced(&part), whole(args) as u32) {
+            Err(e) => return e.into(),
+            Ok(x) => product = product.times(&x),
+        }
+    }
+    Value::Num(product.to_f64())
 }
 
 /// Without a bridge there is a 6-flow (Seymour), so only 2 to 5 need a test.
@@ -360,7 +381,7 @@ fn flow_number(s: &Structure, _: &[Arg]) -> Value {
             _ => 6,
         };
         while k < enough {
-            match flows(part, k) {
+            match flows_of_graph(part, k) {
                 Err(e) => return e.into(),
                 Ok(x) if x.is_zero() => k += 1,
                 Ok(_) => break,

@@ -1,23 +1,15 @@
 use crate::adaptive::{
-    fast_total_triangles, solve_adaptive, BipartiteConstraint, BridgelessConstraint,
-    ConnectedConstraint, Constraint, ExactDiameterConstraint, MaxCliqueConstraint,
-    MaxDegeneracyConstraint, MaxDegreeConstraint, MaxDominationConstraint, MaxIndepConstraint,
-    MinGirthConstraint, MinSpectralGapConstraint, PlanarConstraint, TriangleFreeConstraint,
+    diameter_excess_penalty, fast_total_triangles, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
+    ExactDiameterConstraint, MaxCliqueConstraint, MaxDegeneracyConstraint, MaxDegreeConstraint,
+    MaxDiameterConstraint, MaxDominationConstraint, MaxIndepConstraint, MinGirthConstraint,
+    MinSpectralGapConstraint, PlanarConstraint, TriangleFreeConstraint,
 };
-use crate::builders::{seed_for_spec, Rng};
 use crate::bits::Bits;
+use crate::formula::FormulaConstraint;
 use crate::graph::Graph;
+use crate::portfolio::{find, Answer, Query};
 use crate::propagator::check_feasibility;
 use crate::schema::{Certificate, SearchResult, Spec};
-
-#[inline]
-fn norm(u: usize, v: usize) -> (usize, usize) {
-    if u < v {
-        (u, v)
-    } else {
-        (v, u)
-    }
-}
 
 fn count_components<B: Bits>(g: &Graph<B>) -> usize {
     let n = g.n();
@@ -49,6 +41,9 @@ fn count_components<B: Bits>(g: &Graph<B>) -> usize {
     }
     comps
 }
+
+/// Largest graph for which a certificate says whether it has a Hamiltonian cycle.
+const MAX_CERTIFIED_HAMILTONIAN: usize = 20;
 
 #[inline]
 fn all_satisfied(certs: &[Certificate]) -> bool {
@@ -227,7 +222,7 @@ pub fn verify_spec<B: Bits>(g: &Graph<B>, spec: &Spec) -> Vec<Certificate> {
     }
 
     if let Some(want) = spec.hamiltonian {
-        if g.n() <= 20 {
+        if g.n() <= MAX_CERTIFIED_HAMILTONIAN {
             let ham = crate::topology::is_hamiltonian(g);
             let actual = ham.is_some();
             certs.push(Certificate {
@@ -342,44 +337,6 @@ pub fn verify_spec<B: Bits>(g: &Graph<B>, spec: &Spec) -> Vec<Certificate> {
     }
 
     certs
-}
-
-/// Smooth pairwise distance penalty for pairs exceeding `target` distance.
-/// Returns the sum over unordered pairs `(u, v)` of `(dist - target)^2` for `dist > target`,
-/// plus a large finite penalty per unreachable unordered pair.
-fn diameter_excess_penalty<B: Bits>(g: &Graph<B>, target: usize) -> f64 {
-    let n = g.n();
-    if n <= 1 {
-        return 0.0;
-    }
-    let mut total = 0.0f64;
-    for s in 0..n {
-        let mut visited: B = B::bit(s);
-        let mut frontier: B = visited;
-        let mut d = 0usize;
-        while frontier != B::ZERO {
-            d += 1;
-            let mut next = B::ZERO;
-            let mut f = frontier;
-            while f != B::ZERO {
-                let u = f.trailing_zeros() as usize;
-                next |= g.row(u);
-                f.clear_lowest();
-            }
-            next &= !visited;
-            if next != B::ZERO && d > target {
-                let excess = (d - target) as f64;
-                total += (next.count_ones() as f64) * excess * excess;
-            }
-            visited |= next;
-            frontier = next;
-        }
-        let unreach = n - visited.count_ones() as usize;
-        if unreach > 0 {
-            total += (unreach as f64) * 25.0;
-        }
-    }
-    total * 0.5
 }
 
 /// Smooth non-negative penalty energy. Equals `0.0` iff all evaluated constraints in `spec` hold.
@@ -557,82 +514,82 @@ fn energy_with_cache<B: Bits>(g: &Graph<B>, spec: &Spec, sorted_target_deg: Opti
     e
 }
 
-/// Map all supported `Spec` properties into composable [`Constraint`] objects
-/// for [`solve_adaptive`]. Returns `(constraints, fully_covered)`.
-fn build_adaptive_constraints<B: Bits>(spec: &Spec) -> (Vec<Box<dyn Constraint<B>>>, bool) {
-    let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
+/// The requirements of `spec` as constraints for a search. Those without a constraint of their own
+/// become formulas. Degrees are left out, because [`find`] keeps them.
+fn constraints<B: Bits>(spec: &Spec) -> Vec<Box<dyn Constraint<B>>> {
+    let mut out: Vec<Box<dyn Constraint<B>>> = Vec::new();
     if spec.connected {
-        constraints.push(Box::new(ConnectedConstraint));
+        out.push(Box::new(ConnectedConstraint));
     }
     if spec.bipartite {
-        constraints.push(Box::new(BipartiteConstraint));
+        out.push(Box::new(BipartiteConstraint));
     }
     if spec.triangle_free {
-        constraints.push(Box::new(TriangleFreeConstraint));
-    }
-    if let Some(min_g) = spec.min_girth {
-        constraints.push(Box::new(MinGirthConstraint(min_g)));
-    }
-    if let Some(max_deg) = spec.max_degree {
-        constraints.push(Box::new(MaxDegreeConstraint(max_deg)));
-    }
-    if let Some(exact_d) = spec.exact_diameter {
-        constraints.push(Box::new(ExactDiameterConstraint(exact_d)));
+        out.push(Box::new(TriangleFreeConstraint));
     }
     if spec.bridgeless {
-        constraints.push(Box::new(BridgelessConstraint));
-    }
-    if let Some(max_c) = spec.max_clique {
-        constraints.push(Box::new(MaxCliqueConstraint(max_c)));
-    }
-    if let Some(max_i) = spec.max_indep {
-        constraints.push(Box::new(MaxIndepConstraint(max_i)));
-    }
-    if let Some(max_dom) = spec.max_domination {
-        constraints.push(Box::new(MaxDominationConstraint(max_dom)));
-    }
-    if let Some(max_deg_k) = spec.max_degeneracy {
-        constraints.push(Box::new(MaxDegeneracyConstraint(max_deg_k)));
-    }
-    if let Some(min_gap) = spec.min_spectral_gap {
-        constraints.push(Box::new(MinSpectralGapConstraint(min_gap)));
+        out.push(Box::new(BridgelessConstraint));
     }
     if spec.planar {
-        constraints.push(Box::new(PlanarConstraint));
+        out.push(Box::new(PlanarConstraint));
     }
-
-    let fully_covered = spec.m.is_none()
-        && spec.max_diameter.is_none()
-        && spec.min_vertex_conn.is_none()
-        && spec.hamiltonian.is_none()
-        && spec.exact_clique.is_none()
-        && spec.exact_indep.is_none()
-        && spec.max_chromatic.is_none()
-        && spec.exact_chromatic.is_none()
-        && spec.exact_chromatic_index.is_none();
-
-    (constraints, fully_covered)
+    if let Some(girth) = spec.min_girth {
+        out.push(Box::new(MinGirthConstraint(girth)));
+    }
+    if let Some(degree) = spec.max_degree {
+        out.push(Box::new(MaxDegreeConstraint(degree)));
+    }
+    if let Some(d) = spec.max_diameter {
+        out.push(Box::new(MaxDiameterConstraint(d)));
+    }
+    if let Some(d) = spec.exact_diameter {
+        out.push(Box::new(ExactDiameterConstraint(d)));
+    }
+    if let Some(size) = spec.max_clique {
+        out.push(Box::new(MaxCliqueConstraint(size)));
+    }
+    if let Some(size) = spec.max_indep {
+        out.push(Box::new(MaxIndepConstraint(size)));
+    }
+    if let Some(size) = spec.max_domination {
+        out.push(Box::new(MaxDominationConstraint(size)));
+    }
+    if let Some(k) = spec.max_degeneracy {
+        out.push(Box::new(MaxDegeneracyConstraint(k)));
+    }
+    if let Some(gap) = spec.min_spectral_gap {
+        out.push(Box::new(MinSpectralGapConstraint(gap)));
+    }
+    if spec.hamiltonian.is_some() && spec.n <= MAX_CERTIFIED_HAMILTONIAN {
+        let is = if spec.hamiltonian == Some(true) { "is_hamiltonian" } else { "!is_hamiltonian" };
+        out.push(Box::new(FormulaConstraint::parse(is).expect("a property")));
+    }
+    for (value, formula) in [
+        (spec.m, "size =="),
+        (spec.min_vertex_conn, "vertex_connectivity >="),
+        (spec.exact_clique, "clique_number =="),
+        (spec.exact_indep, "independence_number =="),
+        (spec.max_chromatic, "chromatic_number <="),
+        (spec.exact_chromatic, "chromatic_number =="),
+        (spec.exact_chromatic_index, "chromatic_index =="),
+    ] {
+        if let Some(value) = value {
+            out.push(Box::new(FormulaConstraint::parse(&format!("{formula} {value}")).expect("a comparison")));
+        }
+    }
+    out
 }
 
-/// Solve a graph specification via feasibility propagation, adaptive GLS/SA, and multi-restart simulated annealing.
+/// Solve a graph specification with [`find`]: a search in turns with attempts to prove it impossible.
 ///
 /// Impossibility proofs work for any `n`, but a search needs `n <= B::CAPACITY`; pick `B` with
 /// [`with_row_type!`](crate::with_row_type). Larger sizes return `BudgetExhausted` with the size
 /// error in `violated`.
 pub fn solve<B: Bits>(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult<B> {
-    if let Some(SearchResult::Unsat {
-        reason,
-        conflicting,
-        derivation,
-    }) = check_feasibility(spec)
-    {
-        return SearchResult::Unsat {
-            reason,
-            conflicting,
-            derivation,
-        };
-    }
     if spec.n > B::CAPACITY {
+        if let Some(SearchResult::Unsat { reason, conflicting, derivation }) = check_feasibility(spec) {
+            return SearchResult::Unsat { reason, conflicting, derivation };
+        }
         return SearchResult::BudgetExhausted {
             iterations: 0,
             best_graph: None,
@@ -644,317 +601,25 @@ pub fn solve<B: Bits>(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult<
             )],
         };
     }
-
-    let preserve_degrees = spec.regular.is_some() || spec.degree_seq.is_some();
-
-    // Unified adaptive GLS/SA path when all active constraints map directly to `adaptive::Constraint`.
-    let (adaptive_constraints, fully_covered) = build_adaptive_constraints(spec);
-    if fully_covered && !adaptive_constraints.is_empty() {
-        let mut seed_rng = Rng::new(seed);
-        if let Some(init) = seed_for_spec(spec, &mut seed_rng) {
-            let res = solve_adaptive(
-                init,
-                &adaptive_constraints,
-                preserve_degrees,
-                max_iters,
-                seed ^ 0xA24B_AED4_963E_E407,
-            );
-            if res.found {
-                let certs = verify_spec(&res.graph, spec);
-                if all_satisfied(&certs) {
-                    return SearchResult::Found {
-                        graph: res.graph,
-                        certificates: certs,
-                    };
-                }
-            }
+    let constraints = constraints(spec);
+    let answer = find(&Query { constraints: &constraints, spec, formulas: &[], steps: max_iters, seed });
+    let (graph, iterations, penalty) = match answer {
+        Answer::Impossible(SearchResult::Unsat { reason, conflicting, derivation }) => {
+            return SearchResult::Unsat { reason, conflicting, derivation };
         }
-    }
-
-    // Specialized search solver for snarks (3-regular, bridgeless, chi' = 4)
-    if spec.regular == Some(3) && spec.bridgeless && spec.exact_chromatic_index == Some(4) {
-        if let Some(g) = crate::snark::find_snark(spec.n, max_iters, seed) {
-            let certs = verify_spec(&g, spec);
-            if all_satisfied(&certs) {
-                return SearchResult::Found {
-                    graph: g,
-                    certificates: certs,
-                };
-            }
-        }
-    }
-
-    // Specialized search solver for Ramsey witnesses (bounded clique and independence number)
-    if (spec.max_clique.is_some() || spec.exact_clique.is_some())
-        && (spec.max_indep.is_some() || spec.exact_indep.is_some())
-        && spec.regular.is_none()
-        && spec.degree_seq.is_none()
-    {
-        let max_c = spec.exact_clique.or(spec.max_clique).unwrap();
-        let max_i = spec.exact_indep.or(spec.max_indep).unwrap();
-        if let Some(g) =
-            crate::witness::find_ramsey_witness(spec.n, max_c, max_i, max_iters, seed)
-        {
-            let certs = verify_spec(&g, spec);
-            if all_satisfied(&certs) {
-                return SearchResult::Found {
-                    graph: g,
-                    certificates: certs,
-                };
-            }
-        }
-    }
-
-    // Specialized spectral gap optimizer for k-regular graphs
-    if let (Some(k), Some(_min_gap)) = (spec.regular, spec.min_spectral_gap) {
-        let opt_iters = (max_iters / 20).max(500).min(3_000);
-        if let Some((g, _gap)) =
-            crate::spectral::optimize_spectral_gap_regular(spec.n, k, opt_iters, seed)
-        {
-            let certs = verify_spec(&g, spec);
-            if all_satisfied(&certs) {
-                return SearchResult::Found {
-                    graph: g,
-                    certificates: certs,
-                };
-            }
-        }
-    }
-
-    let restarts = if max_iters >= 5 { 5usize } else { 1usize };
-    let base_iters = max_iters / restarts;
-    let extra_iters = max_iters % restarts;
-
-    let add_prob = if spec.max_degree.is_some() && spec.m.is_none() {
-        0.65
-    } else {
-        0.5
+        Answer::Impossible(_) => unreachable!("an impossible query is unsatisfiable"),
+        Answer::Found { graph, steps, .. } => (graph, steps, 0.0),
+        Answer::NotFound { graph, steps, penalty, .. } => (graph, steps, penalty),
     };
-
-    let mut global_best_graph: Option<Graph<B>> = None;
-    let mut global_best_energy = f64::INFINITY;
-    let mut total_iters = 0usize;
-    let sorted_target_deg: Option<Vec<usize>> = spec.degree_seq.as_ref().map(|seq| {
-        let mut s = seq.clone();
-        s.sort_unstable();
-        s
-    });
-    let sorted_target_deg_ref = sorted_target_deg.as_deref();
-
-    for restart in 0..restarts {
-        let r_seed = seed.wrapping_add((restart as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let mut builder_rng = Rng::new(r_seed);
-        let Some(mut g) = seed_for_spec(spec, &mut builder_rng) else {
-            if restart == 0 && global_best_graph.is_none() {
-                return SearchResult::BudgetExhausted {
-                    iterations: 0,
-                    best_graph: None,
-                    best_energy: f64::INFINITY,
-                    violated: vec!["seed_construction_failed".to_string()],
-                };
-            }
-            continue;
-        };
-
-        let init_certs = verify_spec(&g, spec);
-        if all_satisfied(&init_certs) {
-            return SearchResult::Found {
-                graph: g,
-                certificates: init_certs,
-            };
-        }
-
-        let mut rng = Rng::new(r_seed ^ 0x517C_C1B7_2722_0A95);
-        let mut cur_e = energy_with_cache(&g, spec, sorted_target_deg_ref);
-
-        if cur_e < global_best_energy {
-            global_best_energy = cur_e;
-            global_best_graph = Some(g.clone());
-        }
-
-        if cur_e == 0.0 {
-            let certs = verify_spec(&g, spec);
-            if all_satisfied(&certs) {
-                return SearchResult::Found {
-                    graph: g,
-                    certificates: certs,
-                };
-            }
-        }
-
-        let n = g.n();
-        let mut edges = g.edge_list();
-        let mut keep_bipartite = spec.bipartite && g.is_bipartite();
-
-        let iters_this = base_iters + usize::from(restart < extra_iters);
-        let t_start = 4.0f64;
-        let t_end = 0.01f64;
-        let alpha = if iters_this > 1 {
-            (t_end / t_start).powf(1.0 / (iters_this as f64 - 1.0))
-        } else {
-            1.0
-        };
-        let mut temp = t_start;
-
-        for _ in 0..iters_this {
-            total_iters += 1;
-            if preserve_degrees {
-                if edges.len() >= 2 {
-                    let i = rng.next_usize(edges.len());
-                    let mut j = rng.next_usize(edges.len() - 1);
-                    if j >= i {
-                        j += 1;
-                    }
-                    let (u, v) = edges[i];
-                    let (mut x, mut y) = edges[j];
-                    if rng.next_u64() & 1 == 1 {
-                        std::mem::swap(&mut x, &mut y);
-                    }
-                    if g.two_switch(u, v, x, y) {
-                        if keep_bipartite && !g.is_bipartite() {
-                            g.two_switch(u, y, x, v);
-                        } else {
-                            let new_e = energy_with_cache(&g, spec, sorted_target_deg_ref);
-                            let accept = new_e <= cur_e
-                                || rng.next_f64() < (-(new_e - cur_e) / temp).exp();
-                            if accept {
-                                edges[i] = norm(u, y);
-                                edges[j] = norm(x, v);
-                                cur_e = new_e;
-                                if spec.bipartite && !keep_bipartite && g.is_bipartite() {
-                                    keep_bipartite = true;
-                                }
-                            } else {
-                                g.two_switch(u, y, x, v);
-                            }
-                        }
-                    }
-                }
-            } else if n >= 2 {
-                let can_change_m = spec.m.is_none();
-                let do_add_or_remove = can_change_m && (rng.next_f64() < 0.55);
-
-                if do_add_or_remove {
-                    let do_add = edges.is_empty() || (rng.next_f64() < add_prob);
-                    if do_add {
-                        let a = rng.next_usize(n);
-                        let mut b = rng.next_usize(n - 1);
-                        if b >= a {
-                            b += 1;
-                        }
-                        let deg_ok = spec
-                            .max_degree
-                            .map_or(true, |md| g.degree(a) < md && g.degree(b) < md);
-                        if deg_ok && g.add_edge(a, b) {
-                            if keep_bipartite && !g.is_bipartite() {
-                                g.remove_edge(a, b);
-                            } else {
-                                let new_e = energy_with_cache(&g, spec, sorted_target_deg_ref);
-                                let accept = new_e <= cur_e
-                                    || rng.next_f64() < (-(new_e - cur_e) / temp).exp();
-                                if accept {
-                                    edges.push(norm(a, b));
-                                    cur_e = new_e;
-                                    if spec.bipartite && !keep_bipartite && g.is_bipartite() {
-                                        keep_bipartite = true;
-                                    }
-                                } else {
-                                    g.remove_edge(a, b);
-                                }
-                            }
-                        }
-                    } else {
-                        let idx = rng.next_usize(edges.len());
-                        let (u, v) = edges[idx];
-                        if g.remove_edge(u, v) {
-                            let new_e = energy_with_cache(&g, spec, sorted_target_deg_ref);
-                            let accept = new_e <= cur_e
-                                || rng.next_f64() < (-(new_e - cur_e) / temp).exp();
-                            if accept {
-                                edges.swap_remove(idx);
-                                cur_e = new_e;
-                                if spec.bipartite && !keep_bipartite && g.is_bipartite() {
-                                    keep_bipartite = true;
-                                }
-                            } else {
-                                g.add_edge(u, v);
-                            }
-                        }
-                    }
-                } else if !edges.is_empty() {
-                    // Single-edge move: remove a random edge and add a random non-edge (keeps m fixed).
-                    let idx = rng.next_usize(edges.len());
-                    let (u, v) = edges[idx];
-                    let a = rng.next_usize(n);
-                    let mut b = rng.next_usize(n - 1);
-                    if b >= a {
-                        b += 1;
-                    }
-                    if g.remove_edge(u, v) {
-                        let deg_ok = spec
-                            .max_degree
-                            .map_or(true, |md| g.degree(a) < md && g.degree(b) < md);
-                        if deg_ok && g.add_edge(a, b) {
-                            if keep_bipartite && !g.is_bipartite() {
-                                g.remove_edge(a, b);
-                                g.add_edge(u, v);
-                            } else {
-                                let new_e = energy_with_cache(&g, spec, sorted_target_deg_ref);
-                                let accept = new_e <= cur_e
-                                    || rng.next_f64() < (-(new_e - cur_e) / temp).exp();
-                                if accept {
-                                    edges[idx] = norm(a, b);
-                                    cur_e = new_e;
-                                    if spec.bipartite && !keep_bipartite && g.is_bipartite() {
-                                        keep_bipartite = true;
-                                    }
-                                } else {
-                                    g.remove_edge(a, b);
-                                    g.add_edge(u, v);
-                                }
-                            }
-                        } else {
-                            g.add_edge(u, v);
-                        }
-                    }
-                }
-            }
-
-            if cur_e < global_best_energy {
-                global_best_energy = cur_e;
-                global_best_graph = Some(g.clone());
-            }
-
-            if cur_e == 0.0 {
-                let certs = verify_spec(&g, spec);
-                if all_satisfied(&certs) {
-                    return SearchResult::Found {
-                        graph: g,
-                        certificates: certs,
-                    };
-                }
-            }
-
-            temp *= alpha;
-        }
+    let certificates = verify_spec(&graph, spec);
+    if all_satisfied(&certificates) {
+        return SearchResult::Found { graph, certificates };
     }
-
-    let violated = global_best_graph
-        .as_ref()
-        .map(|best_g| {
-            verify_spec(best_g, spec)
-                .into_iter()
-                .filter(|c| !c.satisfied)
-                .map(|c| c.property)
-                .collect()
-        })
-        .unwrap_or_else(|| vec!["seed_construction_failed".to_string()]);
-
     SearchResult::BudgetExhausted {
-        iterations: total_iters,
-        best_graph: global_best_graph,
-        best_energy: global_best_energy,
-        violated,
+        iterations,
+        best_graph: Some(graph),
+        best_energy: penalty,
+        violated: certificates.into_iter().filter(|c| !c.satisfied).map(|c| c.property).collect(),
     }
 }
 

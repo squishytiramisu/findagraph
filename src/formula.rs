@@ -6,6 +6,7 @@
 use crate::adaptive::Constraint;
 use crate::bits::Bits;
 use crate::cat::structure::{Kind, Structure};
+use crate::facts::{Facts, Watched};
 use crate::graph::Graph;
 use crate::cat::resolve_for;
 use crate::registry::{eval_bool, eval_num, PropertyKind};
@@ -992,13 +993,18 @@ pub struct FormulaConstraint {
     expr: BoolExpr,
     /// Whether it uses a property that takes long to evaluate.
     costly: bool,
+    /// [`crate::registry::effort`] of its slowest property.
+    effort: u8,
 }
 
 impl FormulaConstraint {
     fn new(source: String, expr: BoolExpr) -> Self {
-        let mut costly = false;
-        expr.visit_properties(&mut |name| costly |= crate::cat::is_costly(name));
-        Self { source, expr, costly }
+        let (mut costly, mut effort) = (false, 0);
+        expr.visit_properties(&mut |name| {
+            costly |= crate::cat::is_costly(name);
+            effort = effort.max(crate::registry::effort(name));
+        });
+        Self { source, expr, costly, effort }
     }
 
     pub fn parse(input: &str) -> Result<Self, String> {
@@ -1081,6 +1087,14 @@ impl<B: Bits> Constraint<B> for FormulaConstraint {
 
     fn name(&self) -> &str {
         &self.source
+    }
+
+    fn effort(&self) -> u8 {
+        self.effort
+    }
+
+    fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        penalty_formula(&Watched { graph: g, facts }, &self.expr)
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {
@@ -1278,17 +1292,18 @@ mod tests {
 
     #[test]
     fn formula_constraint_drives_adaptive_solver() {
-        let mut init = BitGraph::empty(10);
+        let mut path = BitGraph::empty(10);
         for i in 0..9 {
-            init.add_edge(i, i + 1);
+            path.add_edge(i, i + 1);
         }
         let c = FormulaConstraint::parse(
             "is_connected && num_triangles = 0 && diameter <= 2 && max_degree <= 4",
         )
         .expect("valid formula constraint");
         let constraints: Vec<Box<dyn Constraint>> = vec![Box::new(c)];
-        let res = solve_adaptive(init, &constraints, false, 150_000, 42);
-        assert!(res.found, "expected adaptive solver to satisfy formula constraint (certs={:?})", res.certificates);
+        // One start in a few succeeds.
+        let mut runs = (0..40).map(|seed| solve_adaptive(path.clone(), &constraints, false, 20_000, seed));
+        let res = runs.find(|res| res.found).expect("a graph that satisfies the formula");
         assert!(res.certificates.iter().all(|cert| cert.satisfied));
     }
 

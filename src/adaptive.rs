@@ -1,13 +1,8 @@
-//! Unified Adaptive Energy / Guided Local Search (Lagrangian SA) engine in pure Rust `std`.
-//!
-//! Composes arbitrary [`Constraint`]s into a dynamically weighted energy function
-//! `E(G) = sum_i w_i * penalty_i(G)`. Every `reweight_every` steps, Lagrangian weights
-//! of violated constraints are bumped (`w_i *= 1.15`, capped) while satisfied ones
-//! decay gently back toward `1.0`, escaping local minima without problem-specific
-//! shortcuts.
+//! The constraints that searches and queries are made of, and a search from a given graph.
 
-use crate::builders::Rng;
+use crate::anneal::{Annealer, Moves};
 use crate::bits::Bits;
+use crate::facts::Facts;
 use crate::graph::{DfsEvent, Graph, LowpointDfs};
 use crate::invariants::{degeneracy, domination_number};
 use crate::schema::Certificate;
@@ -23,7 +18,20 @@ use crate::witness::{clique_number, independence_number};
 pub trait Constraint<B: Bits = u128> {
     fn name(&self) -> &str;
     fn penalty(&self, g: &Graph<B>) -> f64;
+    /// [`Constraint::penalty`] with the values that the search already has.
+    fn penalty_from(&self, g: &Graph<B>, _facts: &Facts) -> f64 {
+        self.penalty(g)
+    }
     fn verify(&self, g: &Graph<B>) -> Certificate;
+    /// Rough class of the time that the penalty takes: 0 for degrees, 1 for a walk through the
+    /// graph, 2 for one from every vertex, 3 and more for a search. Quick ones are checked first.
+    fn effort(&self) -> u8 {
+        1
+    }
+    /// The constraint fails on graphs with a cycle shorter than this.
+    fn least_girth(&self) -> usize {
+        0
+    }
     /// Whether `penalty` takes long. The search then calls it only on graphs that satisfy all
     /// other constraints.
     fn costly(&self) -> bool {
@@ -142,6 +150,44 @@ fn bipartite_conflicts<B: Bits>(g: &Graph<B>) -> usize {
         b.clear_lowest();
     }
     conflicts / 2
+}
+
+/// Smooth pairwise distance penalty for pairs exceeding `target` distance.
+/// Returns the sum over unordered pairs `(u, v)` of `(dist - target)^2` for `dist > target`,
+/// plus a large finite penalty per unreachable unordered pair.
+pub(crate) fn diameter_excess_penalty<B: Bits>(g: &Graph<B>, target: usize) -> f64 {
+    let n = g.n();
+    if n <= 1 {
+        return 0.0;
+    }
+    let mut total = 0.0f64;
+    for s in 0..n {
+        let mut visited: B = B::bit(s);
+        let mut frontier: B = visited;
+        let mut d = 0usize;
+        while frontier != B::ZERO {
+            d += 1;
+            let mut next = B::ZERO;
+            let mut f = frontier;
+            while f != B::ZERO {
+                let u = f.trailing_zeros() as usize;
+                next |= g.row(u);
+                f.clear_lowest();
+            }
+            next &= !visited;
+            if next != B::ZERO && d > target {
+                let excess = (d - target) as f64;
+                total += (next.count_ones() as f64) * excess * excess;
+            }
+            visited |= next;
+            frontier = next;
+        }
+        let unreach = n - visited.count_ones() as usize;
+        if unreach > 0 {
+            total += (unreach as f64) * 25.0;
+        }
+    }
+    total * 0.5
 }
 
 /// Count bridges via Tarjan's O(n + m) DFS.
@@ -392,6 +438,14 @@ impl<B: Bits> Constraint<B> for TriangleFreeConstraint {
         "triangle_free"
     }
 
+    fn least_girth(&self) -> usize {
+        4
+    }
+
+    fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        facts.short_cycles(g, 4).map_or_else(|| self.penalty(g), |c| c as f64)
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         fast_total_triangles(g) as f64
     }
@@ -413,6 +467,14 @@ pub struct MinGirthConstraint(pub usize);
 impl<B: Bits> Constraint<B> for MinGirthConstraint {
     fn name(&self) -> &str {
         "min_girth"
+    }
+
+    fn least_girth(&self) -> usize {
+        self.0
+    }
+
+    fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        facts.short_cycles(g, self.0).map_or_else(|| self.penalty(g), |c| c as f64)
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {
@@ -445,6 +507,10 @@ impl<B: Bits> Constraint<B> for MaxDegreeConstraint {
         "max_degree"
     }
 
+    fn effort(&self) -> u8 {
+        0
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         let max_d = self.0;
         let mut excess = 0usize;
@@ -471,6 +537,10 @@ pub struct ExactDiameterConstraint(pub usize);
 impl<B: Bits> Constraint<B> for ExactDiameterConstraint {
     fn name(&self) -> &str {
         "exact_diameter"
+    }
+
+    fn effort(&self) -> u8 {
+        2
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {
@@ -601,6 +671,10 @@ impl<B: Bits> Constraint<B> for MaxCliqueConstraint {
         "max_clique"
     }
 
+    fn effort(&self) -> u8 {
+        3
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         let forbid = self.0 + 1;
         let n = g.n();
@@ -640,6 +714,10 @@ pub struct MaxIndepConstraint(pub usize);
 impl<B: Bits> Constraint<B> for MaxIndepConstraint {
     fn name(&self) -> &str {
         "max_indep"
+    }
+
+    fn effort(&self) -> u8 {
+        3
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {
@@ -682,6 +760,10 @@ pub struct MaxDominationConstraint(pub usize);
 impl<B: Bits> Constraint<B> for MaxDominationConstraint {
     fn name(&self) -> &str {
         "max_domination"
+    }
+
+    fn effort(&self) -> u8 {
+        3
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {
@@ -740,6 +822,10 @@ impl<B: Bits> Constraint<B> for MinSpectralGapConstraint {
         "min_spectral_gap"
     }
 
+    fn effort(&self) -> u8 {
+        2
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         let gap = spectral_gap(g);
         if gap >= self.0 {
@@ -768,6 +854,10 @@ impl<B: Bits> Constraint<B> for PlanarConstraint {
         "planar"
     }
 
+    fn effort(&self) -> u8 {
+        2
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         if is_planar(g) {
             return 0.0;
@@ -787,89 +877,106 @@ impl<B: Bits> Constraint<B> for PlanarConstraint {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Adaptive Energy / Guided Local Search (Lagrangian SA) solver
-// ---------------------------------------------------------------------------
-
-enum Move {
-    TwoSwitch {
-        i: usize,
-        j: usize,
-        u: usize,
-        v: usize,
-        x: usize,
-        y: usize,
-    },
-    Swap {
-        idx: usize,
-        old_u: usize,
-        old_v: usize,
-        keep: usize,
-        new_nbr: usize,
-    },
-    Add {
-        u: usize,
-        v: usize,
-    },
-    Remove {
-        idx: usize,
-        u: usize,
-        v: usize,
-    },
-}
-
-/// Fill `out` with the penalties and return their sum. If a constraint that is quick to check
-/// fails, costly ones keep the value in `last`, or count as violated if that is 0.
-fn eval_penalties<B: Bits>(
-    g: &Graph<B>,
-    constraints: &[Box<dyn Constraint<B>>],
-    last: &[f64],
-    out: &mut [f64],
-) -> f64 {
-    let mut quick = 0.0_f64;
-    for (c, slot) in constraints.iter().zip(out.iter_mut()).filter(|(c, _)| !c.costly()) {
-        *slot = c.penalty(g);
-        quick += *slot;
-    }
-    for (i, c) in constraints.iter().enumerate().filter(|(_, c)| c.costly()) {
-        out[i] = match last[i] {
-            _ if quick == 0.0 => c.penalty(g),
-            0.0 => 1.0,
-            held => held,
-        };
-    }
-    out.iter().sum()
-}
-
-fn weighted_energy(penalties: &[f64], weights: &[f64]) -> f64 {
-    penalties
-        .iter()
-        .zip(weights.iter())
-        .map(|(p, w)| p * w)
-        .sum()
-}
-
-fn format_weights<B: Bits>(constraints: &[Box<dyn Constraint<B>>], weights: &[f64]) -> Vec<(String, f64)> {
-    constraints
-        .iter()
-        .zip(weights.iter())
-        .map(|(c, &w)| (c.name().to_string(), w))
-        .collect()
-}
-
-fn verify_all<B: Bits>(g: &Graph<B>, constraints: &[Box<dyn Constraint<B>>]) -> Vec<Certificate> {
+pub(crate) fn verify_all<B: Bits>(g: &Graph<B>, constraints: &[Box<dyn Constraint<B>>]) -> Vec<Certificate> {
     constraints.iter().map(|c| c.verify(g)).collect()
 }
 
-/// Solve an arbitrary conjunction of [`Constraint`]s using simulated annealing with
-/// Guided Local Search / Lagrangian dynamic reweighting.
+/// Requires every vertex to have degree at least `self.0`.
+#[derive(Clone, Debug)]
+pub struct MinDegreeConstraint(pub usize);
+
+impl<B: Bits> Constraint<B> for MinDegreeConstraint {
+    fn name(&self) -> &str {
+        "min_degree"
+    }
+
+    fn effort(&self) -> u8 {
+        0
+    }
+
+    fn penalty(&self, g: &Graph<B>) -> f64 {
+        let mut pen = 0.0;
+        for d in g.degrees() {
+            if d < self.0 {
+                pen += (self.0 - d) as f64;
+            }
+        }
+        pen
+    }
+
+    fn verify(&self, g: &Graph<B>) -> Certificate {
+        let min_d = g.degrees().into_iter().min().unwrap_or(0);
+        Certificate {
+            property: "min_degree".to_string(),
+            satisfied: min_d >= self.0,
+            evidence: format!("min_degree={min_d} (target >= {})", self.0),
+        }
+    }
+}
+
+/// Requires a connected graph with diameter at most `self.0`.
+#[derive(Clone, Debug)]
+pub struct MaxDiameterConstraint(pub usize);
+
+impl<B: Bits> Constraint<B> for MaxDiameterConstraint {
+    fn name(&self) -> &str {
+        "max_diameter"
+    }
+
+    fn effort(&self) -> u8 {
+        2
+    }
+
+    fn penalty(&self, g: &Graph<B>) -> f64 {
+        diameter_excess_penalty(g, self.0)
+    }
+
+    fn verify(&self, g: &Graph<B>) -> Certificate {
+        let d = g.diameter();
+        Certificate {
+            property: "max_diameter".to_string(),
+            satisfied: d.map_or(false, |v| v <= self.0),
+            evidence: match d {
+                Some(v) => format!("diameter={v} (target <= {})", self.0),
+                None => "disconnected".to_string(),
+            },
+        }
+    }
+}
+
+/// Requires every vertex to have degree `self.0`.
+#[derive(Clone, Debug)]
+pub struct RegularConstraint(pub usize);
+
+impl<B: Bits> Constraint<B> for RegularConstraint {
+    fn name(&self) -> &str {
+        "regular"
+    }
+
+    fn effort(&self) -> u8 {
+        0
+    }
+
+    fn penalty(&self, g: &Graph<B>) -> f64 {
+        (0..g.n()).map(|v| g.degree(v).abs_diff(self.0)).sum::<usize>() as f64
+    }
+
+    fn verify(&self, g: &Graph<B>) -> Certificate {
+        let wrong = (0..g.n()).filter(|&v| g.degree(v) != self.0).count();
+        Certificate {
+            property: format!("regular={}", self.0),
+            satisfied: wrong == 0,
+            evidence: format!("{wrong} vertices with another degree"),
+        }
+    }
+}
+
+/// Solve an arbitrary conjunction of [`Constraint`]s with [`anneal`](crate::anneal::Annealer),
+/// starting from one graph. [`find`](crate::portfolio::find) is faster, because it also chooses
+/// where to search.
 ///
-/// - When `preserve_degrees` is `true`, only degree-preserving `two_switch` moves are used.
-/// - Otherwise, single-edge swap, edge addition, and edge removal moves are mixed.
-/// - Every `reweight_every` steps (200), violated constraints have their weight bumped
-///   by `1.15` (capped at `50.0`), while satisfied constraints decay slightly toward `1.0`.
-/// - Terminates immediately once all constraints have `penalty == 0.0` and all `verify`
-///   certificates report `satisfied == true`.
+/// When `preserve_degrees` is `true`, only degree-preserving `two_switch` moves are used.
+/// Otherwise, single-edge swap, edge addition, and edge removal moves are mixed.
 pub fn solve_adaptive<B: Bits>(
     initial: Graph<B>,
     constraints: &[Box<dyn Constraint<B>>],
@@ -877,215 +984,16 @@ pub fn solve_adaptive<B: Bits>(
     max_iters: usize,
     seed: u64,
 ) -> AdaptiveResult<B> {
-    let k = constraints.len();
-    let mut weights = vec![1.0_f64; k];
-    let mut cur_pen = vec![0.0_f64; k];
-    let mut next_pen = vec![0.0_f64; k];
-
-    let mut g = initial;
-    let mut cur_raw = eval_penalties(&g, constraints, &vec![0.0; k], &mut cur_pen);
-    if cur_raw == 0.0 {
-        let certs = verify_all(&g, constraints);
-        if certs.iter().all(|c| c.satisfied) {
-            return AdaptiveResult {
-                found: true,
-                graph: g,
-                iterations: 0,
-                weights: format_weights(constraints, &weights),
-                certificates: certs,
-            };
-        }
-    }
-
-    let mut cur_energy = weighted_energy(&cur_pen, &weights);
-    let mut best_raw = cur_raw;
-    let mut best_graph = g.clone();
-    let mut edges = g.edge_list();
-    let n = g.n();
-    let mut rng = Rng::new(seed);
-
-    let reweight_every = 200usize;
-    let weight_cap = 50.0_f64;
-    let t_start = 2.0_f64;
-    let t_min = 0.02_f64;
-    let reheat_period = (max_iters / 8).max(2_000);
-    let temp_alpha = (t_min / t_start).powf(1.0 / reheat_period as f64);
-    let mut temp_raw = t_start;
-
-    for iter in 0..max_iters {
-        // Lagrangian / GLS dynamic reweighting
-        if iter > 0 && iter % reweight_every == 0 {
-            for (w, &p) in weights.iter_mut().zip(cur_pen.iter()) {
-                if p > 0.0 {
-                    *w = (*w * 1.15).min(weight_cap);
-                } else {
-                    *w = 1.0 + (*w - 1.0) * 0.9;
-                }
-            }
-            cur_energy = weighted_energy(&cur_pen, &weights);
-        }
-
-        if iter > 0 && iter % reheat_period == 0 {
-            temp_raw = t_start;
-        }
-        let temp = temp_raw.max(1e-4);
-        temp_raw *= temp_alpha;
-
-        let applied = if preserve_degrees {
-            let m = edges.len();
-            if m < 2 {
-                break;
-            }
-            let i = rng.next_usize(m);
-            let mut j = rng.next_usize(m - 1);
-            if j >= i {
-                j += 1;
-            }
-            let (u, v) = edges[i];
-            let (x0, y0) = edges[j];
-            let (x, y) = if rng.next_u64() & 1 == 0 {
-                (x0, y0)
-            } else {
-                (y0, x0)
-            };
-            if g.two_switch(u, v, x, y) {
-                Some(Move::TwoSwitch { i, j, u, v, x, y })
-            } else {
-                None
-            }
-        } else {
-            if n < 2 {
-                break;
-            }
-            let roll = rng.next_usize(10);
-            if roll < 4 && !edges.is_empty() {
-                // Single-edge endpoint swap: (keep, drop) -> (keep, new_nbr)
-                let idx = rng.next_usize(edges.len());
-                let (old_u, old_v) = edges[idx];
-                let (keep, drop) = if rng.next_u64() & 1 == 0 {
-                    (old_u, old_v)
-                } else {
-                    (old_v, old_u)
-                };
-                let new_nbr = rng.next_usize(n);
-                if new_nbr != keep && new_nbr != drop && !g.has_edge(keep, new_nbr) {
-                    g.remove_edge(old_u, old_v);
-                    g.add_edge(keep, new_nbr);
-                    Some(Move::Swap {
-                        idx,
-                        old_u,
-                        old_v,
-                        keep,
-                        new_nbr,
-                    })
-                } else {
-                    None
-                }
-            } else if roll < 7 {
-                // Add a random missing edge
-                let a = rng.next_usize(n);
-                let b = rng.next_usize(n);
-                if a != b && g.add_edge(a, b) {
-                    Some(Move::Add { u: a, v: b })
-                } else {
-                    None
-                }
-            } else if !edges.is_empty() {
-                // Remove a random existing edge
-                let idx = rng.next_usize(edges.len());
-                let (u, v) = edges[idx];
-                g.remove_edge(u, v);
-                Some(Move::Remove { idx, u, v })
-            } else {
-                None
-            }
-        };
-
-        let mv = match applied {
-            Some(m) => m,
-            None => continue,
-        };
-
-        let next_raw = eval_penalties(&g, constraints, &cur_pen, &mut next_pen);
-        if next_raw == 0.0 {
-            let certs = verify_all(&g, constraints);
-            if certs.iter().all(|c| c.satisfied) {
-                return AdaptiveResult {
-                    found: true,
-                    graph: g,
-                    iterations: iter + 1,
-                    weights: format_weights(constraints, &weights),
-                    certificates: certs,
-                };
-            }
-        }
-
-        let next_energy = weighted_energy(&next_pen, &weights);
-        let delta = next_energy - cur_energy;
-        let accept = delta <= 0.0 || rng.next_f64() < (-delta / temp).exp();
-
-        if accept {
-            match mv {
-                Move::TwoSwitch { i, j, u, v, x, y } => {
-                    edges[i] = (u, y);
-                    edges[j] = (x, v);
-                }
-                Move::Swap {
-                    idx,
-                    keep,
-                    new_nbr,
-                    ..
-                } => {
-                    edges[idx] = (keep, new_nbr);
-                }
-                Move::Add { u, v } => {
-                    edges.push((u, v));
-                }
-                Move::Remove { idx, .. } => {
-                    edges.swap_remove(idx);
-                }
-            }
-            std::mem::swap(&mut cur_pen, &mut next_pen);
-            cur_energy = next_energy;
-            cur_raw = next_raw;
-            if cur_raw < best_raw {
-                best_raw = cur_raw;
-                best_graph = g.clone();
-            }
-        } else {
-            // Revert graph mutation
-            match mv {
-                Move::TwoSwitch { u, v, x, y, .. } => {
-                    g.two_switch(u, y, x, v);
-                }
-                Move::Swap {
-                    old_u,
-                    old_v,
-                    keep,
-                    new_nbr,
-                    ..
-                } => {
-                    g.remove_edge(keep, new_nbr);
-                    g.add_edge(old_u, old_v);
-                }
-                Move::Add { u, v } => {
-                    g.remove_edge(u, v);
-                }
-                Move::Remove { u, v, .. } => {
-                    g.add_edge(u, v);
-                }
-            }
-        }
-    }
-
-    let certs = verify_all(&best_graph, constraints);
-    let found = certs.iter().all(|c| c.satisfied);
+    let all: Vec<&dyn Constraint<B>> = constraints.iter().map(|c| c.as_ref()).collect();
+    let moves = if preserve_degrees { Moves::Switch { side: None } } else { Moves::anything(initial.n()) };
+    let run = Annealer::new(&all, moves).run(initial, max_iters, seed);
+    let certificates = verify_all(&run.graph, constraints);
     AdaptiveResult {
-        found,
-        graph: best_graph,
-        iterations: max_iters,
-        weights: format_weights(constraints, &weights),
-        certificates: certs,
+        found: certificates.iter().all(|c| c.satisfied),
+        graph: run.graph,
+        iterations: run.steps,
+        weights: all.iter().zip(run.weights).map(|(c, w)| (c.name().to_string(), w)).collect(),
+        certificates,
     }
 }
 

@@ -1,6 +1,5 @@
 use std::env;
-use findagraph::adaptive::{solve_adaptive, Constraint};
-use findagraph::builders::{seed_for_spec, Rng};
+use findagraph::adaptive::Constraint;
 use findagraph::cli::{format_result, parse_spec};
 use findagraph::conjecture::{find_formula_counterexample, find_min_n, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
@@ -13,6 +12,7 @@ use findagraph::cat::{evaluate, listed_name, parameters, resolve_for};
 use findagraph::formula::{parse_formula_for, FormulaConstraint, Subject};
 use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
 use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use findagraph::portfolio::{find, Answer, Query};
 use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, list_by_category, PropertyKind};
@@ -193,24 +193,25 @@ fn run_find_kind(args: &[String]) {
 }
 
 fn run_formula<B: Bits>(n: usize, fcs: Vec<FormulaConstraint>) {
-    let seed_spec = Spec {
-        n,
-        connected: n >= 1,
-        ..Default::default()
+    let formulas: Vec<_> = fcs.iter().map(|c| requirement(c.expr().clone())).collect();
+    let constraints: Vec<Box<dyn Constraint<B>>> =
+        fcs.into_iter().map(|c| Box::new(c) as Box<dyn Constraint<B>>).collect();
+    let spec = Spec { n, ..Default::default() };
+    let answer = find(&Query { constraints: &constraints, spec: &spec, formulas: &formulas, steps: 200_000, seed: 42 });
+    let (found, graph, steps) = match answer {
+        Answer::Impossible(refusal) => {
+            println!("{}", format_result(&refusal));
+            return;
+        }
+        Answer::Found { graph, steps, .. } => (true, graph, steps),
+        Answer::NotFound { graph, steps, .. } => (false, graph, steps),
     };
-    let mut rng = Rng::new(42);
-    let initial = seed_for_spec(&seed_spec, &mut rng).unwrap_or_else(|| Graph::<B>::empty(n));
-    let constraints: Vec<Box<dyn Constraint<B>>> = fcs
-        .into_iter()
-        .map(|c| Box::new(c) as Box<dyn Constraint<B>>)
-        .collect();
-    let res = solve_adaptive(initial, &constraints, false, 200_000, 42);
-    println!("Status: {}", if res.found { "Found" } else { "BudgetExhausted" });
-    println!("Iterations: {}", res.iterations);
-    println!("Graph: n={}, m={}, degrees={:?}", res.graph.n(), res.graph.m(), res.graph.degrees());
-    println!("graph6: {}", encode_graph6(&res.graph));
+    println!("Status: {}", if found { "Found" } else { "BudgetExhausted" });
+    println!("Iterations: {steps}");
+    println!("Graph: n={}, m={}, degrees={:?}", graph.n(), graph.m(), graph.degrees());
+    println!("graph6: {}", encode_graph6(&graph));
     println!("Certificates:");
-    for c in &res.certificates {
+    for c in constraints.iter().map(|c| c.verify(&graph)) {
         let tag = if c.satisfied { "PASS" } else { "FAIL" };
         println!("  - [{tag}] {}: {}", c.property, c.evidence);
     }
@@ -327,10 +328,13 @@ fn run() {
         let formula_str = args[2..].join(" ");
         let fcs = FormulaConstraint::split_conjuncts(&formula_str)
             .unwrap_or_else(|e| usage_error(&format!("invalid formula: {e}")));
-        let requirements: Vec<_> = fcs.iter().map(|c| requirement(c.expr().clone())).collect();
-        if let Some(refusal) = check_feasibility_with(&Spec { n, ..Default::default() }, &requirements) {
-            println!("{}", format_result(&refusal));
-            return;
+        if n > MAX_VERTICES {
+            // Impossibility proofs hold at any size.
+            let requirements: Vec<_> = fcs.iter().map(|c| requirement(c.expr().clone())).collect();
+            if let Some(refusal) = check_feasibility_with(&Spec { n, ..Default::default() }, &requirements) {
+                println!("{}", format_result(&refusal));
+                return;
+            }
         }
         require_vertex_count(n);
         with_row_type!(n, B => run_formula::<B>(n, fcs));
@@ -385,7 +389,7 @@ fn run() {
     match parse_spec(&query) {
         Ok(spec) => {
             // Impossibility proofs hold at any size, so only reject sizes that need a search.
-            if check_feasibility(&spec).is_none() {
+            if spec.n > MAX_VERTICES && check_feasibility(&spec).is_none() {
                 require_vertex_count(spec.n);
             }
             if explain_only || adaptive_mode {

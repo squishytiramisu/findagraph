@@ -262,7 +262,7 @@ export function wasmCheckFeasibility(req) {
 
 /**
  * Serialize a synthesis request into newline-delimited `key=value` lines and
- * execute the real Rust `adaptive::solve_adaptive` solver.
+ * run the search in Rust, `portfolio::find`.
  */
 export function wasmSynthesize(req) {
   if (!wasmExports) {

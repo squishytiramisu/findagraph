@@ -63,6 +63,10 @@ The engine splits constraints into three execution tiers:
 | **2. Move Algebra + Incremental $\Delta$-Evals** | Mutate *inside* $\mathcal{M}$ while minimizing soft penalties $E(G) = \sum w_i \phi_i(G)$ | **2-switches** ($O(1)$ degree/regularity/bipartite preservation), planar edge-flips/Pachner moves, ear additions ($\kappa \ge 2$), orbit-coupled toggles. **$\Delta$-evals:** bitset adjacency rows ($O(1)$–$O(\Delta)$ for $C_3$, $C_4$, claws, small forbidden subgraphs), Union-Find connectivity, capped BFS for girth/diameter. |
 | **3. Expensive Global Invariants** | Avoid running NP-hard/spectral oracles per step | **Co-evolving witness annealing** over $(G, W)$ (coloring, independent set, cycle); **warm-started Lanczos / Rayleigh** updates for spectra; **lazy exact verification** only on near-feasible candidates or plateaus. |
 
+### The search core
+
+`portfolio.rs` answers every query. It alternates between proving and searching with growing budgets, and lets the bounds from `theory.rs` choose the space to search: all graphs within the bounds, graphs with fixed degrees, or graphs with a rotational symmetry. `anneal.rs` is the search itself, and `facts.rs` holds what it knows about its current graph, so that nothing is worked out twice. [docs/performance.md](docs/performance.md) explains the ideas and what each one gains; `cargo run --release --example speed` measures them.
+
 ### Parameters from one compositional engine
 
 `src/cat/` treats a graph of any kind as a composite of three generators, a parameter as an algebra over them, and the question (count, optimum, polynomial value, decision, witness) as a semiring. Together with a shared search for widths, one for smallest sets, and constructions as functors, it computes 72 properties of simple graphs and 38 of directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs. [docs/categorical-engine.md](docs/categorical-engine.md) explains it, and `lean/Findagraph/Fold.lean` proves the method sound. The search evaluates its slow properties only once all others hold.

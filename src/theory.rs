@@ -13,7 +13,9 @@ use crate::formula::{format_bool_expr, parse_formula, BoolExpr, CmpOp, Func, Num
 use crate::graph::Graph;
 use crate::registry::{eval_bool, eval_num, module_properties, property_kind, PropertyKind};
 use crate::theory_data::{RELATIONS, ROWS};
-use std::collections::{BTreeSet, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 /// One requirement of a query, with the text that names it in an explanation.
@@ -135,11 +137,20 @@ fn add_exact(a: f64, b: f64) -> (f64, bool) {
     (r, !r.is_finite() || (r - a == b && r - b == a))
 }
 
+/// Whether `x` is a whole number that an `f64` holds together with all smaller ones.
+fn is_small_whole(x: f64) -> bool {
+    x.abs() < EXACT_LIMIT && x as i64 as f64 == x
+}
+
 fn mul_exact(a: f64, b: f64) -> (f64, bool) {
     if a == 0.0 || b == 0.0 {
         return (0.0, true);
     }
     let r = a * b;
+    // The general test takes a fused multiply-add, which is slow where it is done in software.
+    if r.abs() < EXACT_LIMIT && is_small_whole(a) && is_small_whole(b) {
+        return (r, true);
+    }
     (r, !r.is_finite() || a.mul_add(b, -r) == 0.0)
 }
 
@@ -227,7 +238,7 @@ fn names() -> &'static [&'static str] {
 fn is_tracked(e: &NumExpr) -> bool {
     match e {
         NumExpr::Lit(_) => true,
-        NumExpr::Prop(name) => names().contains(&name.as_str()),
+        NumExpr::Prop(name) => find_index(name).is_some(),
         NumExpr::Neg(a) => is_tracked(a),
         NumExpr::Add(a, b)
         | NumExpr::Sub(a, b)
@@ -239,8 +250,13 @@ fn is_tracked(e: &NumExpr) -> bool {
     }
 }
 
+fn find_index(name: &str) -> Option<usize> {
+    static INDEX: OnceLock<HashMap<&str, usize>> = OnceLock::new();
+    INDEX.get_or_init(|| names().iter().enumerate().map(|(i, name)| (*name, i)).collect()).get(name).copied()
+}
+
 fn index_of(name: &str) -> usize {
-    names().iter().position(|n| *n == name).expect("only tracked properties are compiled")
+    find_index(name).expect("only tracked properties are compiled")
 }
 
 /// A decimal with more than six places is taken as an approximation, within the tolerance that
@@ -293,7 +309,7 @@ fn compile(e: &BoolExpr, want: bool) -> Cond {
     match e {
         BoolExpr::Lit(b) => Cond::Const(*b == want),
         // Not knowing a condition weakens the query, whichever way it is wanted.
-        BoolExpr::BoolProp(name) if !names().contains(&name.as_str()) => Cond::Const(true),
+        BoolExpr::BoolProp(name) if !find_index(name).is_some() => Cond::Const(true),
         BoolExpr::Cmp { lhs, rhs, .. } if !is_tracked(lhs) || !is_tracked(rhs) => Cond::Const(true),
         BoolExpr::BoolProp(name) => Cond::Prop(index_of(name), want),
         BoolExpr::Cmp { op, lhs, rhs } => {
@@ -361,11 +377,29 @@ enum Origin {
     Query(usize),
 }
 
+/// A set of properties, by index.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct VarSet([u64; 4]);
+
+impl VarSet {
+    fn insert(&mut self, v: usize) {
+        self.0[v / 64] |= 1 << (v % 64);
+    }
+    fn has(&self, v: usize) -> bool {
+        self.0[v / 64] >> (v % 64) & 1 == 1
+    }
+    fn extend(&mut self, other: &VarSet) {
+        self.0.iter_mut().zip(other.0).for_each(|(a, b)| *a |= b);
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Rule {
     body: Body,
     origin: Origin,
     vars: Vec<usize>,
+    /// The same as `vars`.
+    var_set: VarSet,
     /// Conditions that must be known before the rule applies, because it uses a property that is
     /// undefined without them: `(property, value)`.
     guards: Vec<(usize, f64)>,
@@ -390,7 +424,9 @@ fn rule(body: Body, origin: Origin) -> Rule {
         vars.extend(guards.iter().map(|g| g.0));
     }
     let familiar = matches!(origin, Origin::Query(_)) || vars.iter().all(|v| FAMILIAR.contains(&names()[*v]));
-    Rule { body, origin, vars: vars.into_iter().collect(), guards, familiar }
+    let mut var_set = VarSet::default();
+    vars.iter().for_each(|v| var_set.insert(*v));
+    Rule { body, origin, vars: vars.into_iter().collect(), var_set, guards, familiar }
 }
 
 /// What holds on every graph where the properties in `vars` have a value. Unlike
@@ -452,6 +488,7 @@ fn theory() -> &'static Theory {
         rules.push(rule(Body::Energy(index_of("graph_energy")), Origin::Row(ROW_ENERGY)));
         rules.push(rule(Body::StronglyRegular, Origin::StronglyRegularRows));
 
+        assert!(names().len() <= 256, "VarSet is too small");
         let mut by_var = vec![Vec::new(); names().len()];
         for (i, r) in rules.iter().enumerate() {
             for &v in &r.vars {
@@ -567,9 +604,21 @@ struct Solver<'a> {
     /// Which rules take part, indexed like `rule_at`.
     active: &'a [bool],
     range: Vec<Range>,
+    /// Whether to record `steps` and what they follow from. Only an explanation needs them, and
+    /// most queries are possible.
+    trace: bool,
     /// Last step that changed each property.
     last: Vec<Option<usize>>,
     steps: Vec<Step>,
+    /// Properties changed since the solver started, in order, without those of undone suppositions.
+    changes: Vec<usize>,
+    /// While a value is supposed: what to restore, and the properties that the outcome depends on.
+    trail: Vec<(usize, Range, Option<usize>)>,
+    reads: VarSet,
+    /// Per property and end of its range, when that value was last found possible: the length of
+    /// `changes`, and the properties that the finding depends on. It stands until one of them changes.
+    possible: Vec<[Option<(usize, VarSet)>; 2]>,
+    queued: Vec<bool>,
     /// Expressions that the query fixes, such as `graph_energy^2 == 5`.
     fixed: Vec<(Num, f64)>,
     /// Comparisons between expressions that the query requires.
@@ -590,8 +639,14 @@ impl<'a> Solver<'a> {
             query,
             active,
             range,
+            trace: true,
             last: vec![None; names().len()],
             steps: Vec::new(),
+            changes: Vec::new(),
+            trail: Vec::new(),
+            reads: VarSet::default(),
+            possible: vec![[None; 2]; names().len()],
+            queued: vec![false; active.len()],
             fixed: Vec::new(),
             known: Vec::new(),
             work: 0,
@@ -605,6 +660,9 @@ impl<'a> Solver<'a> {
     }
 
     fn parents(&self, rule: usize) -> Vec<usize> {
+        if !self.trace {
+            return Vec::new();
+        }
         self.rule_at(rule).vars.iter().filter_map(|v| self.last[*v]).collect()
     }
 
@@ -614,6 +672,12 @@ impl<'a> Solver<'a> {
 
     /// Look for a contradiction. Returns it with the steps before it and the work done.
     fn run(mut self) -> Option<(Conflict, Vec<Step>, usize)> {
+        self.learn_comparisons();
+        let outcome = self.start().and_then(|()| self.rule_out_values());
+        outcome.err().map(|c| (c, self.steps, self.work))
+    }
+
+    fn learn_comparisons(&mut self) {
         let base = self.theory.rules.len();
         for (i, r) in self.query.iter().enumerate() {
             if self.active[base + i] {
@@ -622,8 +686,6 @@ impl<'a> Solver<'a> {
                 }
             }
         }
-        let outcome = self.start().and_then(|()| self.rule_out_values());
-        outcome.err().map(|c| (c, self.steps, self.work))
     }
 
     fn learn_comparison(&mut self, c: &Cond) {
@@ -653,56 +715,83 @@ impl<'a> Solver<'a> {
 
     fn start(&mut self) -> Progress {
         let base = self.theory.rules.len();
+        self.require_query_domains()?;
         // Requirements first, so that explanations start with what was asked.
-        let mut all: Vec<usize> = (base..base + self.query.len()).collect();
-        all.extend(0..base);
-        all.retain(|i| self.active[*i]);
+        let all = (base..base + self.query.len()).chain(0..base);
+        self.propagate(all.filter(|i| self.active[*i]).collect())
+    }
+
+    /// A comparison is only satisfied on graphs where its properties have a value.
+    fn require_query_domains(&mut self) -> Progress {
+        let base = self.theory.rules.len();
         for (i, r) in self.query.iter().enumerate() {
             let rule = base + i;
             if !self.active[rule] {
                 continue;
             }
-            // A comparison is only satisfied on graphs where its properties have a value.
             if let Body::Formula(Cond::Cmp(..)) = &r.body {
                 for (v, x) in implied_conditions(&r.vars.iter().copied().collect()) {
                     self.narrow_var(rule, v, Range::point(x))?;
                 }
             }
         }
-        self.propagate(all)
+        Ok(())
     }
 
     fn propagate(&mut self, rules: Vec<usize>) -> Progress {
-        let mut queued = vec![false; self.active.len()];
-        let (mut first, mut later) = (VecDeque::new(), VecDeque::new());
+        let mut waiting = (VecDeque::new(), VecDeque::new());
         for i in rules {
-            queued[i] = true;
+            self.enqueue(i, &mut waiting);
+        }
+        let outcome = self.work_off(&mut waiting);
+        for i in waiting.0.into_iter().chain(waiting.1) {
+            self.queued[i] = false;
+        }
+        outcome
+    }
+
+    /// Queue a rule, in familiar terms first.
+    fn enqueue(&mut self, i: usize, (first, later): &mut (VecDeque<usize>, VecDeque<usize>)) {
+        if !self.queued[i] {
+            self.queued[i] = true;
             if self.rule_at(i).familiar { first.push_back(i) } else { later.push_back(i) }
         }
-        while let Some(i) = first.pop_front().or_else(|| later.pop_front()) {
-            queued[i] = false;
+    }
+
+    fn work_off(&mut self, waiting: &mut (VecDeque<usize>, VecDeque<usize>)) -> Progress {
+        while let Some(i) = waiting.0.pop_front().or_else(|| waiting.1.pop_front()) {
+            self.queued[i] = false;
             self.work += 1;
             if self.work > self.work_limit {
                 return Ok(());
             }
-            let before = self.steps.len();
+            let before = self.changes.len();
+            self.reads.extend(&self.rule_at(i).var_set);
             self.apply(i)?;
-            for s in before..self.steps.len() {
-                let var = self.steps[s].var;
-                for j in self.rules_using(var) {
-                    if !queued[j] {
-                        queued[j] = true;
-                        if self.rule_at(j).familiar { first.push_back(j) } else { later.push_back(j) }
-                    }
-                }
+            for c in before..self.changes.len() {
+                self.enqueue_users(self.changes[c], waiting);
             }
         }
         Ok(())
     }
 
+    fn enqueue_users(&mut self, var: usize, waiting: &mut (VecDeque<usize>, VecDeque<usize>)) {
+        let (base, theory) = (self.theory.rules.len(), self.theory);
+        for i in 0..self.query.len() {
+            if self.query[i].var_set.has(var) && self.active[base + i] {
+                self.enqueue(base + i, waiting);
+            }
+        }
+        for &i in &theory.by_var[var] {
+            if self.active[i] {
+                self.enqueue(i, waiting);
+            }
+        }
+    }
+
     fn rules_using(&self, var: usize) -> Vec<usize> {
         let base = self.theory.rules.len();
-        let own = (0..self.query.len()).filter(|i| self.query[*i].vars.contains(&var)).map(|i| base + i);
+        let own = (0..self.query.len()).filter(|i| self.query[*i].var_set.has(var)).map(|i| base + i);
         own.chain(self.theory.by_var[var].iter().copied()).filter(|i| self.active[*i]).collect()
     }
 
@@ -1037,50 +1126,83 @@ impl<'a> Solver<'a> {
                 return Ok(());
             }
         }
-        let mut parents = self.parents(rule);
-        parents.extend(self.last[v]);
-        self.record(Step { var: v, kind: StepKind::Narrowed { rule, now: new }, parents }, new);
+        self.record(v, new, |solver| {
+            let mut parents = solver.parents(rule);
+            parents.extend(solver.last[v]);
+            (StepKind::Narrowed { rule, now: new }, parents)
+        });
         Ok(())
     }
 
-    fn record(&mut self, step: Step, now: Range) {
-        self.range[step.var] = now;
-        self.last[step.var] = Some(self.steps.len());
-        self.steps.push(step);
+    /// Set the range of `var`, with the reason for the explanation.
+    fn record(&mut self, var: usize, now: Range, why: impl FnOnce(&Self) -> (StepKind, Vec<usize>)) {
+        self.trail.push((var, self.range[var], self.last[var]));
+        self.changes.push(var);
+        self.range[var] = now;
+        if self.trace {
+            let (kind, parents) = why(self);
+            self.last[var] = Some(self.steps.len());
+            self.steps.push(Step { var, kind, parents });
+        }
     }
 
     /// Try the smallest and the largest remaining value of every whole-number property, and
     /// remove the ones that lead to a contradiction.
+    ///
+    /// A value stays possible until something changes that the attempt looked at, so each round only
+    /// repeats the attempts that could now end differently.
     fn rule_out_values(&mut self) -> Progress {
         let vars: Vec<usize> = (0..names().len())
             .filter(|v| self.theory.whole[*v] && !self.rules_using(*v).is_empty())
             .collect();
-        // Number of steps when a bound was last found possible; unchanged means still possible.
-        let mut tested = vec![[usize::MAX; 2]; names().len()];
         loop {
             let mut changed = false;
             for &v in &vars {
                 for low in [true, false] {
-                    while self.work <= self.work_limit && tested[v][usize::from(low)] != self.steps.len() {
+                    let mut width = 1.0;
+                    while self.work <= self.work_limit && !self.still_possible(v, low) {
                         let now = self.range[v];
                         let value = if low { now.lo } else { now.hi };
                         if now.is_point() || value.abs() >= EXACT_LIMIT {
                             break;
                         }
-                        let Err(conflict) = self.suppose(v, value) else {
-                            tested[v][usize::from(low)] = self.steps.len();
+                        if width > 1.0 {
+                            // Several values at once, for a bound that is far off.
+                            let (block, rest) = if low {
+                                let end = (value + width - 1.0).min(now.hi);
+                                (Range { lo: value, hi: end }, Range { lo: end + 1.0, hi: now.hi })
+                            } else {
+                                let end = (value - width + 1.0).max(now.lo);
+                                (Range { lo: end, hi: value }, Range { lo: now.lo, hi: end - 1.0 })
+                            };
+                            if block != now && self.suppose(v, block).is_err() {
+                                self.record(v, rest, |_| unreachable!("explanations go value by value"));
+                                self.propagate(self.rules_using(v))?;
+                                width *= 2.0;
+                                changed = true;
+                                continue;
+                            }
+                            width = 1.0;
+                        }
+                        let Err(conflict) = self.suppose(v, Range::point(value)) else {
+                            self.possible[v][usize::from(low)] = Some((self.changes.len(), self.reads));
                             break;
                         };
-                        let mut parents = conflict.parents.clone();
-                        parents.extend(self.last[v]);
                         let new = if low {
                             Range { lo: value + 1.0, hi: now.hi }
                         } else {
                             Range { lo: now.lo, hi: value - 1.0 }
                         };
-                        self.record(Step { var: v, kind: StepKind::RuledOut { value, conflict }, parents }, new);
+                        self.record(v, new, |solver| {
+                            let mut parents = conflict.parents.clone();
+                            parents.extend(solver.last[v]);
+                            (StepKind::RuledOut { value, conflict }, parents)
+                        });
                         self.propagate(self.rules_using(v))?;
                         changed = true;
+                        if !self.trace {
+                            width = 2.0;
+                        }
                     }
                 }
             }
@@ -1090,18 +1212,115 @@ impl<'a> Solver<'a> {
         }
     }
 
-    /// Propagate with `v` fixed to `value`, then undo everything except the recorded steps.
-    fn suppose(&mut self, v: usize, value: f64) -> Progress {
-        let saved = (self.range.clone(), self.last.clone(), self.steps.len());
-        self.record(Step { var: v, kind: StepKind::Supposed, parents: Vec::new() }, Range::point(value));
+    fn still_possible(&self, v: usize, low: bool) -> bool {
+        self.possible[v][usize::from(low)]
+            .is_some_and(|(at, reads)| self.changes[at..].iter().all(|c| !reads.has(*c)))
+    }
+
+    /// Propagate with `v` limited to `values`, then undo everything except the recorded steps.
+    fn suppose(&mut self, v: usize, values: Range) -> Progress {
+        let (steps, changes) = (self.steps.len(), self.changes.len());
+        self.trail.clear();
+        self.reads = VarSet::default();
+        self.reads.insert(v);
+        self.record(v, values, |_| (StepKind::Supposed, Vec::new()));
         let outcome = self.propagate(self.rules_using(v));
-        self.range = saved.0;
-        self.last = saved.1;
+        while let Some((var, range, last)) = self.trail.pop() {
+            self.range[var] = range;
+            self.last[var] = last;
+        }
+        self.changes.truncate(changes);
         if outcome.is_ok() {
-            self.steps.truncate(saved.2);
+            self.steps.truncate(steps);
         }
         outcome
     }
+}
+
+/// How hard to look for a contradiction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effort {
+    /// Only follow what the requirements imply. Takes microseconds and finds almost every
+    /// contradiction that [`Effort::Full`] finds.
+    Quick,
+    /// Also suppose values that remain and see whether they lead to a contradiction.
+    Full,
+}
+
+/// What the theorems say about all graphs with a given number of vertices, worked out once.
+struct Known {
+    range: Vec<Range>,
+    /// Rules that can still tell something. The others hold for every remaining value, and removing
+    /// more values cannot change that.
+    active: Vec<bool>,
+}
+
+/// [`Known`] for `order`, from the last few that were asked for.
+fn known(order: usize) -> Rc<Known> {
+    const KEPT: usize = 64;
+    thread_local! {
+        static CACHE: RefCell<VecDeque<(usize, Rc<Known>)>> = const { RefCell::new(VecDeque::new()) };
+    }
+    if let Some(found) = CACHE.with_borrow(|c| c.iter().find(|(n, _)| *n == order).map(|(_, k)| k.clone())) {
+        return found;
+    }
+    let mut active = vec![true; theory().rules.len()];
+    let all = active.clone();
+    let mut solver = Solver::new(order, &[], &all, WORK_LIMIT);
+    solver.trace = false;
+    let outcome = solver.start();
+    debug_assert!(outcome.is_ok(), "there is a graph with {order} vertices");
+    for (i, r) in theory().rules.iter().enumerate() {
+        if let Body::Formula(c) = &r.body {
+            active[i] = solver.truth(c) != Some(true);
+        }
+    }
+    let found = Rc::new(Known { range: solver.range, active });
+    CACHE.with_borrow_mut(|c| {
+        c.truncate(KEPT - 1);
+        c.push_front((order, found.clone()));
+    });
+    found
+}
+
+/// The values that remain for every property on graphs that satisfy `query`, or `None` if one has
+/// none left. Starts from what is known without the query, and records no steps.
+fn remaining(order: usize, query: &[Rule], effort: Effort, work_limit: usize) -> Option<Vec<Range>> {
+    narrowed(order, &known(order).range, query, effort, work_limit)
+}
+
+/// [`remaining`] for graphs whose values are known to lie in `range`.
+fn narrowed(order: usize, range: &[Range], query: &[Rule], effort: Effort, work_limit: usize) -> Option<Vec<Range>> {
+    let known = known(order);
+    let mut active = known.active.clone();
+    active.resize(active.len() + query.len(), true);
+    let mut solver = Solver::new(order, query, &active, work_limit);
+    solver.trace = false;
+    solver.range.copy_from_slice(range);
+    solver.learn_comparisons();
+    let base = theory().rules.len();
+    // Rules can use what the query fixes between expressions even before a property changes.
+    let mut fixed = BTreeSet::new();
+    solver.fixed.iter().for_each(|(e, _)| num_vars(e, &mut fixed));
+    solver.known.iter().for_each(|(_, a, b)| {
+        num_vars(a, &mut fixed);
+        num_vars(b, &mut fixed);
+    });
+    let mut first: Vec<usize> = (base..base + query.len()).collect();
+    for &v in &fixed {
+        first.extend(solver.rules_using(v));
+        solver.changes.push(v);
+    }
+    let outcome = solver
+        .require_query_domains()
+        .and_then(|()| {
+            for c in 0..solver.changes.len() {
+                first.extend(solver.rules_using(solver.changes[c]));
+            }
+            solver.propagate(first)
+        })
+        .and_then(|()| if effort == Effort::Full { solver.rule_out_values() } else { Ok(()) });
+    outcome.is_ok().then_some(solver.range)
 }
 
 fn mirror(op: CmpOp) -> CmpOp {
@@ -1336,18 +1555,33 @@ fn cases(query: &[Requirement]) -> Option<Vec<Vec<Rule>>> {
     Some(out)
 }
 
+/// [`cases`], or the query as a single one if there are too many.
+fn cases_or_whole(query: &[Requirement]) -> Vec<Vec<Rule>> {
+    cases(query).unwrap_or_else(|| {
+        let whole = |(i, r): (usize, &Requirement)| rule(Body::Formula(compile(&r.expr, true)), Origin::Query(i));
+        vec![query.iter().enumerate().map(whole).collect()]
+    })
+}
+
 /// Try to prove that no graph on `order` vertices satisfies all requirements.
 pub fn refute(order: usize, query: &[Requirement]) -> Option<Refutation> {
+    refute_with(order, query, Effort::Full)
+}
+
+/// [`refute`] with a choice of how hard to try.
+pub fn refute_with(order: usize, query: &[Requirement], effort: Effort) -> Option<Refutation> {
     if order == 0 {
         return None;
     }
-    let cases = cases(query).unwrap_or_else(|| {
-        let whole = |(i, r): (usize, &Requirement)| rule(Body::Formula(compile(&r.expr, true)), Origin::Query(i));
-        vec![query.iter().enumerate().map(whole).collect()]
-    });
+    let cases = cases_or_whole(query);
+    // Most queries are possible, and finding that out takes no explanation.
+    let work_limit = WORK_LIMIT / cases.len();
+    if cases.iter().any(|case| remaining(order, case, effort, work_limit).is_some()) {
+        return None;
+    }
     let mut proofs = Vec::new();
     for case in &cases {
-        proofs.push((case, prove(order, case, WORK_LIMIT / cases.len())?));
+        proofs.push((case, prove(order, case, work_limit)?));
     }
     // A case whose proof does not use the split settles every case.
     let split = |i: usize| cases.iter().any(|c| c.iter().filter(|r| r.origin == Origin::Query(i)).count() != 1)
@@ -1358,6 +1592,40 @@ pub fn refute(order: usize, query: &[Requirement]) -> Option<Refutation> {
         proofs = vec![proofs.swap_remove(single)];
     }
     Some(explain(order, query, &proofs))
+}
+
+/// Smallest and largest value of every property that the theorems leave for some query.
+#[derive(Clone, Debug)]
+pub struct Bounds(Vec<Range>);
+
+impl Bounds {
+    /// Bounds of a property of the `props_*` modules, with 0 for false and 1 for true.
+    pub fn of(&self, name: &str) -> (f64, f64) {
+        let r = self.0[index_of(name)];
+        (r.lo, r.hi)
+    }
+
+    /// The bounds for those of the graphs that satisfy `requirement` as well, or `None` if there are
+    /// none.
+    pub fn with(&self, order: usize, requirement: &Requirement) -> Option<Bounds> {
+        let rule = rule(Body::Formula(compile(&requirement.expr, true)), Origin::Query(0));
+        narrowed(order, &self.0, &[rule], Effort::Quick, WORK_LIMIT).map(Bounds)
+    }
+
+    /// Whether every matching graph satisfies this condition.
+    pub fn holds(&self, name: &str) -> bool {
+        self.of(name).0 == 1.0
+    }
+}
+
+/// What every graph on `order` vertices that satisfies the requirements has in common, or `None` if
+/// there is no such graph. This is what [`Effort::Quick`] works out.
+pub fn bounds(order: usize, query: &[Requirement]) -> Option<Bounds> {
+    let cases = cases_or_whole(query);
+    let possible = cases.iter().filter_map(|case| remaining(order, case, Effort::Quick, WORK_LIMIT / cases.len()));
+    possible
+        .reduce(|a, b| a.iter().zip(&b).map(|(a, b)| Range { lo: a.lo.min(b.lo), hi: a.hi.max(b.hi) }).collect())
+        .map(Bounds)
 }
 
 fn used_requirements(case: &[Rule], proof: &Proof) -> BTreeSet<usize> {

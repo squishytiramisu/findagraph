@@ -19,6 +19,7 @@ pub mod paths;
 pub mod relax;
 pub mod semiring;
 pub mod structure;
+pub mod subsets;
 pub mod term;
 pub mod width;
 
@@ -70,6 +71,11 @@ pub fn simple_names() -> &'static [&'static str] {
 pub fn evaluate(s: &Structure, applied: &Applied) -> Option<Value> {
     let p = find(s.kind, &applied.base)?;
     check_args(p.name, p.accepts, &applied.args).ok()?;
+    evaluate_parameter(p, s, applied)
+}
+
+/// [`evaluate`] once the parameter is found and its arguments are checked.
+pub(crate) fn evaluate_parameter(p: &Parameter, s: &Structure, applied: &Applied) -> Option<Value> {
     if applied.functors.is_empty() {
         return Some((p.eval)(s, &applied.args));
     }

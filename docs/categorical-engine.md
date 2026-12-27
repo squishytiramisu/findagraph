@@ -41,7 +41,7 @@ An algebra never says what is asked. It emits formal monomials `x^cost`, and an 
 | Booleans | whether there is a solution |
 | (min, +) with a trace | an optimal solution itself |
 
-One algebra for independent edge sets gives `num_matchings`, `num_perfect_matchings`, `matching_count(k)`, `edge_domination_number` and the maximum weight matching. One algebra for clusters of vertices gives the Tutte polynomial and the reliability. One table of colors gives colorings, flows (by Fourier duality), homomorphism counts, the maximum cut and the frustration index of a signed graph.
+One algebra for independent edge sets gives `num_matchings`, `num_perfect_matchings`, `matching_count(k)`, `edge_domination_number` and the maximum weight matching. One algebra for clusters of vertices gives the Tutte polynomial and the reliability. On small dense graphs, where a fold has too many states, `subsets.rs` computes both by a sum over all vertex sets. One table of colors gives colorings, flows (by Fourier duality), homomorphism counts, the maximum cut and the frustration index of a signed graph.
 
 `N[x]` is the free commutative semiring on one generator, and homomorphisms of semirings commute with the fold. This is the theorem that provenance semirings rest on [GKT], here for graphs.
 

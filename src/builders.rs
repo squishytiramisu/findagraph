@@ -375,6 +375,80 @@ fn seed_general<B: Bits>(spec: &Spec, rng: &mut Rng) -> Option<Graph<B>> {
     Some(g)
 }
 
+/// A random graph with `m` edges, or a complete one if there are not that many pairs.
+pub fn random_graph_with_edges<B: Bits>(n: usize, m: usize, rng: &mut Rng) -> Graph<B> {
+    let max_m = n.saturating_mul(n.saturating_sub(1)) / 2;
+    let target = m.min(max_m);
+    let mut g = Graph::empty(n);
+    if target == 0 || n < 2 {
+        return g;
+    }
+    if n > 128 && target <= max_m / 2 {
+        // Listing every pair would take a gigabyte at the largest sizes.
+        let mut added = 0;
+        while added < target {
+            let (u, v) = (rng.next_usize(n), rng.next_usize(n));
+            if u != v && !g.has_edge(u, v) {
+                g.add_edge(u, v);
+                added += 1;
+            }
+        }
+        return g;
+    }
+    let mut edges = Vec::with_capacity(max_m);
+    for u in 0..n {
+        for v in (u + 1)..n {
+            edges.push((u, v));
+        }
+    }
+    // Partial Fisher-Yates shuffle
+    for i in 0..target {
+        let j = i + rng.next_usize(edges.len() - i);
+        edges.swap(i, j);
+        let (u, v) = edges[i];
+        g.add_edge(u, v);
+    }
+    g
+}
+
+/// A `k`-regular graph after many random switches. `None` if there is none on `n` vertices.
+pub fn random_regular_start<B: Bits>(n: usize, k: usize, rng: &mut Rng) -> Option<Graph<B>> {
+    let mut g = regular_circulant(n, k)?;
+    if n < 4 || k == 0 || k >= n - 1 {
+        return Some(g);
+    }
+    // Perturb with random edge 2-switches so each restart explores a new basin.
+    let mut edges = Vec::with_capacity(g.m());
+    for u in 0..n {
+        for v in (u + 1)..n {
+            if g.has_edge(u, v) {
+                edges.push((u, v));
+            }
+        }
+    }
+    let num_e = edges.len();
+    if num_e < 2 {
+        return Some(g);
+    }
+    for _ in 0..(num_e * 2) {
+        let i = rng.next_usize(num_e);
+        let j = rng.next_usize(num_e);
+        if i == j {
+            continue;
+        }
+        let (u, v) = edges[i];
+        let (x, y) = edges[j];
+        if u == x || u == y || v == x || v == y {
+            continue;
+        }
+        if !g.has_edge(u, x) && !g.has_edge(v, y) && g.two_switch(u, v, x, y) {
+            edges[i] = (u.min(x), u.max(x));
+            edges[j] = (v.min(y), v.max(y));
+        }
+    }
+    Some(g)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

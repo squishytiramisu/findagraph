@@ -1,4 +1,5 @@
 pub mod adaptive;
+pub mod anneal;
 pub mod bits;
 pub mod builders;
 pub mod cat;
@@ -6,11 +7,13 @@ pub mod cli;
 pub mod conjecture;
 pub mod cospectral;
 pub mod dyn_graph;
+pub mod facts;
 pub mod formula;
 pub mod graph;
 pub mod graph6;
 pub mod invariants;
 pub mod planar_moves;
+pub mod portfolio;
 pub mod propagator;
 pub mod property_info;
 pub mod props_classes;
@@ -29,8 +32,6 @@ pub mod spectral;
 pub mod theory;
 pub mod theory_data;
 pub mod topology;
-#[cfg(any(target_arch = "wasm32", test))]
 pub mod wasm;
-#[cfg(any(target_arch = "wasm32", test))]
 pub mod wasm_kinds;
 pub mod witness;

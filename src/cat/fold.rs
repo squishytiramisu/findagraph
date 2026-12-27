@@ -292,6 +292,8 @@ impl Within {
 }
 
 struct Run<'a, A, I> {
+    /// Stop as [`TooLarge`] once this many states have been gone through.
+    most_work: u64,
     algebra: &'a A,
     meaning: &'a I,
     structure: &'a Structure,
@@ -354,6 +356,7 @@ impl<A: Algebra, I: Interpretation> Run<'_, A, I> {
         step: &Step,
         before: &[u8],
         mut table: Table<W, I::Value>,
+        work: &mut u64,
     ) -> Result<Table<W, I::Value>, TooLarge> {
         let limit = MAX_TABLE_BYTES / (std::mem::size_of::<(State<W>, I::Value)>() + 1);
         let ops = &self.term.ops[step.ops.clone()];
@@ -369,6 +372,10 @@ impl<A: Algebra, I: Interpretation> Run<'_, A, I> {
                 _ => &within.names,
             };
             let mut out: Table<W, I::Value> = HashMap::default();
+            *work += table.len() as u64;
+            if *work > self.most_work {
+                return Err(TooLarge);
+            }
             for (s, w) in table {
                 self.go(ops, s, w, classes, &mut out);
                 if out.len() > limit {
@@ -384,8 +391,9 @@ impl<A: Algebra, I: Interpretation> Run<'_, A, I> {
         let mut table: Table<W, I::Value> = HashMap::default();
         table.insert(State::EMPTY, I::Value::one());
         let mut before: &[u8] = &[];
+        let mut work = 0;
         for step in &self.term.steps {
-            table = self.step(step, before, table)?;
+            table = self.step(step, before, table, &mut work)?;
             before = &step.classes;
         }
         Ok(table.into_iter().map(|(s, w)| (s.extra, w)).collect())
@@ -400,7 +408,17 @@ pub fn fold_term<A: Algebra, I: Interpretation>(
     structure: &Structure,
     term: &Term,
 ) -> Result<BTreeMap<u64, I::Value>, TooLarge> {
-    let run = Run { algebra, meaning, structure, term };
+    fold_term_within(u64::MAX, algebra, meaning, structure, term)
+}
+
+fn fold_term_within<A: Algebra, I: Interpretation>(
+    most_work: u64,
+    algebra: &A,
+    meaning: &I,
+    structure: &Structure,
+    term: &Term,
+) -> Result<BTreeMap<u64, I::Value>, TooLarge> {
+    let run = Run { most_work, algebra, meaning, structure, term };
     match term.width {
         0..=8 => run.run::<8>(),
         9..=16 => run.run::<16>(),
@@ -417,6 +435,17 @@ pub fn fold<A: Algebra, I: Interpretation>(
     structure: &Structure,
 ) -> Result<BTreeMap<u64, I::Value>, TooLarge> {
     fold_term(algebra, meaning, structure, &Term::new(structure).ok_or(TooLarge)?)
+}
+
+/// [`fold`] that gives up as [`TooLarge`] after going through `most_work` states, for callers that
+/// have another method.
+pub fn fold_within<A: Algebra, I: Interpretation>(
+    most_work: u64,
+    algebra: &A,
+    meaning: &I,
+    structure: &Structure,
+) -> Result<BTreeMap<u64, I::Value>, TooLarge> {
+    fold_term_within(most_work, algebra, meaning, structure, &Term::new(structure).ok_or(TooLarge)?)
 }
 
 /// Test the laws of an algebra on one structure: the number of solutions of each total cost must be

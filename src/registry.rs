@@ -20,6 +20,8 @@ use crate::props_structural::{
 };
 use crate::props_symmetry::{eval_symmetry_bool, eval_symmetry_num, SYMMETRY_PROPERTIES};
 use crate::with_row_type;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Categories and their property names, in the order they are listed.
 const CATEGORIES: &[(&str, &[&str])] = &[
@@ -64,13 +66,22 @@ pub fn property_kind(name: &str) -> Option<PropertyKind> {
     Some(resolve(name).ok()?.1)
 }
 
+/// Position in [`CATEGORIES`] and kind of every property that the `props_*` modules evaluate.
+fn module_table() -> &'static HashMap<&'static str, (usize, PropertyKind)> {
+    static TABLE: OnceLock<HashMap<&str, (usize, PropertyKind)>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let probe = BitGraph::empty(1);
+        let kind = &|name| {
+            if module_bool(&probe, name).is_some() { PropertyKind::Boolean } else { PropertyKind::Numeric }
+        };
+        let modules = CATEGORIES.iter().enumerate();
+        modules.flat_map(|(i, (_, names))| names.iter().map(move |&name| (name, (i, kind(name))))).collect()
+    })
+}
+
 /// The kind of a property that one of the `props_*` modules evaluates.
 fn module_kind(name: &str) -> Option<PropertyKind> {
-    if !CATEGORIES.iter().any(|(_, names)| names.contains(&name)) {
-        return None;
-    }
-    let probe = BitGraph::empty(1);
-    Some(if module_bool(&probe, name).is_some() { PropertyKind::Boolean } else { PropertyKind::Numeric })
+    module_table().get(name).map(|entry| entry.1)
 }
 
 /// Look up a property by name, or by name with arguments such as `num_colorings(3)` or
@@ -145,6 +156,97 @@ pub fn eval_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
     }
     let applied = Applied::parse(name).ok().filter(|a| !a.functors.is_empty() && a.args.is_empty())?;
     on_construction(g, &applied.functors, |h| h.flag(&applied.base))
+}
+
+/// Names of values that all follow from the distances between vertices.
+const FROM_DISTANCES: &[&str] = &["radius", "diameter", "wiener_index", "avg_distance"];
+/// Names of values that all follow from the eigenvalues of the adjacency matrix.
+const FROM_ADJACENCY: &[&str] = &[
+    "spectral_radius", "second_eigenvalue", "smallest_eigenvalue", "spectral_gap", "graph_energy",
+    "num_positive_eigenvalues", "num_negative_eigenvalues", "num_zero_eigenvalues",
+    "num_distinct_eigenvalues", "estrada_index", "spectral_spread", "adjacency_sum_sq",
+    "is_integral_spectrum", "is_symmetric_spectrum",
+];
+/// Names of values that all follow from the eigenvalues of the Laplacian.
+const FROM_LAPLACIAN: &[&str] = &[
+    "algebraic_connectivity", "laplacian_largest", "laplacian_energy", "laplacian_trace", "kirchhoff_index",
+];
+/// Names of values that only take the degrees or the number of edges.
+const FROM_DEGREES: &[&str] = &[
+    "order", "size", "density", "degree_sum", "average_degree", "min_degree", "max_degree", "degree_span",
+    "num_leaves", "num_isolated", "num_universal", "is_empty", "is_complete", "is_regular", "is_cubic",
+    "is_quartic", "first_zagreb_index", "forgotten_index",
+];
+/// Properties of the structural and spectral modules that need a search of their own.
+const SLOW_IN_FAST_MODULES: &[&str] = &["is_hamiltonian", "is_traceable", "is_self_complementary"];
+
+/// Where the value of a property comes from, looked up once instead of on every graph.
+pub(crate) enum Source {
+    Distances,
+    Adjacency,
+    Laplacian,
+    /// Position in [`CATEGORIES`].
+    Module(usize),
+    Parameter(&'static crate::cat::parameter::Parameter, Applied),
+    /// A property of a construction, or an unknown name.
+    Other,
+}
+
+impl Source {
+    pub(crate) fn of(name: &str) -> Self {
+        for (names, source) in [
+            (FROM_DISTANCES, Source::Distances),
+            (FROM_ADJACENCY, Source::Adjacency),
+            (FROM_LAPLACIAN, Source::Laplacian),
+        ] {
+            if names.contains(&name) {
+                return source;
+            }
+        }
+        if let Some(i) = module_table().get(name).map(|entry| entry.0) {
+            return Source::Module(i);
+        }
+        let applied = Applied::parse(name).ok();
+        match applied.and_then(|a| Some((cat::find(Kind::Simple, &a.base)?, a))) {
+            Some((p, a)) if check_args(p.name, p.accepts, &a.args).is_ok() => Source::Parameter(p, a),
+            _ => Source::Other,
+        }
+    }
+
+    /// The value on `g`, with 1 for true and 0 for false.
+    pub(crate) fn eval<B: Bits>(&self, g: &Graph<B>, name: &str) -> Option<f64> {
+        let of = |num: Option<f64>, flag: Option<bool>| num.or(flag.map(f64::from));
+        match self {
+            Source::Module(0) => of(eval_structural_num(g, name), eval_structural_bool(g, name)),
+            Source::Module(1) => of(eval_spectral_chem_num(g, name), eval_spectral_chem_bool(g, name)),
+            Source::Module(2) => of(eval_hard_num(g, name), eval_hard_bool(g, name)),
+            Source::Module(3) => eval_network_num(g, name),
+            Source::Module(4) => of(eval_symmetry_num(g, name), eval_symmetry_bool(g, name)),
+            Source::Module(5) => eval_optimization_num(g, name),
+            Source::Module(6) => of(eval_classes_num(g, name), eval_classes_bool(g, name)),
+            Source::Parameter(p, applied) => match cat::evaluate_parameter(p, &Structure::from_graph(g), applied)? {
+                Value::Num(x) => Some(x),
+                Value::Flag(b) => Some(f64::from(b)),
+                Value::Undefined | Value::TooLarge => None,
+            },
+            _ => of(eval_num(g, name), eval_bool(g, name)),
+        }
+    }
+}
+
+/// Rough class of the time that a property takes: 0 for the degrees, 1 for a walk through the graph,
+/// 2 for one from every vertex or for eigenvalues, 3 for a search, and 4 for a long one.
+pub(crate) fn effort(name: &str) -> u8 {
+    if FROM_DEGREES.contains(&name) {
+        return 0;
+    }
+    match Source::of(name) {
+        Source::Distances | Source::Adjacency | Source::Laplacian | Source::Module(3) => 2,
+        Source::Module(0 | 1) if SLOW_IN_FAST_MODULES.contains(&name) => 3,
+        Source::Module(0 | 1) => 1,
+        _ if cat::is_costly(name) => 4,
+        _ => 3,
+    }
 }
 
 fn module_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {

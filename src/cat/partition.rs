@@ -4,10 +4,11 @@
 //! chosen edge set, components of what a separator leaves, or components of a connected set.
 
 use super::exact::Exact;
-use super::fold::{fold, Algebra, State, TooLarge};
+use super::fold::{fold, fold_within, Algebra, State, TooLarge};
 use super::parameter::{Accepts, Arg, Cost, Parameter, Value};
 use super::semiring::{Interpretation, Item, Minimize};
 use super::structure::{Kind, Structure};
+use super::subsets::{self, Potts};
 
 /// Partitions of the vertices into color classes, where an edge inside a class costs 1.
 ///
@@ -22,22 +23,20 @@ struct ColorClasses {
 }
 
 /// The partition function of the Potts model on a connected graph, divided by the number of
-/// colors: colorings, weighted with `inside` for each edge that has one color.
+/// colors: see [`Potts`].
 ///
 /// A class that must differ from `b` others has `colors - b` choices. The first class has cost 0
 /// and weight 1, which is the division. The result is a polynomial, so `colors` can be any integer.
-struct PottsAt {
-    colors: i64,
-    inside: i64,
-}
+struct PottsAt(Potts);
 
 impl Interpretation for PottsAt {
     type Value = Exact;
     fn atom(&self, cost: i64, item: Item, _: u8) -> Exact {
         Exact::from(match item {
+            Item::Cell(_) if cost == 0 => i128::from(self.0.across),
             _ if cost == 0 => 1,
-            Item::Vertex(_) => i128::from(self.colors) - i128::from(cost),
-            Item::Cell(_) => i128::from(self.inside),
+            Item::Vertex(_) => i128::from(self.0.colors) - i128::from(cost),
+            Item::Cell(_) => i128::from(self.0.inside),
         })
     }
 }
@@ -328,12 +327,38 @@ fn sole<T>(table: std::collections::BTreeMap<u64, T>) -> Option<T> {
     table.into_values().next()
 }
 
-/// The Potts partition function of a connected graph, divided by the number of colors.
-fn potts_per_color(s: &Structure, colors: i64, inside: i64) -> Result<Exact, TooLarge> {
+/// The Potts partition function of a connected graph, as [`Potts::sum`] defines it, for a value
+/// below `2^bits`.
+///
+/// The fold is best on graphs with few open vertices and the sum over all vertex sets on small
+/// dense ones. Nobody can tell in advance how many states a fold will meet, so it starts, and it
+/// has to stop once it has cost as much as the other method would.
+pub(super) fn potts(s: &Structure, potts: Potts, bits: usize) -> Result<Exact, TooLarge> {
+    let other = if s.n <= subsets::MAX_VERTICES { subsets::primes_for(bits) } else { None };
+    // Steps of the other method that take somewhat longer than one state of the fold, so that a
+    // fold that gives up has cost less than what follows.
+    const STEPS_PER_STATE: u64 = 1500;
+    let most_work = other.map_or(u64::MAX, |primes| {
+        let n = s.n as u64;
+        ((primes as u64 * n * n) << n) / STEPS_PER_STATE
+    });
+    match potts_by_fold(most_work, s, potts) {
+        Err(TooLarge) if other.is_some() => potts.sum(s, bits).ok_or(TooLarge),
+        found => found,
+    }
+}
+
+fn potts_by_fold(most_work: u64, s: &Structure, potts: Potts) -> Result<Exact, TooLarge> {
     // With a positive number of colors, no more classes than that can be open.
-    let most = if colors > 0 { usize::try_from(colors).unwrap_or(usize::MAX) } else { usize::MAX };
-    let table = fold(&ColorClasses { colors: most, proper: inside == 0 }, &PottsAt { colors, inside }, s)?;
-    Ok(sole(table).unwrap_or(Exact::from(0)))
+    let most = if potts.colors > 0 { usize::try_from(potts.colors).unwrap_or(usize::MAX) } else { usize::MAX };
+    let algebra = ColorClasses { colors: most, proper: potts.inside == 0 };
+    let sum = sole(fold_within(most_work, &algebra, &PottsAt(potts), s)?).unwrap_or(Exact::from(0));
+    Ok(divided(sum, potts.divisor, s.n - 1))
+}
+
+/// An upper bound for the bits of `base^times`, for a positive base.
+fn bits_of_power(base: u64, times: usize) -> usize {
+    ((base as f64).log2() * times as f64) as usize + 1
 }
 
 fn num_colorings(s: &Structure, args: &[Arg]) -> Value {
@@ -341,7 +366,12 @@ fn num_colorings(s: &Structure, args: &[Arg]) -> Value {
     if k == 0 {
         return Value::Num(f64::from(s.n == 0));
     }
-    rounded(over_components(s, |part| Ok(potts_per_color(part, k, 0)?.times(&Exact::from(i128::from(k))))))
+    let proper = Potts { colors: k, inside: 0, across: 1, divisor: 1 };
+    rounded(over_components(s, |part| {
+        // For negative k, the absolute value counts pairs of an orientation and a map.
+        let bits = bits_of_power(k.unsigned_abs() + if k < 0 { part.n as u64 } else { 0 }, part.n - 1);
+        Ok(potts(part, proper, bits)?.times(&Exact::from(i128::from(k))))
+    }))
 }
 
 /// Stanley's theorem: this is `|P(-1)|` for the chromatic polynomial, or `T(2, 0)`.
@@ -378,7 +408,10 @@ fn tutte_of_connected(s: &Structure, x: i64, y: i64) -> Result<Exact, TooLarge> 
         let table = fold(&Clusters { connected: x == 1 }, &TutteAt { x, y }, s)?;
         return Ok(sole(table).unwrap_or(Exact::from(0)));
     }
-    Ok(divided(potts_per_color(s, (x - 1) * (y - 1), y)?, y - 1, s.n - 1))
+    // T has no negative coefficients, and at x, y >= 1 it is a sum over all edge sets.
+    let largest = |z: i64| z.unsigned_abs().saturating_sub(1).max(1);
+    let bits = s.cells.len() + bits_of_power(largest(x), s.n - 1) + bits_of_power(largest(y), s.cells.len() + 1 - s.n);
+    potts(s, Potts { colors: (x - 1) * (y - 1), inside: y, across: 1, divisor: y - 1 }, bits)
 }
 
 fn tutte(s: &Structure, args: &[Arg]) -> Value {
@@ -386,11 +419,31 @@ fn tutte(s: &Structure, args: &[Arg]) -> Value {
     rounded(over_components(s, |part| tutte_of_connected(part, x, y)))
 }
 
+/// Reliability is the Potts model with no colors at all: `T(1, 1 / (1 - p))`, scaled. For a
+/// fraction `p = a/b` with a small `b`, times `b` for each edge it is a whole number, so signs do no
+/// harm, and the model has far fewer states than the edge sets.
+fn reliability_of_fraction(s: &Structure, p: f64) -> Option<f64> {
+    if s.n < 2 || p <= 0.0 || p >= 1.0 {
+        return None;
+    }
+    let (a, b) = (2..=1000).map(|b| ((p * f64::from(b)).round(), b)).find(|&(a, b)| a / f64::from(b) == p)?;
+    let bits = bits_of_power(b as u64, s.cells.len());
+    // Beyond this, floating point is faster than numbers of this size.
+    subsets::primes_for(bits)?;
+    let model = Potts { colors: 0, inside: i64::from(b), across: i64::from(b) - a as i64, divisor: 1 };
+    let whole = potts(s, model, bits).ok()?;
+    Some(whole.to_f64() / Exact::from(i128::from(b)).power(s.cells.len() as u32).to_f64())
+}
+
 fn reliability(s: &Structure, args: &[Arg]) -> Value {
     if s.components().len() > 1 {
         return Value::Num(0.0);
     }
-    match fold(&Clusters { connected: true }, &EdgesSurvive { p: number(&args[0]) }, s) {
+    let p = number(&args[0]);
+    if let Some(exact) = reliability_of_fraction(s, p) {
+        return Value::Num(exact);
+    }
+    match fold(&Clusters { connected: true }, &EdgesSurvive { p }, s) {
         Err(e) => e.into(),
         Ok(table) => Value::Num(sole(table).unwrap_or(0.0)),
     }
@@ -599,6 +652,8 @@ mod tests {
     use super::super::functor::named_graph;
     use super::super::term::Term;
     use super::*;
+    use crate::builders::Rng;
+    use crate::graph::Graph;
 
     fn at(s: &Structure, f: fn(&Structure, &[Arg]) -> Value, args: &[f64]) -> Value {
         f(s, &args.iter().map(|&x| Arg::Num(x)).collect::<Vec<_>>())
@@ -662,7 +717,7 @@ mod tests {
                 for order in orders(g.n) {
                     let mut term = Term::with_order(&g, &order).unwrap();
                     for _ in 0..2 {
-                        let got = fold_term(&rule, &PottsAt { colors, inside }, &g, &term).unwrap();
+                        let got = fold_term(&rule, &PottsAt(Potts { colors, inside, across: 1, divisor: 1 }), &g, &term).unwrap();
                         assert_eq!(sole(got).unwrap(), Exact::from(want), "{name} {colors} {inside}");
                         term.steps.iter_mut().for_each(|s| s.classes.clear());
                     }
@@ -717,6 +772,32 @@ mod tests {
             let cut = cuts.map(|(_, a)| m as u32 - a.count_ones()).min();
             let want = cut.map_or(Value::Undefined, |k| Value::Num(f64::from(k)));
             assert_eq!(at(&g, cyclic_edge_connectivity, &[]), want, "{g:?}");
+        }
+    }
+
+    /// Beyond the graphs above, where the fold always finishes first.
+    #[test]
+    fn both_methods_and_the_edge_sets_agree_on_dense_graphs() {
+        let mut rng = Rng::new(2);
+        for n in [9, 11, 13] {
+            let mut g: Graph<u128> = Graph::empty(n);
+            for v in 1..n {
+                g.add_edge(v - 1, v);
+                (0..v).filter(|_| rng.next_usize(10) < 6).collect::<Vec<_>>().into_iter().for_each(|u| {
+                    g.add_edge(u, v);
+                });
+            }
+            let s = Structure::from_graph(&g);
+            for (x, y) in [(1, 2), (2, 0), (-3, 4), (3, -2), (0, 7)] {
+                let model = Potts { colors: (x - 1) * (y - 1), inside: y, across: 1, divisor: y - 1 };
+                let bits = 8 * s.cells.len();
+                assert_eq!(model.sum(&s, bits).ok_or(TooLarge), potts_by_fold(u64::MAX, &s, model), "T({x},{y}) of {g:?}");
+            }
+            for p in [0.25, 0.5, 0.9] {
+                let sets = fold(&Clusters { connected: true }, &EdgesSurvive { p }, &s).unwrap();
+                let (got, want) = (reliability_of_fraction(&s, p).unwrap(), sole(sets).unwrap());
+                assert!((got - want).abs() < 1e-12, "{got} {want}");
+            }
         }
     }
 

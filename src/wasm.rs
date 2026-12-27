@@ -1,6 +1,6 @@
 //! Zero-dependency WebAssembly (`wasm32-unknown-unknown`) C-ABI bridge for `findagraph`.
 //!
-//! Exposes the real, optimized Rust graph synthesis engine (`adaptive::solve_adaptive`),
+//! Exposes the real, optimized Rust graph synthesis engine (`portfolio::find`),
 //! declarative formula engine (`formula::FormulaConstraint`), `graph6` codec, and all
 //! registered properties (`registry`) to the browser with zero external crates.
 
@@ -8,10 +8,10 @@ use std::cell::RefCell;
 use std::slice;
 
 use crate::adaptive::{
-    solve_adaptive, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
-    ExactDiameterConstraint, MaxDegreeConstraint, MinGirthConstraint, TriangleFreeConstraint,
+    verify_all, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
+    ExactDiameterConstraint, MaxDegreeConstraint, MaxDiameterConstraint, MinDegreeConstraint,
+    MinGirthConstraint, TriangleFreeConstraint,
 };
-use crate::builders::{regular_circulant, Rng};
 use crate::cat::functor::{complement, square, Functor, FUNCTORS};
 use crate::cat::parameter::{Accepts, Applied, Cost, Parameter, Value};
 use crate::cat::structure::{Kind, Structure};
@@ -23,11 +23,12 @@ use crate::formula::{
 use crate::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
 use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use crate::portfolio::{self, Answer, Query};
 use crate::propagator::check_feasibility_with;
 use crate::property_info::{property_info, FORMULA_PRESETS};
 use crate::props_hard::HARD_PROPERTIES;
 use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
-use crate::schema::{Certificate, SearchResult, Spec};
+use crate::schema::{SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
 use crate::theory::{compare_property, requirement, Requirement};
 use crate::with_row_type;
@@ -185,133 +186,6 @@ fn write_error_json(msg: &str) {
     push_json_str(&mut out, msg);
     out.push('}');
     set_result(out.into_bytes());
-}
-
-struct MinDegreeConstraint(usize);
-
-impl<B: Bits> Constraint<B> for MinDegreeConstraint {
-    fn name(&self) -> &str {
-        "min_degree"
-    }
-
-    fn penalty(&self, g: &Graph<B>) -> f64 {
-        let mut pen = 0.0;
-        for d in g.degrees() {
-            if d < self.0 {
-                pen += (self.0 - d) as f64;
-            }
-        }
-        pen
-    }
-
-    fn verify(&self, g: &Graph<B>) -> Certificate {
-        let min_d = g.degrees().into_iter().min().unwrap_or(0);
-        Certificate {
-            property: "min_degree".to_string(),
-            satisfied: min_d >= self.0,
-            evidence: format!("min_degree={min_d} (target >= {})", self.0),
-        }
-    }
-}
-
-struct MaxDiameterConstraint(usize);
-
-impl<B: Bits> Constraint<B> for MaxDiameterConstraint {
-    fn name(&self) -> &str {
-        "max_diameter"
-    }
-
-    fn penalty(&self, g: &Graph<B>) -> f64 {
-        match g.diameter() {
-            Some(d) if d <= self.0 => 0.0,
-            Some(d) => (d - self.0) as f64,
-            None => (g.n() as f64) + 5.0,
-        }
-    }
-
-    fn verify(&self, g: &Graph<B>) -> Certificate {
-        let d = g.diameter();
-        Certificate {
-            property: "max_diameter".to_string(),
-            satisfied: d.map_or(false, |v| v <= self.0),
-            evidence: match d {
-                Some(v) => format!("diameter={v} (target <= {})", self.0),
-                None => "disconnected".to_string(),
-            },
-        }
-    }
-}
-
-fn random_graph_with_edges<B: Bits>(n: usize, m: usize, rng: &mut Rng) -> Graph<B> {
-    let max_m = n.saturating_mul(n.saturating_sub(1)) / 2;
-    let target = m.min(max_m);
-    let mut g = Graph::empty(n);
-    if target == 0 || n < 2 {
-        return g;
-    }
-    if n > 128 && target <= max_m / 2 {
-        // Listing every pair would take a gigabyte at the largest sizes.
-        let mut added = 0;
-        while added < target {
-            let (u, v) = (rng.next_usize(n), rng.next_usize(n));
-            if u != v && !g.has_edge(u, v) {
-                g.add_edge(u, v);
-                added += 1;
-            }
-        }
-        return g;
-    }
-    let mut edges = Vec::with_capacity(max_m);
-    for u in 0..n {
-        for v in (u + 1)..n {
-            edges.push((u, v));
-        }
-    }
-    // Partial Fisher-Yates shuffle
-    for i in 0..target {
-        let j = i + rng.next_usize(edges.len() - i);
-        edges.swap(i, j);
-        let (u, v) = edges[i];
-        g.add_edge(u, v);
-    }
-    g
-}
-
-fn random_regular_start<B: Bits>(n: usize, k: usize, rng: &mut Rng) -> Option<Graph<B>> {
-    let mut g = regular_circulant(n, k)?;
-    if n < 4 || k == 0 || k >= n - 1 {
-        return Some(g);
-    }
-    // Perturb with random edge 2-switches so each restart explores a new basin.
-    let mut edges = Vec::with_capacity(g.m());
-    for u in 0..n {
-        for v in (u + 1)..n {
-            if g.has_edge(u, v) {
-                edges.push((u, v));
-            }
-        }
-    }
-    let num_e = edges.len();
-    if num_e < 2 {
-        return Some(g);
-    }
-    for _ in 0..(num_e * 2) {
-        let i = rng.next_usize(num_e);
-        let j = rng.next_usize(num_e);
-        if i == j {
-            continue;
-        }
-        let (u, v) = edges[i];
-        let (x, y) = edges[j];
-        if u == x || u == y || v == x || v == y {
-            continue;
-        }
-        if !g.has_edge(u, x) && !g.has_edge(v, y) && g.two_switch(u, v, x, y) {
-            edges[i] = (u.min(x), u.max(x));
-            edges[j] = (v.min(y), v.max(y));
-        }
-    }
-    Some(g)
 }
 
 /// Read the UTF-8 argument of an exported function, reporting a bad one as an error result.
@@ -850,11 +724,16 @@ fn build_spec(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Spec {
 
 /// Prove that no graph matches the request, if the direct rules or the theorems show it.
 fn check_request(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Option<SearchResult> {
+    check_feasibility_with(&build_spec(pr, conjuncts), &request_formulas(pr, conjuncts))
+}
+
+/// What a request asks for beside the fields of its [`Spec`].
+fn request_formulas(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Vec<Requirement> {
     let mut formulas: Vec<Requirement> = conjuncts.iter().map(|c| requirement(c.expr().clone())).collect();
     if let Some(d) = pr.min_deg {
         formulas.push(requirement(compare_property("min_degree", CmpOp::Ge, d as f64)));
     }
-    check_feasibility_with(&build_spec(pr, conjuncts), &formulas)
+    formulas
 }
 
 fn write_unsat_json(reason: &str, conflicting: &[String], derivation: &[String]) {
@@ -942,62 +821,34 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
         }
     };
 
-    // Run the exact mathematical impossibility propagator BEFORE spending any SA steps.
-    if let Some(SearchResult::Unsat {
-        reason,
-        conflicting,
-        derivation,
-    }) = check_request(&pr, &conjuncts)
-    {
-        write_unsat_json(&reason, &conflicting, &derivation);
-        return 1;
-    }
-
-    let ParsedRequest {
-        n,
-        regular,
-        target_m,
-        connected,
-        bridgeless,
-        triangle_free,
-        bipartite,
-        girth_min,
-        diam_max,
-        diam_eq,
-        min_deg,
-        max_deg,
-        max_iters,
-        restarts,
-        seed,
-        formulas: _,
-    } = pr;
-
+    let spec = build_spec(&pr, &conjuncts);
+    let formulas = request_formulas(&pr, &conjuncts);
     let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
-    if connected {
+    if pr.connected {
         constraints.push(Box::new(ConnectedConstraint));
     }
-    if bridgeless {
+    if pr.bridgeless {
         constraints.push(Box::new(BridgelessConstraint));
     }
-    if triangle_free {
+    if pr.triangle_free {
         constraints.push(Box::new(TriangleFreeConstraint));
     }
-    if bipartite {
+    if pr.bipartite {
         constraints.push(Box::new(BipartiteConstraint));
     }
-    if let Some(g) = girth_min {
+    if let Some(g) = pr.girth_min {
         constraints.push(Box::new(MinGirthConstraint(g)));
     }
-    if let Some(d) = diam_max {
+    if let Some(d) = pr.diam_max {
         constraints.push(Box::new(MaxDiameterConstraint(d)));
     }
-    if let Some(d) = diam_eq {
+    if let Some(d) = pr.diam_eq {
         constraints.push(Box::new(ExactDiameterConstraint(d)));
     }
-    if let Some(d) = min_deg {
+    if let Some(d) = pr.min_deg {
         constraints.push(Box::new(MinDegreeConstraint(d)));
     }
-    if let Some(d) = max_deg {
+    if let Some(d) = pr.max_deg {
         constraints.push(Box::new(MaxDegreeConstraint(d)));
     }
 
@@ -1006,81 +857,48 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
     }
     // A requested edge count is a requirement, not only the size of the starting graph. A requested
     // degree already fixes it.
-    if let (Some(m), None) = (target_m, regular) {
+    if let (Some(m), None) = (pr.target_m, pr.regular) {
         let size = FormulaConstraint::parse(&format!("size == {m}")).expect("size is a property");
         constraints.push(Box::new(size));
     }
 
     if constraints.is_empty() {
+        if let Some(SearchResult::Unsat { reason, conflicting, derivation }) = check_feasibility_with(&spec, &formulas) {
+            write_unsat_json(&reason, &conflicting, &derivation);
+            return 1;
+        }
         write_error_json("Add at least one constraint before synthesizing.");
         return 0;
     }
 
-    let preserve_degrees = regular.is_some();
-    let default_m = regular
-        .map(|k| (n * k) / 2)
-        .or(target_m)
-        .unwrap_or_else(|| (n * 3 / 2).max(n.saturating_sub(1)));
-
-    let mut best_res = None;
-    let mut best_pen = f64::INFINITY;
-    let mut total_iters = 0usize;
-    let mut restarts_used = 0usize;
-
-    for r in 0..restarts {
-        restarts_used += 1;
-        let run_seed = seed.wrapping_add((r as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let mut rng = Rng::new(run_seed);
-        let init = if let Some(k) = regular {
-            if r == 0 {
-                match regular_circulant(n, k) {
-                    Some(g) => g,
-                    None => {
-                        write_error_json(&format!("Could not initialize {k}-regular graph on n={n}"));
-                        return 0;
-                    }
-                }
-            } else {
-                match random_regular_start(n, k, &mut rng) {
-                    Some(g) => g,
-                    None => {
-                        write_error_json(&format!("Could not initialize {k}-regular graph on n={n}"));
-                        return 0;
-                    }
-                }
+    let answer = portfolio::find(&Query {
+        constraints: &constraints,
+        spec: &spec,
+        formulas: &formulas,
+        steps: pr.max_iters * pr.restarts,
+        seed: pr.seed,
+    });
+    let (found, graph, best_pen, total_iters, restarts_used) = match answer {
+        Answer::Found { graph, steps, runs } => (true, graph, 0.0, steps, runs),
+        Answer::NotFound { graph, penalty, steps, runs } => (false, graph, penalty, steps, runs),
+        Answer::Impossible(unsat) => {
+            if let SearchResult::Unsat { reason, conflicting, derivation } = unsat {
+                write_unsat_json(&reason, &conflicting, &derivation);
             }
-        } else {
-            random_graph_with_edges(n, default_m, &mut rng)
-        };
-
-        let res = solve_adaptive(init, &constraints, preserve_degrees, max_iters, run_seed);
-        total_iters += res.iterations;
-        let pen: f64 = constraints.iter().map(|c| c.penalty(&res.graph)).sum();
-        if res.found {
-            best_pen = 0.0;
-            best_res = Some(res);
-            break;
+            return 1;
         }
-        if pen < best_pen {
-            best_pen = pen;
-            best_res = Some(res);
-        }
-    }
-
-    let Some(res) = best_res else {
-        write_error_json("Solver did not produce a result.");
-        return 0;
     };
 
-    let sat_count = res.certificates.iter().filter(|c| c.satisfied).count();
-    let total_certs = res.certificates.len();
+    let certificates = verify_all(&graph, &constraints);
+    let sat_count = certificates.iter().filter(|c| c.satisfied).count();
+    let total_certs = certificates.len();
 
     let mut out = String::with_capacity(4096);
     use std::fmt::Write;
     out.push_str("{\"ok\":true,\"found\":");
-    out.push_str(if res.found { "true" } else { "false" });
+    out.push_str(if found { "true" } else { "false" });
     out.push_str(",\"graph6\":");
-    push_json_str(&mut out, &encode_graph6(&res.graph));
+    push_json_str(&mut out, &encode_graph6(&graph));
     let _ = write!(
         out,
         ",\"iterations\":{total_iters},\"restartsUsed\":{restarts_used},\"energy\":{best_pen:.6},\"satisfied\":{sat_count},\"total\":{total_certs}}}"
@@ -1092,6 +910,7 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builders::regular_circulant;
     use crate::registry::all_properties;
 
     fn call(f: unsafe extern "C" fn(*const u8, usize) -> i32, req: &str) -> (i32, String) {

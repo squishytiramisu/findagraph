@@ -1,0 +1,239 @@
+//! What a search knows about its current graph.
+//!
+//! The requirements of a query often need the same values: the diameter and the Wiener index both
+//! come from the distances, and one formula can name a property several times. [`Facts`] works out
+//! each value at most once per graph, and keeps counts of short cycles up to date from the edge that
+//! changed instead of counting again.
+
+use crate::bits::Bits;
+use crate::formula::Subject;
+use crate::cat::structure::Kind;
+use crate::graph::Graph;
+use crate::props_spectral_chem::{adjacency_value, laplacian_value};
+use crate::props_structural::{distance_stats, distance_value};
+use crate::registry::Source;
+use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
+use std::cell::{Cell, OnceCell, RefCell};
+
+/// Longest cycles that are counted from the edge that changed.
+const LONGEST: usize = 7;
+
+/// A property that the query uses, and its value on the current graph once it is known.
+struct Slot {
+    name: String,
+    source: Source,
+    value: Option<Option<f64>>,
+}
+
+/// Values of the current graph of a search. [`Facts::toggled`] must hear of every change.
+#[derive(Default)]
+pub struct Facts {
+    slots: RefCell<Vec<Slot>>,
+    adjacency: OnceCell<Vec<f64>>,
+    laplacian: OnceCell<Vec<f64>>,
+    distances: OnceCell<Option<(usize, usize, u64, f64)>>,
+    cycles: Cell<Cycles>,
+}
+
+/// Number of cycles of each length up to `longest`, or nothing if `longest` is 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cycles {
+    longest: usize,
+    count: [i64; LONGEST + 1],
+}
+
+/// Count the paths between `u` and `v` with 2 to `longest - 1` edges, by the length of the cycle
+/// that an edge between `u` and `v` closes. That edge must not be in the graph.
+fn closing_paths<B: Bits>(g: &Graph<B>, u: usize, v: usize, longest: usize) -> [i64; LONGEST + 1] {
+    fn extend<B: Bits>(g: &Graph<B>, at: usize, used: B, target: usize, length: usize, longest: usize, out: &mut [i64]) {
+        // `length` edges so far, so two more and the closing one make a cycle of `length + 3`.
+        out[length + 3] += i64::from((g.row(at) & g.row(target) & !used).count_ones());
+        if length + 4 > longest {
+            return;
+        }
+        let mut next = g.row(at) & !used;
+        while next != B::ZERO {
+            let w = next.trailing_zeros() as usize;
+            next.clear_lowest();
+            extend(g, w, used | B::bit(w), target, length + 1, longest, out);
+        }
+    }
+    let mut out = [0; LONGEST + 1];
+    extend(g, u, B::bit(u) | B::bit(v), v, 0, longest, &mut out);
+    out
+}
+
+/// Whether the edge between `u` and `v` lies on a cycle with at most `longest` edges.
+pub(crate) fn on_short_cycle<B: Bits>(g: &Graph<B>, u: usize, v: usize, longest: usize) -> bool {
+    let (mut near_u, mut near_v) = (g.row(u) & !B::bit(v), g.row(v) & !B::bit(u));
+    let grow = |set: B, avoid: B| {
+        let (mut out, mut rest) = (set, set);
+        while rest != B::ZERO {
+            out |= g.row(rest.trailing_zeros() as usize);
+            rest.clear_lowest();
+        }
+        out & !avoid
+    };
+    // The two sets together reach across cycles of length 3, 4, 5, ...
+    let mut length = 3;
+    while length <= longest {
+        if near_u & near_v != B::ZERO {
+            return true;
+        }
+        if length % 2 == 1 {
+            near_u = grow(near_u, B::bit(u) | B::bit(v));
+        } else {
+            near_v = grow(near_v, B::bit(u) | B::bit(v));
+        }
+        length += 1;
+    }
+    false
+}
+
+impl Facts {
+    /// Forget the values of the graph before the last change. Counts of cycles stay.
+    pub(crate) fn forget_values(&mut self) {
+        self.slots.get_mut().iter_mut().for_each(|s| s.value = None);
+        self.adjacency.take();
+        self.laplacian.take();
+        self.distances.take();
+    }
+
+    pub(crate) fn cycles(&self) -> Cycles {
+        self.cycles.get()
+    }
+
+    /// Put back the counts from before a change that was undone.
+    pub(crate) fn restore_cycles(&mut self, cycles: Cycles) {
+        self.cycles.set(cycles);
+    }
+
+    /// Update the counts for an edge that is about to be added or has just been removed.
+    pub(crate) fn toggled<B: Bits>(&mut self, g_without: &Graph<B>, u: usize, v: usize, added: bool) {
+        let cycles = self.cycles.get_mut();
+        if cycles.longest > 0 {
+            let change = closing_paths(g_without, u, v, cycles.longest);
+            for (count, change) in cycles.count.iter_mut().zip(change) {
+                *count += if added { change } else { -change };
+            }
+        }
+    }
+
+    /// Number of cycles with fewer than `girth` edges, or `None` if keeping count costs more than
+    /// looking at the whole graph.
+    pub(crate) fn short_cycles<B: Bits>(&self, g: &Graph<B>, girth: usize) -> Option<u64> {
+        let longest = girth.checked_sub(1).filter(|l| (3..=LONGEST).contains(l))?;
+        if self.cycles.get().longest < longest {
+            let degree = 2 * g.m() / g.n().max(1) + 1;
+            if degree.pow(longest as u32 - 3) > 64 * g.n() {
+                return None;
+            }
+            let mut cycles = Cycles { longest, count: [0; LONGEST + 1] };
+            let mut rest = g.clone();
+            // Take the graph apart edge by edge, counting the cycles that each edge breaks.
+            for (u, v) in g.edge_list() {
+                rest.remove_edge(u, v);
+                let broken = closing_paths(&rest, u, v, longest);
+                cycles.count.iter_mut().zip(broken).for_each(|(c, b)| *c += b);
+            }
+            self.cycles.set(cycles);
+        }
+        Some(self.cycles.get().count[3..=longest].iter().sum::<i64>() as u64)
+    }
+
+    fn work_out<B: Bits>(&self, g: &Graph<B>, name: &str, source: &Source) -> Option<f64> {
+        let shared = match source {
+            Source::Distances => {
+                Some(self.distances.get_or_init(|| distance_stats(g)).and_then(|d| distance_value(d, name)))
+            }
+            Source::Adjacency => {
+                Some(adjacency_value(self.adjacency.get_or_init(|| adjacency_spectrum(g)), name))
+            }
+            Source::Laplacian => {
+                Some(laplacian_value(g, self.laplacian.get_or_init(|| laplacian_spectrum(g)), name))
+            }
+            _ => None,
+        };
+        shared.unwrap_or_else(|| source.eval(g, name))
+    }
+
+    fn value<B: Bits>(&self, g: &Graph<B>, name: &str) -> Option<f64> {
+        let mut slots = self.slots.borrow_mut();
+        let i = slots.iter().position(|s| s.name == name).unwrap_or_else(|| {
+            slots.push(Slot { name: name.to_string(), source: Source::of(name), value: None });
+            slots.len() - 1
+        });
+        if let Some(value) = slots[i].value {
+            return value;
+        }
+        let value = self.work_out(g, name, &slots[i].source);
+        slots[i].value = Some(value);
+        value
+    }
+}
+
+/// A graph whose values come from [`Facts`]. Formulas are typed when they are parsed, so a name is
+/// only ever asked for as what it is.
+pub(crate) struct Watched<'a, B: Bits> {
+    pub graph: &'a Graph<B>,
+    pub facts: &'a Facts,
+}
+
+impl<B: Bits> Subject for Watched<'_, B> {
+    fn kind(&self) -> Kind {
+        Kind::Simple
+    }
+    fn num(&self, name: &str) -> Option<f64> {
+        self.facts.value(self.graph, name)
+    }
+    fn flag(&self, name: &str) -> Option<bool> {
+        self.facts.value(self.graph, name).map(|x| x == 1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builders::Rng;
+
+    #[test]
+    fn counts_and_values_stay_right_while_edges_change() {
+        let mut rng = Rng::new(5);
+        let n = 11;
+        let mut g: Graph<u128> = Graph::empty(n);
+        let mut facts = Facts::default();
+        assert_eq!(facts.short_cycles(&g, 8), Some(0));
+        for step in 0..400 {
+            let (u, v) = (rng.next_usize(n), rng.next_usize(n));
+            if u == v {
+                continue;
+            }
+            // Keep it sparse, or counting from scratch would be refused.
+            let added = !g.has_edge(u, v) && g.m() < 18;
+            if added {
+                facts.toggled(&g, u, v, true);
+                g.add_edge(u, v);
+            } else if g.remove_edge(u, v) {
+                facts.toggled(&g, u, v, false);
+            }
+            facts.forget_values();
+            let fresh = Facts::default();
+            assert_eq!(facts.short_cycles(&g, 8), fresh.short_cycles(&g, 8), "step {step}");
+            let shortest = g.girth().unwrap_or(usize::MAX);
+            for girth in 4..=8 {
+                assert_eq!(Facts::default().short_cycles(&g, girth) == Some(0), shortest >= girth);
+            }
+            for (a, b) in g.edge_list() {
+                let mut without = g.clone();
+                without.remove_edge(a, b);
+                let closes = closing_paths(&without, a, b, 7).iter().sum::<i64>() > 0;
+                assert_eq!(on_short_cycle(&g, a, b, 7), closes);
+            }
+            for name in ["diameter", "wiener_index", "spectral_radius", "energy", "algebraic_connectivity", "triangles"] {
+                let want = crate::registry::eval_num(&g, name);
+                assert_eq!(Watched { graph: &g, facts: &facts }.num(name), want, "{name}");
+                assert_eq!(Watched { graph: &g, facts: &facts }.num(name), want, "{name}, from memory");
+            }
+        }
+    }
+}
