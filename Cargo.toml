@@ -8,3 +8,7 @@ description = "Novel generative engine for synthesizing graphs matching arbitrar
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+
+[profile.release]
+# The web page downloads the release build, which is a quarter smaller without symbol names.
+strip = true

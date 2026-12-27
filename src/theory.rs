@@ -11,7 +11,7 @@
 use crate::bits::Bits;
 use crate::formula::{format_bool_expr, parse_formula, BoolExpr, CmpOp, Func, NumExpr};
 use crate::graph::Graph;
-use crate::registry::{all_properties, eval_bool, eval_num, property_kind, PropertyKind};
+use crate::registry::{eval_bool, eval_num, module_properties, property_kind, PropertyKind};
 use crate::theory_data::{RELATIONS, ROWS};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::OnceLock;
@@ -215,13 +215,32 @@ enum Cond {
     Any(Vec<Cond>),
 }
 
+/// Parameters of the compositional engine that theorems or relations mention. The others cannot
+/// contribute to a contradiction, so requirements about them are left out.
+const TRACKED: &[&str] = &[];
+
 fn names() -> &'static [&'static str] {
     static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
-    NAMES.get_or_init(all_properties)
+    NAMES.get_or_init(|| module_properties().chain(TRACKED.iter().copied()).collect())
+}
+
+fn is_tracked(e: &NumExpr) -> bool {
+    match e {
+        NumExpr::Lit(_) => true,
+        NumExpr::Prop(name) => names().contains(&name.as_str()),
+        NumExpr::Neg(a) => is_tracked(a),
+        NumExpr::Add(a, b)
+        | NumExpr::Sub(a, b)
+        | NumExpr::Mul(a, b)
+        | NumExpr::Div(a, b)
+        | NumExpr::Mod(a, b)
+        | NumExpr::Pow(a, b) => is_tracked(a) && is_tracked(b),
+        NumExpr::Call(_, args) => args.iter().all(is_tracked),
+    }
 }
 
 fn index_of(name: &str) -> usize {
-    names().iter().position(|n| *n == name).expect("parsed formulas only name registered properties")
+    names().iter().position(|n| *n == name).expect("only tracked properties are compiled")
 }
 
 /// A decimal with more than six places is taken as an approximation, within the tolerance that
@@ -273,6 +292,9 @@ fn compile(e: &BoolExpr, want: bool) -> Cond {
     };
     match e {
         BoolExpr::Lit(b) => Cond::Const(*b == want),
+        // Not knowing a condition weakens the query, whichever way it is wanted.
+        BoolExpr::BoolProp(name) if !names().contains(&name.as_str()) => Cond::Const(true),
+        BoolExpr::Cmp { lhs, rhs, .. } if !is_tracked(lhs) || !is_tracked(rhs) => Cond::Const(true),
         BoolExpr::BoolProp(name) => Cond::Prop(index_of(name), want),
         BoolExpr::Cmp { op, lhs, rhs } => {
             Cond::Cmp(if want { *op } else { op.negate() }, compile_num(lhs), compile_num(rhs))

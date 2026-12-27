@@ -5,12 +5,15 @@ use findagraph::cli::{format_result, parse_spec};
 use findagraph::conjecture::{find_formula_counterexample, find_min_n, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
 use findagraph::bits::Bits;
-use findagraph::formula::FormulaConstraint;
+use findagraph::cat::kind_search::{find_structure, KindQuery};
+use findagraph::cat::structure::{Kind, Structure};
+use findagraph::cat::{listed_name, parameters, resolve_for};
+use findagraph::formula::{parse_formula_for, FormulaConstraint, Subject};
 use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
 use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
-use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category};
+use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category, PropertyKind};
 use findagraph::schema::Spec;
 use findagraph::search::solve;
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
@@ -89,7 +92,7 @@ fn run_bench() {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Query error: {}", msg);
-    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --formula <n> <formula> | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
+    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
     std::process::exit(1);
 }
 
@@ -120,6 +123,69 @@ fn run_eval<B: Bits>(graph6: &str, raw_props: &str) {
         } else {
             usage_error(&format!("unknown or unsupported property '{prop}'"));
         }
+    }
+}
+
+/// Split a list at commas that are not inside parentheses, as in `num_colorings(line(G),3),size`.
+fn split_props(raw: &str) -> Vec<&str> {
+    let mut depth = 0;
+    raw.split(|c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .collect()
+}
+
+fn run_structure(text: &str, raw_props: &str) {
+    let s = Structure::parse(text).unwrap_or_else(|e| usage_error(&format!("invalid structure: {e}")));
+    for prop in split_props(raw_props) {
+        let (name, kind) = resolve_for(s.kind, prop).unwrap_or_else(|e| usage_error(&e));
+        let value = match kind {
+            PropertyKind::Numeric => s.num(&name).map(|x| x.to_string()),
+            PropertyKind::Boolean => s.flag(&name).map(|b| b.to_string()),
+        };
+        println!("{prop} = {}", value.as_deref().unwrap_or("undefined"));
+    }
+}
+
+fn run_find_kind(args: &[String]) {
+    let kind = Kind::from_name(&args[0]).unwrap_or_else(|| {
+        usage_error(&format!("unknown kind '{}'; use one of {}", args[0], Kind::ALL.map(Kind::name).join(", ")))
+    });
+    let n: usize = args[1].parse().unwrap_or_else(|_| usage_error("invalid <n> vertex count"));
+    require_vertex_count(n);
+    let is_option = |a: &&String| a.starts_with("labels=") || a.starts_with("cells=");
+    let formula: Vec<&str> = args[2..].iter().filter(|a| !is_option(a)).map(String::as_str).collect();
+    let formula = parse_formula_for(kind, &formula.join(" "))
+        .unwrap_or_else(|e| usage_error(&format!("invalid formula: {e}")));
+    let mut query = KindQuery::new(kind, n, formula);
+    for option in args[2..].iter().filter(is_option) {
+        if let Some(m) = option.strip_prefix("cells=") {
+            query.cells = Some(m.parse().unwrap_or_else(|_| usage_error("cells= needs a whole number")));
+        } else if let Some((lo, hi)) = option.strip_prefix("labels=").and_then(|r| r.split_once("..")) {
+            match (lo.parse(), hi.parse()) {
+                (Ok(lo), Ok(hi)) => query.labels = (lo, hi),
+                _ => usage_error("labels= needs two whole numbers, e.g. labels=0..3"),
+            }
+        } else {
+            usage_error("labels= needs a range, e.g. labels=0..3");
+        }
+    }
+    let res = find_structure(&query);
+    if let Some(reason) = &res.refusal {
+        println!("Status: NotSearched");
+        println!("Reason: {reason}");
+        return;
+    }
+    println!("Status: {}", if res.found { "Found" } else { "BudgetExhausted" });
+    println!("Iterations: {}", res.iterations);
+    println!("Structure: {}", res.structure);
+    println!("Certificates:");
+    for c in &res.certificates {
+        let tag = if c.satisfied { "PASS" } else { "FAIL" };
+        println!("  - [{tag}] {}: {}", c.property, c.evidence);
     }
 }
 
@@ -206,6 +272,15 @@ fn run() {
             }
         }
         println!("Total: {} properties", all_properties().len());
+        println!();
+        println!("Other kinds of graphs (--structure, --find-kind). Properties above apply to their simple graph.");
+        for kind in Kind::ALL.into_iter().filter(|&k| k != Kind::Simple) {
+            let own: Vec<_> = parameters().filter(|p| p.kind == kind).collect();
+            println!("[{}] ({})", kind.name(), own.len());
+            for p in own {
+                println!("  {}", listed_name(p));
+            }
+        }
         return;
     }
 
@@ -217,6 +292,22 @@ fn run() {
             .unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
         require_vertex_count(n);
         with_row_type!(n, B => run_eval::<B>(&args[1], &args[2..].join(",")));
+        return;
+    }
+
+    if args[0] == "--structure" {
+        if args.len() < 3 {
+            usage_error("--structure requires <structure> <prop1,prop2,...>");
+        }
+        run_structure(&args[1], &args[2..].join(","));
+        return;
+    }
+
+    if args[0] == "--find-kind" {
+        if args.len() < 4 {
+            usage_error("--find-kind requires <kind> <n> <formula>");
+        }
+        run_find_kind(&args[1..]);
         return;
     }
 

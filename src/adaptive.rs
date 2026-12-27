@@ -24,6 +24,11 @@ pub trait Constraint<B: Bits = u128> {
     fn name(&self) -> &str;
     fn penalty(&self, g: &Graph<B>) -> f64;
     fn verify(&self, g: &Graph<B>) -> Certificate;
+    /// Whether `penalty` takes long. The search then calls it only on graphs that satisfy all
+    /// other constraints.
+    fn costly(&self) -> bool {
+        false
+    }
 }
 
 /// Result returned by [`solve_adaptive`].
@@ -813,14 +818,27 @@ enum Move {
     },
 }
 
-fn eval_penalties<B: Bits>(g: &Graph<B>, constraints: &[Box<dyn Constraint<B>>], out: &mut [f64]) -> f64 {
-    let mut sum = 0.0_f64;
-    for (c, slot) in constraints.iter().zip(out.iter_mut()) {
-        let p = c.penalty(g);
-        *slot = p;
-        sum += p;
+/// Fill `out` with the penalties and return their sum. If a constraint that is quick to check
+/// fails, costly ones keep the value in `last`, or count as violated if that is 0.
+fn eval_penalties<B: Bits>(
+    g: &Graph<B>,
+    constraints: &[Box<dyn Constraint<B>>],
+    last: &[f64],
+    out: &mut [f64],
+) -> f64 {
+    let mut quick = 0.0_f64;
+    for (c, slot) in constraints.iter().zip(out.iter_mut()).filter(|(c, _)| !c.costly()) {
+        *slot = c.penalty(g);
+        quick += *slot;
     }
-    sum
+    for (i, c) in constraints.iter().enumerate().filter(|(_, c)| c.costly()) {
+        out[i] = match last[i] {
+            _ if quick == 0.0 => c.penalty(g),
+            0.0 => 1.0,
+            held => held,
+        };
+    }
+    out.iter().sum()
 }
 
 fn weighted_energy(penalties: &[f64], weights: &[f64]) -> f64 {
@@ -865,7 +883,7 @@ pub fn solve_adaptive<B: Bits>(
     let mut next_pen = vec![0.0_f64; k];
 
     let mut g = initial;
-    let mut cur_raw = eval_penalties(&g, constraints, &mut cur_pen);
+    let mut cur_raw = eval_penalties(&g, constraints, &vec![0.0; k], &mut cur_pen);
     if cur_raw == 0.0 {
         let certs = verify_all(&g, constraints);
         if certs.iter().all(|c| c.satisfied) {
@@ -988,7 +1006,7 @@ pub fn solve_adaptive<B: Bits>(
             None => continue,
         };
 
-        let next_raw = eval_penalties(&g, constraints, &mut next_pen);
+        let next_raw = eval_penalties(&g, constraints, &cur_pen, &mut next_pen);
         if next_raw == 0.0 {
             let certs = verify_all(&g, constraints);
             if certs.iter().all(|c| c.satisfied) {

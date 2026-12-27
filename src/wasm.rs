@@ -12,14 +12,15 @@ use crate::adaptive::{
     ExactDiameterConstraint, MaxDegreeConstraint, MinGirthConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{regular_circulant, Rng};
+use crate::cat::{evaluate_graph, parameter::Value};
 use crate::formula::{BoolExpr, CmpOp, FormulaConstraint, NumExpr};
 use crate::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
 use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use crate::propagator::check_feasibility_with;
-use crate::property_info::PROPERTY_INFO;
+use crate::property_info::property_info;
 use crate::registry::{
-    all_properties, eval_bool, eval_num, list_by_category, property_kind, PropertyKind,
+    eval_bool, eval_num, list_by_category, property_kind, resolve, PropertyKind,
 };
 use crate::schema::{Certificate, SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
@@ -94,6 +95,9 @@ impl<B: Bits> LoadedGraph for Graph<B> {
     fn property_json(&self, name: &str) -> String {
         if let Some(b) = eval_bool(self, name) {
             return b.to_string();
+        }
+        if evaluate_graph(self, name) == Some(Value::TooLarge) {
+            return "\"too large\"".to_string();
         }
         match eval_num(self, name) {
             Some(x) if x.is_finite() => x.to_string(),
@@ -306,7 +310,7 @@ fn with_loaded(f: impl FnOnce(&dyn LoadedGraph) -> Result<String, String>) -> i3
 pub extern "C" fn wasm_list_properties() -> i32 {
     let mut out = String::from("{\"ok\":true,\"value\":[");
     for (category, names) in list_by_category() {
-        for info in PROPERTY_INFO.iter().filter(|info| names.contains(&info.name)) {
+        for info in property_info().filter(|info| names.contains(&info.name)) {
             if !out.ends_with('[') {
                 out.push(',');
             }
@@ -344,10 +348,8 @@ pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
         return 0;
     };
     with_loaded(|g| {
-        if !all_properties().contains(&name) {
-            return Err(format!("unknown property '{name}'"));
-        }
-        Ok(format!("{{\"ok\":true,\"value\":{}}}", g.property_json(name)))
+        let (name, _) = resolve(name)?;
+        Ok(format!("{{\"ok\":true,\"value\":{}}}", g.property_json(&name)))
     })
 }
 
@@ -789,6 +791,7 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::all_properties;
 
     fn call(f: unsafe extern "C" fn(*const u8, usize) -> i32, req: &str) -> (i32, String) {
         let status = unsafe { f(req.as_ptr(), req.len()) };

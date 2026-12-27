@@ -5,8 +5,9 @@
 
 use crate::adaptive::Constraint;
 use crate::bits::Bits;
+use crate::cat::structure::{Kind, Structure};
 use crate::graph::Graph;
-use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
+use crate::registry::{eval_bool, eval_num, resolve, PropertyKind};
 use crate::schema::Certificate;
 
 /// Numeric expression AST over float/int literals and numeric property names.
@@ -158,6 +159,46 @@ pub enum BoolExpr {
     Not(Box<BoolExpr>),
     And(Box<BoolExpr>, Box<BoolExpr>),
     Or(Box<BoolExpr>, Box<BoolExpr>),
+}
+
+impl NumExpr {
+    /// Call `f` with the name of every property used.
+    pub fn visit_properties(&self, f: &mut dyn FnMut(&str)) {
+        match self {
+            NumExpr::Lit(_) => {}
+            NumExpr::Prop(name) => f(name),
+            NumExpr::Neg(a) => a.visit_properties(f),
+            NumExpr::Add(a, b)
+            | NumExpr::Sub(a, b)
+            | NumExpr::Mul(a, b)
+            | NumExpr::Div(a, b)
+            | NumExpr::Mod(a, b)
+            | NumExpr::Pow(a, b) => {
+                a.visit_properties(f);
+                b.visit_properties(f);
+            }
+            NumExpr::Call(_, args) => args.iter().for_each(|a| a.visit_properties(f)),
+        }
+    }
+}
+
+impl BoolExpr {
+    /// Call `f` with the name of every property used.
+    pub fn visit_properties(&self, f: &mut dyn FnMut(&str)) {
+        match self {
+            BoolExpr::Lit(_) => {}
+            BoolExpr::BoolProp(name) => f(name),
+            BoolExpr::Cmp { lhs, rhs, .. } => {
+                lhs.visit_properties(f);
+                rhs.visit_properties(f);
+            }
+            BoolExpr::Not(a) => a.visit_properties(f),
+            BoolExpr::Iff(a, b) | BoolExpr::And(a, b) | BoolExpr::Or(a, b) => {
+                a.visit_properties(f);
+                b.visit_properties(f);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -413,6 +454,8 @@ impl Expr {
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// What the formula is about, which decides the properties it can use.
+    kind: Kind,
 }
 
 impl Parser {
@@ -557,7 +600,7 @@ impl Parser {
                 if self.eat(&Token::LParen) {
                     self.parse_call(&name)
                 } else {
-                    property_expr(&name)
+                    property_expr(self.kind, &name)
                 }
             }
             Some(Token::LParen) => {
@@ -570,10 +613,25 @@ impl Parser {
         }
     }
 
+    /// A property with arguments, such as `num_colorings(line(G), 3)`, up to its closing bracket.
+    fn parse_applied(&mut self, name: &str) -> Result<Expr, String> {
+        if !ALIASES.iter().any(|(alias, _)| *alias == name) && !crate::cat::is_name(self.kind, name) {
+            return Err(format!("unknown function '{name}'"));
+        }
+        let mut text = format!("{name}(");
+        let mut depth = 1;
+        while depth > 0 {
+            let tok = self.next().ok_or("unclosed '('")?;
+            depth += i32::from(tok == Token::LParen) - i32::from(tok == Token::RParen);
+            text.push_str(&tok.to_string());
+        }
+        property_expr(self.kind, &text)
+    }
+
     fn parse_call(&mut self, name: &str) -> Result<Expr, String> {
         let Some(&(_, func, min_args, max_args)) = Func::TABLE.iter().find(|row| row.0 == name)
         else {
-            return Err(format!("unknown function '{name}'"));
+            return self.parse_applied(name);
         };
         let mut args = Vec::new();
         if self.peek() != Some(&Token::RParen) {
@@ -598,16 +656,56 @@ impl Parser {
     }
 }
 
-/// Resolve a property name or alias to a typed atom that holds the registered name.
-fn property_expr(name: &str) -> Result<Expr, String> {
-    let canonical = match ALIASES.iter().find(|(alias, _)| *alias == name) {
-        Some((_, target)) if property_kind(name).is_none() => target,
-        _ => name,
-    };
-    match property_kind(canonical) {
-        Some(PropertyKind::Numeric) => Ok(Expr::Num(NumExpr::Prop(canonical.to_string()))),
-        Some(PropertyKind::Boolean) => Ok(Expr::Bool(BoolExpr::BoolProp(canonical.to_string()))),
-        None => Err(unknown_property(name)),
+/// Resolve a property name or alias, with any arguments, to a typed atom that holds the canonical
+/// name.
+fn property_expr(kind: Kind, name: &str) -> Result<Expr, String> {
+    let base = name.split('(').next().unwrap_or(name);
+    let (canonical, value) = match ALIASES.iter().find(|(alias, _)| *alias == base) {
+        Some((_, target)) => resolve_for(kind, &format!("{target}{}", &name[base.len()..])),
+        None => resolve_for(kind, name),
+    }?;
+    Ok(match value {
+        PropertyKind::Numeric => Expr::Num(NumExpr::Prop(canonical)),
+        PropertyKind::Boolean => Expr::Bool(BoolExpr::BoolProp(canonical)),
+    })
+}
+
+/// [`resolve`] for structures of any kind.
+fn resolve_for(kind: Kind, name: &str) -> Result<(String, PropertyKind), String> {
+    if kind == Kind::Simple { resolve(name) } else { crate::cat::resolve_for(kind, name) }
+}
+
+/// What formulas are evaluated on.
+pub trait Subject {
+    /// Which properties formulas about it can use.
+    fn kind(&self) -> Kind;
+    /// The value of a numeric property, or `None` if it has none.
+    fn num(&self, name: &str) -> Option<f64>;
+    /// The value of a true-or-false property, or `None` if it has none.
+    fn flag(&self, name: &str) -> Option<bool>;
+}
+
+impl<B: Bits> Subject for Graph<B> {
+    fn kind(&self) -> Kind {
+        Kind::Simple
+    }
+    fn num(&self, name: &str) -> Option<f64> {
+        eval_num(self, name)
+    }
+    fn flag(&self, name: &str) -> Option<bool> {
+        eval_bool(self, name)
+    }
+}
+
+impl Subject for Structure {
+    fn kind(&self) -> Kind {
+        self.kind
+    }
+    fn num(&self, name: &str) -> Option<f64> {
+        crate::cat::structure_num(self, name)
+    }
+    fn flag(&self, name: &str) -> Option<bool> {
+        crate::cat::structure_flag(self, name)
     }
 }
 
@@ -636,11 +734,16 @@ fn bool_equality(a: BoolExpr, b: BoolExpr) -> BoolExpr {
 /// names. Errors that depend on the graph (division by zero, the diameter of a disconnected
 /// graph) are reported by [`eval_formula`].
 pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
+    parse_formula_for(Kind::Simple, input)
+}
+
+/// [`parse_formula`] with the properties of another kind of graph.
+pub fn parse_formula_for(kind: Kind, input: &str) -> Result<BoolExpr, String> {
     let tokens = tokenize(input)?;
     if tokens.is_empty() {
         return Err("empty formula".to_string());
     }
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser { tokens, pos: 0, kind };
     let expr = parser.parse_or()?;
     if let Some(tok) = parser.peek() {
         return Err(format!("unexpected '{tok}' after the end of the formula"));
@@ -648,25 +751,21 @@ pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
     expr.into_bool()
 }
 
-fn unknown_property(name: &str) -> String {
-    format!("unknown property '{name}'")
-}
-
 /// Explain why evaluating `name` as a `kind` property gave no value.
-fn missing_value(name: &str, kind: PropertyKind) -> String {
-    match property_kind(name) {
-        Some(actual) if actual == kind => format!("property '{name}' is undefined on this graph"),
-        Some(_) if kind == PropertyKind::Numeric => format!("property '{name}' is not numeric"),
-        Some(_) => format!("property '{name}' is not boolean"),
-        None => unknown_property(name),
+fn missing_value<S: Subject + ?Sized>(g: &S, name: &str, kind: PropertyKind) -> String {
+    match resolve_for(g.kind(), name) {
+        Ok((_, actual)) if actual == kind => format!("property '{name}' is undefined on this graph"),
+        Ok(_) if kind == PropertyKind::Numeric => format!("property '{name}' is not numeric"),
+        Ok(_) => format!("property '{name}' is not boolean"),
+        Err(e) => e,
     }
 }
 
-fn eval_num_expr<B: Bits>(g: &Graph<B>, expr: &NumExpr) -> Result<f64, String> {
+fn eval_num_expr<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, String> {
     match expr {
         NumExpr::Lit(x) => Ok(*x),
         NumExpr::Prop(name) => {
-            eval_num(g, name).ok_or_else(|| missing_value(name, PropertyKind::Numeric))
+            g.num(name).ok_or_else(|| missing_value(g, name, PropertyKind::Numeric))
         }
         NumExpr::Neg(inner) => Ok(-eval_num_expr(g, inner)?),
         NumExpr::Add(a, b) => Ok(eval_num_expr(g, a)? + eval_num_expr(g, b)?),
@@ -719,12 +818,12 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
 ///
 /// Returns `Err` when the truth value cannot be determined. An `&&` with a false side is
 /// false, and an `||` with a true side is true, even if the other side is undefined on `g`.
-pub fn eval_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> Result<bool, String> {
+pub fn eval_formula<S: Subject + ?Sized>(g: &S, expr: &BoolExpr) -> Result<bool, String> {
     match expr {
         BoolExpr::Lit(b) => Ok(*b),
         BoolExpr::Iff(a, b) => Ok(eval_formula(g, a)? == eval_formula(g, b)?),
         BoolExpr::BoolProp(name) => {
-            eval_bool(g, name).ok_or_else(|| missing_value(name, PropertyKind::Boolean))
+            g.flag(name).ok_or_else(|| missing_value(g, name, PropertyKind::Boolean))
         }
         BoolExpr::Cmp { op, lhs, rhs } => {
             let l = eval_num_expr(g, lhs)?;
@@ -754,7 +853,7 @@ pub fn eval_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> Result<bool, Stri
     }
 }
 
-fn penalty_cmp<B: Bits>(g: &Graph<B>, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -> f64 {
+fn penalty_cmp<S: Subject + ?Sized>(g: &S, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -> f64 {
     let (Ok(l), Ok(r)) = (eval_num_expr(g, lhs), eval_num_expr(g, rhs)) else {
         return 1e6;
     };
@@ -778,21 +877,21 @@ fn penalty_cmp<B: Bits>(g: &Graph<B>, op: CmpOp, lhs: &NumExpr, rhs: &NumExpr) -
 
 /// Smooth non-negative penalty for `expr` on `g`. Guaranteed `0.0` iff
 /// `eval_formula(g, expr) == Ok(true)`.
-pub fn penalty_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> f64 {
+pub fn penalty_formula<S: Subject + ?Sized>(g: &S, expr: &BoolExpr) -> f64 {
     match expr {
         BoolExpr::Lit(_) | BoolExpr::Iff(..) => match eval_formula(g, expr) {
             Ok(true) => 0.0,
             Ok(false) => 1.0,
             Err(_) => 1e6,
         },
-        BoolExpr::BoolProp(name) => match eval_bool(g, name) {
+        BoolExpr::BoolProp(name) => match g.flag(name) {
             Some(true) => 0.0,
             Some(false) => 1.0,
             None => 1e6,
         },
         BoolExpr::Cmp { op, lhs, rhs } => penalty_cmp(g, *op, lhs, rhs),
         BoolExpr::Not(inner) => match inner.as_ref() {
-            BoolExpr::BoolProp(name) => match eval_bool(g, name) {
+            BoolExpr::BoolProp(name) => match g.flag(name) {
                 Some(false) => 0.0,
                 Some(true) => 1.0,
                 None => 1e6,
@@ -815,15 +914,20 @@ pub fn penalty_formula<B: Bits>(g: &Graph<B>, expr: &BoolExpr) -> f64 {
 pub struct FormulaConstraint {
     source: String,
     expr: BoolExpr,
+    /// Whether it uses a property that takes long to evaluate.
+    costly: bool,
 }
 
 impl FormulaConstraint {
+    fn new(source: String, expr: BoolExpr) -> Self {
+        let mut costly = false;
+        expr.visit_properties(&mut |name| costly |= crate::cat::is_costly(name));
+        Self { source, expr, costly }
+    }
+
     pub fn parse(input: &str) -> Result<Self, String> {
         let expr = parse_formula(input)?;
-        Ok(Self {
-            source: input.trim().to_string(),
-            expr,
-        })
+        Ok(Self::new(input.trim().to_string(), expr))
     }
 
     /// Parse a formula and flatten top-level `&&` / `and` conjuncts into
@@ -835,10 +939,7 @@ impl FormulaConstraint {
         flatten_and(expr, &mut parts);
         Ok(parts
             .into_iter()
-            .map(|e| Self {
-                source: format_bool_expr(&e),
-                expr: e,
-            })
+            .map(|e| Self::new(format_bool_expr(&e), e))
             .collect())
     }
 
@@ -898,6 +999,10 @@ pub(crate) fn format_bool_expr(expr: &BoolExpr) -> String {
 }
 
 impl<B: Bits> Constraint<B> for FormulaConstraint {
+    fn costly(&self) -> bool {
+        self.costly
+    }
+
     fn name(&self) -> &str {
         &self.source
     }
@@ -1073,7 +1178,7 @@ mod tests {
             .collect();
         assert_eq!(web, ALIASES);
         for (alias, target) in ALIASES {
-            assert!(property_kind(target).is_some(), "{alias} -> {target}");
+            assert!(resolve(target).is_ok(), "{alias} -> {target}");
         }
 
         let presets: Vec<&str> = js

@@ -1,6 +1,7 @@
 //! What each registered property is called and means, for the web page and other front ends.
 
 /// Display text for one property.
+#[derive(Clone, Copy)]
 pub struct PropertyInfo {
     pub name: &'static str,
     pub label: &'static str,
@@ -19,7 +20,15 @@ const fn info(
 }
 
 /// One entry per registered property, in display order.
-pub const PROPERTY_INFO: &[PropertyInfo] = &[
+pub fn property_info() -> impl Iterator<Item = PropertyInfo> {
+    let compositional = crate::cat::parameters().filter(|p| p.kind == crate::cat::structure::Kind::Simple);
+    PROPERTY_INFO.iter().copied().chain(compositional.zip(crate::cat::simple_names()).map(|(p, name)| {
+        info(name, p.label, p.group, p.description)
+    }))
+}
+
+/// The properties of the `props_*` modules.
+const PROPERTY_INFO: &[PropertyInfo] = &[
     info("order", "Order", "Size & Density", "Number of vertices |V|."),
     info("size", "Size", "Size & Density", "Number of undirected edges |E|."),
     info("density", "Density", "Size & Density", "Edge density 2|E| / (|V|(|V|-1))."),

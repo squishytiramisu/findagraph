@@ -1,6 +1,7 @@
 pub mod adaptive;
 pub mod bits;
 pub mod builders;
+pub mod cat;
 pub mod cli;
 pub mod conjecture;
 pub mod cospectral;
