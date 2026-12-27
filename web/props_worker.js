@@ -1,7 +1,7 @@
 /**
  * Module worker that evaluates properties of one graph at a time with the Rust WASM engine.
  *   { type: 'init', module }  starts the engine from its compiled module, without a reply
- *   { type: 'load', graph6 }  replies  { type: 'idle' }, or { type: 'unavailable', error }
+ *   { type: 'load', graph }   replies  { type: 'idle' }, or { type: 'unavailable', error }
  *   { type: 'eval', jobs }    replies  { type: 'value', job, value } for each job in turn, then
  *                             { type: 'idle' }, which comes early if the jobs take long, or
  *                             { type: 'failed', error } about the first job without a value
@@ -35,7 +35,7 @@ self.onmessage = async ({ data }) => {
   let error;
   try {
     if (!(await ready)) error = getWasmError();
-    else error = loading ? wasmLoadGraph(data.graph6).error : evaluate(data.jobs);
+    else error = loading ? wasmLoadGraph(data.graph).error : evaluate(data.jobs);
   } catch (ex) {
     error = ex instanceof Error ? ex.message : String(ex);
   }

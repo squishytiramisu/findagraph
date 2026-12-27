@@ -735,7 +735,7 @@ fn acyclic<B: Bits>(adj: &[B]) -> usize {
     let edges = adj.iter().map(|row| row.count_ones() as usize).sum::<usize>() / 2;
     // Two classes with `a` and `b` vertices have at most `a + b - 1` edges between them.
     low = low.max(large_clique(&adj, n));
-    while (low - 1) * n < edges + low * (low - 1) / 2 {
+    while low < n && (low - 1) * n < edges + low * (low - 1) / 2 {
         low += 1;
     }
     (low..n).find(|&k| has_acyclic_coloring(&adj, k)).unwrap_or(n.max(low))
@@ -837,7 +837,8 @@ fn span<B: Bits>(adj: &[B]) -> usize {
     }
     let square: Vec<B> = (0..n).map(|v| near[v] & !B::bit(v)).collect();
     let most = adj.iter().map(|row| row.count_ones() as usize).max().unwrap_or(0);
-    let low = (chromatic(&square, 1, n) - 1).max(most + 1);
+    // A clique needs labels two apart.
+    let low = (chromatic(&square, 1, n) - 1).max(most + 1).max(2 * (large_clique(adj, n) - 1));
     (low..best).find(|&top| has_labeling(adj, &second, top)).unwrap_or(best)
 }
 
@@ -878,6 +879,9 @@ fn fewest_paths_in_complement<B: Bits>(adj: &[B]) -> usize {
         let piece = induced(&other, part);
         // Vertices with one neighbor are ends of paths.
         let ends = piece.iter().filter(|row| row.count_ones() == 1).count();
+        // Pairwise unjoined vertices follow each other on a path only with another vertex between.
+        let apart: Vec<B> = (0..piece.len()).map(|v| B::first(piece.len()) & !piece[v] & !B::bit(v)).collect();
+        let unjoined = (2 * large_clique(&apart, piece.len())).saturating_sub(piece.len());
         // `c` paths become one cycle through `c` new vertices that are joined to everything.
         let joined = |c: usize| {
             let size = piece.len() + c;
@@ -893,7 +897,7 @@ fn fewest_paths_in_complement<B: Bits>(adj: &[B]) -> usize {
                 crate::topology::is_hamiltonian(&g).is_some()
             })
         };
-        total += (ends.div_ceil(2).max(1)..piece.len()).find(|&c| joined(c)).unwrap_or(piece.len());
+        total += (ends.div_ceil(2).max(unjoined).max(1)..piece.len()).find(|&c| joined(c)).unwrap_or(piece.len());
     }
     total
 }
@@ -1419,6 +1423,17 @@ mod tests {
             let labels = (1..).find(|&k| some_labels(g.n, k, k, &apart)).unwrap();
             assert_eq!(labeling_span(&g, &[]), Value::Num(labels as f64 - 1.0), "{g:?}");
         }
+    }
+
+    #[test]
+    fn a_large_clique_with_a_sparse_part() {
+        // K7 and a 4-cycle sharing an edge: the clique goes first and leaves fewer than 7 vertices.
+        let clique = |k: usize| (0..k).flat_map(move |u| (u + 1..k).map(move |v| (u, v)));
+        let g = Structure::simple(9, clique(7).chain([(0, 7), (7, 8), (8, 1)]).collect::<Vec<_>>());
+        assert_eq!(acyclic_chromatic_number(&g, &[]), Value::Num(7.0));
+        // K9 with a path of 5 more vertices: the clique alone needs the labels 0, 2, ..., 16.
+        let g = Structure::simple(14, clique(9).chain((8..13).map(|v| (v, v + 1))).collect::<Vec<_>>());
+        assert_eq!(labeling_span(&g, &[]), Value::Num(16.0));
     }
 
     #[test]

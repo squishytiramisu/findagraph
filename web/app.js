@@ -1,13 +1,12 @@
 /**
  * findagraph interactive web workbench controller (Phase 2).
  * Pure ES module, zero external dependencies.
- * Integrates: engine, canvas, spectrum, 69 families, and formula parser. Every property value and
- * every search result comes from the Rust engine in `findagraph.wasm`.
+ * Connects the canvas, the charts, the families and the Kinds view. Every property value, formula
+ * and search result comes from the Rust engine in `findagraph.wasm`.
  */
 
 import {
   MAX_N,
-  complement,
   createGraph,
   decodeGraph6,
   degreeSequence,
@@ -27,40 +26,46 @@ import {
   getFamily,
 } from './families.js';
 import {
-  FORMULA_ALIASES,
-  FORMULA_PRESETS,
-  checkFormula,
-  evalFormula,
-  parseFormula,
-} from './formula.js';
-import {
   getWasmError,
   initWasm,
   isWasmReady,
+  wasmApplyConstruction,
   wasmCheckFeasibility,
+  wasmCheckFormula,
+  wasmEvalFormula,
   wasmListProperties,
+  wasmListVocabulary,
 } from './wasm_bridge.js';
-import { cancelWasmSearch, runWasmSearch } from './synth_client.js';
-import { SPECTRUM_JOBS, evaluateInBackground } from './props_client.js';
+import { fmtMs, fmtNum, valueText } from './format.js';
+import { attachSuggestions, formulaWords } from './formula_input.js';
+import { createKindsView } from './kinds.js';
+import { SPECTRUM_JOBS, createEvaluator } from './props_client.js';
+import {
+  applyProperty,
+  argumentFields,
+  argumentsOf,
+  renderPropertyList,
+  renderValue,
+  withNames,
+} from './props_view.js';
+import { createSearcher } from './synth_client.js';
 
 const $ = (id) => document.getElementById(id);
 
-/** Every property as `{ id, label, category, kind, group, desc }`; empty until the engine starts. */
+/** Every property as in `withNames(wasmListProperties())`; empty until the engine starts. */
 let properties = [];
 
 /** The entries of `properties` by id. */
 let propertyMap = new Map();
 
-/** Names of the engine's property categories. */
-const PROPERTY_CATEGORIES = {
-  structural: 'Structural',
-  spectral_chem: 'Spectral & Chem',
-  hard: 'Hard',
-  network: 'Network',
-  symmetry: 'Symmetry',
-  optimization: 'Trees & Covers',
-  classes: 'Classes & Modules',
-};
+/** What formulas can contain besides properties, from the engine. */
+let vocabulary = null;
+
+/** `formulaWords` for the suggestions, or null until the engine starts. */
+let words = null;
+
+const evaluate = createEvaluator();
+const searcher = createSearcher('simple');
 
 /** How long the page waits for new values before it shows placeholders, or partial results. */
 const REFRESH_MS = 100;
@@ -74,7 +79,9 @@ const MAX_LINK_GRAPH6 = 100000;
 const state = {
   graph: null,
   drawing: null,            // drawingData() of the graph
-  allProps: {},             // values for the current graph only
+  allProps: {},             // values for the current graph only, by name with arguments
+  draftProps: [],           // names that the formula being typed and the picker ask for
+  draftTimer: null,
   propStatus: {},           // job -> 'pending' | 'slow' | 'failed', for values not in allProps
   spectra: {},              // job -> eigenvalues
   analysis: null,           // background evaluation of the current graph
@@ -97,8 +104,8 @@ const state = {
   activeTab: 'properties',
   activeView: 'synthesize',
   selectedVertex: null,
-  activeFormulas: [],       // { id, src, ast, ok, value, penalty, error }
-  activePropConstraints: [], // { uid, propId, label, kind, op, target }
+  activeFormulas: [],       // { uid, src, properties }
+  activePropConstraints: [], // { uid, propId, label, kind, op, target }, propId with arguments
   familyCategory: 'all',
   proofsModule: 'all',
   uidCounter: 1,
@@ -106,9 +113,10 @@ const state = {
 };
 
 let canvasCtrl = null;
+let kindsView = null;
 
-/** Value cells of the rendered property rows, by property id. */
-const propCells = new Map();
+/** Value cells of the rendered property rows, by property. */
+let propCells = new Map();
 
 function showToast(message, durationMs = 2000) {
   const el = $('toast');
@@ -120,21 +128,6 @@ function showToast(message, durationMs = 2000) {
     el.hidden = true;
     state.toastTimer = null;
   }, durationMs);
-}
-
-function fmtNum(val, digits = 3) {
-  if (val === Infinity) return '∞';
-  if (val === -Infinity) return '-∞';
-  if (val === null || val === undefined || Number.isNaN(val)) return '—';
-  if (typeof val === 'boolean') return val ? 'true' : 'false';
-  if (typeof val === 'number') {
-    // Counts past 2^53 are rounded to the nearest number that JavaScript can hold.
-    if (Math.abs(val) > Number.MAX_SAFE_INTEGER) return `≈ ${val.toExponential(digits)}`;
-    if (Number.isInteger(val)) return String(val);
-    const cleaned = Math.abs(val) < 1e-10 ? 0 : val;
-    return cleaned.toFixed(digits).replace(/(\.\d+?)0+$/, '$1').replace(/\.0$/, '');
-  }
-  return String(val);
 }
 
 function fmtEig(val) {
@@ -229,23 +222,40 @@ const BASE_CONSTRAINT_PROPS = {
 function certificateProps() {
   return new Set([
     ...Object.keys(readConstraintsFromForm()).flatMap((key) => BASE_CONSTRAINT_PROPS[key] ?? []),
-    ...state.activeFormulas.flatMap((f) => formulaProps(f.src)),
+    ...state.activeFormulas.flatMap((f) => f.properties),
     ...state.activePropConstraints.map((c) => c.propId),
   ]);
 }
 
 /** Every value to compute, starting with what is on display and ending with the slowest. */
 function analysisJobs() {
-  const ids = properties.map((p) => p.id);
-  const isHard = (id) => propertyMap.get(id).category === 'hard';
   return [
     ...new Set([
-      ...[...certificateProps()].filter((id) => propertyMap.has(id)),
-      ...ids.filter((id) => !isHard(id)),
+      ...certificateProps(),
+      ...state.draftProps,
+      ...properties.filter((p) => !p.slow).map((p) => p.name),
       ...Object.values(SPECTRUM_JOBS),
-      ...ids,
+      ...properties.map((p) => p.name),
     ]),
   ];
+}
+
+/** Compute values that are not on the list yet, such as those with other arguments. */
+function requestValues(names) {
+  const missing = names.filter((name) => !(name in state.allProps) && !(name in state.propStatus));
+  if (missing.length === 0 || !state.analysis) return;
+  for (const name of missing) state.propStatus[name] = 'pending';
+  state.analysis.add(missing);
+}
+
+/** `requestValues` for names that change while typing, after a short pause. */
+function requestDraftValues(names) {
+  state.draftProps = names;
+  clearTimeout(state.draftTimer);
+  state.draftTimer = setTimeout(() => {
+    requestValues(names);
+    updateFormulaStatus();
+  }, 250);
 }
 
 /**
@@ -272,7 +282,7 @@ function analyzeGraph() {
   for (const job of jobs) state.propStatus[job] = 'pending';
   const forCertificate = certificateProps();
 
-  state.analysis = evaluateInBackground(state.drawing.graph6, jobs, {
+  state.analysis = evaluate({ graph6: state.drawing.graph6 }, jobs, {
     onResult(job, status, value) {
       if (status !== 'done') {
         state.propStatus[job] = status;
@@ -298,8 +308,9 @@ function refreshAnalysis() {
   state.analysisRefresh = null;
   state.outdatedSince = null;
   renderSummary();
-  for (const [id, cell] of propCells) renderPropValue(cell, id);
+  for (const [p, cell] of propCells) fillPropCell(cell, p);
   refreshCertificate();
+  syncPropConstraintValue();
   if (state.activeTab === 'spectrum') renderActiveCharts();
 }
 
@@ -309,26 +320,24 @@ function refreshCertificate() {
   if (!editing) updateCertificatePanel();
 }
 
-const STATUS_TEXT = { pending: '…', slow: 'slow', failed: 'n/a' };
-
 /** Text for a property of the current graph: its value, or a placeholder while there is none. */
 function propText(id, digits) {
-  const status = STATUS_TEXT[state.propStatus[id]];
-  if (status) return status;
   const val = state.allProps[id];
   // The diameter of a disconnected graph is undefined as a property.
-  if (id === 'diameter' && val === null) return '∞';
-  return fmtNum(val, digits);
+  return valueText(id === 'diameter' && val === null ? Infinity : val, state.propStatus[id], digits);
 }
 
-/** Ids of the properties that `src` mentions. */
-function formulaProps(src) {
-  return parseFormula(src).variables.map((v) => FORMULA_ALIASES[v] ?? v);
+/** Evaluate a formula with the values known so far. `unknown` is set if it may still change. */
+function evalFormula(src) {
+  if (!isWasmReady()) return { ok: false, unknown: true, error: engineMissingMessage() };
+  return wasmEvalFormula('simple', src, state.allProps, state.propStatus);
 }
 
-/** Whether `src` depends on a property that has no value yet. */
-function formulaIsUnresolved(src) {
-  return !isWasmReady() || formulaProps(src).some((id) => id in state.propStatus);
+/** Whether a condition holds, or null while that is unknown. */
+function holds(src) {
+  const ev = evalFormula(src);
+  if (ev.ok) return ev.value === true;
+  return ev.unknown ? null : false;
 }
 
 function retryProperty(job) {
@@ -449,7 +458,7 @@ function handleGraph6Load() {
 }
 
 function setView(view) {
-  const valid = ['synthesize', 'inspect', 'families', 'proofs'].includes(view) ? view : 'synthesize';
+  const valid = ['synthesize', 'inspect', 'kinds', 'families', 'proofs'].includes(view) ? view : 'synthesize';
   state.activeView = valid;
   document.body.dataset.view = valid;
 
@@ -465,7 +474,9 @@ function setView(view) {
   const workbench = $('view-workbench');
   const families = $('view-families');
   const proofs = $('view-proofs');
-  if (workbench) workbench.hidden = valid === 'proofs' || valid === 'families';
+  if (workbench) workbench.hidden = valid !== 'synthesize' && valid !== 'inspect';
+  $('view-kinds').hidden = valid !== 'kinds';
+  if (valid === 'kinds') kindsView.show();
   if (families) families.hidden = valid !== 'families';
   if (proofs) proofs.hidden = valid !== 'proofs';
 
@@ -511,28 +522,75 @@ function populateFormulaPresets() {
   placeholder.textContent = 'Presets…';
   sel.appendChild(placeholder);
 
-  for (const p of FORMULA_PRESETS) {
+  for (const p of vocabulary.presets) {
     const opt = document.createElement('option');
     opt.value = p.formula;
     opt.textContent = p.label;
-    opt.title = p.description;
+    opt.title = p.desc;
     sel.appendChild(opt);
   }
 }
 
-/** Parse `src` and check its property names and types. Adds `type` to the parser's result. */
-function parseCheckedFormula(src) {
-  const parsed = parseFormula(src);
-  if (!parsed.ok) return parsed;
-  if (!isWasmReady()) return { ...parsed, ok: false, error: engineMissingMessage() };
-  return { ...parsed, ...checkFormula(parsed.ast, (id) => propertyMap.get(id)?.kind) };
+/** Fill the lists of constructions of the current graph. */
+function populateConstructions() {
+  const options = () => vocabulary.constructions.map((c) => {
+    const opt = new Option(`${c.name}(G)`, c.name);
+    opt.title = c.desc;
+    return opt;
+  });
+  $('construction-select')?.replaceChildren(...options());
+  $('prop-constraint-of')?.replaceChildren(new Option('G', ''), ...options());
+  updateConstructionHint();
 }
 
-/** Like `parseCheckedFormula`, for a formula used as a constraint: a bare number is an error. */
-function parseConstraintFormula(src) {
-  const parsed = parseCheckedFormula(src);
-  if (!parsed.ok || parsed.type === 'bool') return parsed;
-  return { ...parsed, ok: false, error: `Compare it with something, e.g. ${src} >= 1` };
+function updateConstructionHint() {
+  const chosen = vocabulary?.constructions.find((c) => c.name === $('construction-select')?.value);
+  const hint = $('construction-hint');
+  if (hint) hint.textContent = chosen ? `${chosen.name}(G): ${chosen.desc}.` : '';
+}
+
+/** Replace the current graph by a construction of it. */
+function applyConstruction() {
+  const name = $('construction-select')?.value;
+  if (!state.graph || !name) return;
+  const res = wasmApplyConstruction(name, state.drawing.graph6);
+  if (!res.ok) {
+    showToast(res.error, 3200);
+    return;
+  }
+  stopSynthesizer();
+  const g = decodeGraph6(res.graph6);
+  // The complement and the square keep the vertices.
+  const sameVertices = name === 'complement' || name === 'square';
+  setGraph(g, {
+    name: `${name}(${state.name})`,
+    sourceId: '',
+    preservePositions: sameVertices,
+    relayout: !sameVertices,
+    layout: sameVertices ? undefined : 'auto',
+    updateHash: true,
+  });
+  if (!sameVertices) setLayoutButtonState('auto');
+}
+
+function checkFormula(src) {
+  return isWasmReady() ? wasmCheckFormula('simple', src) : { ok: false, error: engineMissingMessage() };
+}
+
+/** Like `checkFormula`, for a formula used as a constraint: a bare number is an error. */
+function checkConstraintFormula(src) {
+  const check = checkFormula(src);
+  return check.ok && check.hint ? { ok: false, error: check.hint } : check;
+}
+
+/** Ask for the values that the formula being typed and the picked property need. */
+function updateDrafts() {
+  const raw = $('formula-input')?.value.trim();
+  const picked = pickedProperty();
+  requestDraftValues([
+    ...((raw && checkFormula(raw).properties) || []),
+    ...(picked?.ok ? [picked.name] : []),
+  ]);
 }
 
 function updateFormulaStatus() {
@@ -545,21 +603,10 @@ function updateFormulaStatus() {
     status.textContent = 'No formula';
     return;
   }
-  const parsed = parseCheckedFormula(raw);
-  if (!parsed.ok) {
-    status.dataset.state = 'error';
-    status.textContent = parsed.error || 'Parse error';
-    return;
-  }
-  const ev = evalFormula(parsed.ast, state.allProps);
-  if (!ev.ok && formulaIsUnresolved(raw)) {
-    status.dataset.state = 'idle';
-    status.textContent = 'Waiting for property values';
-    return;
-  }
+  const ev = evalFormula(raw);
   if (!ev.ok) {
-    status.dataset.state = 'error';
-    status.textContent = ev.error || 'Evaluation error';
+    status.dataset.state = ev.unknown ? 'idle' : 'error';
+    status.textContent = ev.error;
     return;
   }
   if (ev.type === 'bool') {
@@ -575,7 +622,7 @@ function addActiveFormula() {
   const input = $('formula-input');
   const raw = (input?.value || '').trim();
   if (!raw) return;
-  const parsed = parseConstraintFormula(raw);
+  const parsed = checkConstraintFormula(raw);
   if (!parsed.ok) {
     updateFormulaStatus();
     showToast(parsed.error || 'Invalid formula', 2600);
@@ -584,8 +631,9 @@ function addActiveFormula() {
   state.activeFormulas.push({
     uid: state.uidCounter++,
     src: raw,
-    ast: parsed.ast,
+    properties: parsed.properties,
   });
+  requestValues(parsed.properties);
   if (input) input.value = '';
   updateFormulaStatus();
   renderActiveFormulaPills();
@@ -598,12 +646,10 @@ function renderActiveFormulaPills() {
   if (!list) return;
   list.replaceChildren();
   for (const f of state.activeFormulas) {
-    const ev = evalFormula(f.ast, state.allProps);
-    const ok = ev.ok && (ev.type === 'bool' ? Boolean(ev.value) : true);
+    const ok = holds(f.src);
     const pill = document.createElement('div');
     pill.className = 'active-pill active-pill-editable';
-    const unresolved = !ev.ok && formulaIsUnresolved(f.src);
-    pill.dataset.ok = unresolved ? 'unknown' : String(ok);
+    pill.dataset.ok = okLabel(ok, 'true', 'false', 'unknown');
 
     if (f.editing) {
       const inp = document.createElement('input');
@@ -620,14 +666,15 @@ function renderActiveFormulaPills() {
           renderActiveFormulaPills();
           return;
         }
-        const parsed = parseConstraintFormula(nextSrc);
+        const parsed = checkConstraintFormula(nextSrc);
         if (!parsed.ok) {
           showToast(parsed.error || 'Invalid formula', 2400);
           inp.focus();
           return;
         }
         f.src = nextSrc;
-        f.ast = parsed.ast;
+        f.properties = parsed.properties;
+        requestValues(parsed.properties);
         f.editing = false;
         renderActiveFormulaPills();
         updateCertificatePanel();
@@ -669,7 +716,8 @@ function renderActiveFormulaPills() {
 
     const badge = document.createElement('span');
     badge.className = 'active-pill-badge';
-    badge.textContent = unresolved ? '?' : !ev.ok ? 'ERR' : ev.type === 'bool' ? (ev.value ? 'PASS' : 'FAIL') : fmtNum(ev.value, 2);
+    badge.textContent = okLabel(ok, 'PASS', 'FAIL', '?');
+    if (ok !== true) badge.title = evalFormula(f.src).error ?? '';
 
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
@@ -700,46 +748,67 @@ function renderActiveFormulaPills() {
   }
 }
 
-/** List the categories, with their sizes, in the two category filters. */
-function populatePropCategories() {
+/** List the groups of properties, with their sizes, in the two filters. */
+function populatePropGroups() {
+  const sizes = new Map();
+  for (const p of properties) sizes.set(p.group, (sizes.get(p.group) ?? 0) + 1);
   for (const id of ['prop-constraint-cat', 'props-cat-filter']) {
-    const first = $(id)?.options[0];
-    if (!first) continue;
-    first.textContent = `All (${properties.length})`;
-    const options = [...new Set(properties.map((p) => p.category))].map((cat) => {
-      const size = properties.filter((p) => p.category === cat).length;
-      return new Option(`${PROPERTY_CATEGORIES[cat] ?? cat} (${size})`, cat);
-    });
-    first.after(...options);
+    const sel = $(id);
+    if (!sel) continue;
+    sel.options[0].textContent = `All (${properties.length})`;
+    sel.append(...[...sizes].map(([group, size]) => new Option(`${group} (${size})`, group)));
   }
 }
 
+/** Whether a property is in the chosen group and matches the search text. */
+function matchesFilter(p, group, query) {
+  if (group !== 'all' && p.group !== group) return false;
+  return !query || `${p.name} ${p.label} ${p.group} ${p.desc}`.toLowerCase().includes(query);
+}
+
 function populatePropConstraintPicker() {
-  const cat = $('prop-constraint-cat')?.value || 'all';
+  const group = $('prop-constraint-cat')?.value || 'all';
   const query = ($('prop-constraint-search')?.value || '').trim().toLowerCase();
   const picker = $('prop-constraint-picker');
   if (!picker) return;
 
   const prev = picker.value;
-  picker.replaceChildren();
-
-  const filtered = properties.filter((p) => {
-    if (cat !== 'all' && p.category !== cat) return false;
-    if (query && !p.id.toLowerCase().includes(query) && !p.label.toLowerCase().includes(query)) return false;
-    return true;
-  });
-
-  for (const p of filtered) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = `${p.label} (${p.id})`;
-    picker.appendChild(opt);
-  }
-
-  if (filtered.some((p) => p.id === prev)) {
-    picker.value = prev;
-  }
+  const filtered = properties.filter((p) => matchesFilter(p, group, query));
+  picker.replaceChildren(...filtered.map((p) => new Option(`${p.label} (${p.base})`, p.id)));
+  if (filtered.some((p) => p.id === prev)) picker.value = prev;
+  if (picker.value !== prev || !picker.dataset.shown) renderPickerArguments();
   syncPropConstraintOpUI();
+}
+
+/** Arguments chosen for the property in the picker. */
+let pickerArguments = [];
+
+/** Show fields for what the picked property takes in parentheses. */
+function renderPickerArguments() {
+  const picker = $('prop-constraint-picker');
+  const box = $('prop-constraint-args');
+  const p = propertyMap.get(picker?.value);
+  if (!box) return;
+  picker.dataset.shown = p?.id ?? '';
+  pickerArguments = p ? argumentsOf(p) : [];
+  box.hidden = !p?.args.length;
+  if (box.hidden) return;
+  box.replaceChildren(
+    argumentFields(p, pickerArguments, (values) => {
+      const res = applyProperty('simple', p, values, $('prop-constraint-of')?.value);
+      if (!res.ok) return res.error;
+      pickerArguments = values;
+      updateDrafts();
+      syncPropConstraintValue();
+      return null;
+    }),
+  );
+}
+
+/** The picked property with its arguments and construction: `{ ok, name, error }`. */
+function pickedProperty() {
+  const p = propertyMap.get($('prop-constraint-picker')?.value);
+  return p && applyProperty('simple', p, pickerArguments, $('prop-constraint-of')?.value);
 }
 
 function syncPropConstraintOpUI() {
@@ -781,88 +850,66 @@ function syncPropConstraintOpUI() {
   } else {
     valInput.disabled = false;
     valInput.placeholder = 'val';
-    const curVal = state.allProps[meta.id];
-    const propChanged = valInput.dataset.propId !== meta.id;
-    if ((propChanged || valInput.value === '') && typeof curVal === 'number' && Number.isFinite(curVal)) {
-      valInput.value = fmtNum(curVal, 2);
-      valInput.dataset.propId = meta.id;
-    }
   }
+  syncPropConstraintValue();
 }
 
-function evalPropConstraint(c, propsMap) {
-  const actual = propsMap[c.propId];
-  if (actual === undefined) {
-    return { ok: null, actual: '?' };
-  }
-  if (actual === null) return { ok: false, actual: '—' };
-  if (c.kind === 'bool') {
-    const want = c.op === 'true';
-    const ok = Boolean(actual) === want;
-    return { ok, actual: String(Boolean(actual)) };
-  }
-  const num = Number(actual);
-  const tgt = Number(c.target);
-  if (Number.isNaN(num) || Number.isNaN(tgt)) return { ok: false, actual: fmtNum(actual) };
-  let ok = false;
-  switch (c.op) {
-    case '==': ok = num === tgt || Math.abs(num - tgt) < 1e-6; break;
-    case '!=': ok = !(num === tgt || Math.abs(num - tgt) < 1e-6); break;
-    case '<': ok = num < tgt - 1e-9; break;
-    case '<=': ok = num <= tgt + 1e-6; break;
-    case '>': ok = num > tgt + 1e-9; break;
-    case '>=': ok = num >= tgt - 1e-6; break;
-  }
-  return { ok, actual: fmtNum(num, 3) };
-}
-
-function addActivePropConstraint(propIdOverride = null) {
-  const picker = $('prop-constraint-picker');
-  const opSel = $('prop-constraint-op');
+/** Offer the current value of the picked property, once for each property. */
+function syncPropConstraintValue() {
   const valInput = $('prop-constraint-val');
-  const propId = propIdOverride || picker?.value;
-  if (!propId) return;
-  const meta = propertyMap.get(propId);
-  if (!meta) return;
+  if (!valInput || valInput.disabled || document.activeElement === valInput) return;
+  const name = pickedProperty()?.name;
+  const current = state.allProps[name];
+  if (valInput.dataset.propId === name && valInput.value !== '') return;
+  const usable = typeof current === 'number' && Number.isFinite(current);
+  valInput.value = usable ? fmtNum(current, 2) : '';
+  valInput.dataset.propId = usable ? name : '';
+}
 
-  // A value is missing while it is being computed, and null when it is undefined for this graph.
-  if (propIdOverride !== null && (state.allProps[propId] ?? null) === null) {
-    showToast(`${propId} has no value to use`, 2200);
+function evalPropConstraint(c) {
+  return { ok: holds(propConstraintToFormula(c)), actual: propText(c.propId, 3) };
+}
+
+/** Add the constraint in the picker, or that `property` keeps its current value. */
+function addActivePropConstraint(property = null) {
+  const meta = property ?? propertyMap.get($('prop-constraint-picker')?.value);
+  if (!meta) return;
+  const picked = property ? { ok: true, name: property.name } : pickedProperty();
+  if (!picked.ok) {
+    showToast(picked.error, 2600);
+    return;
+  }
+  const current = state.allProps[picked.name];
+  const isBool = meta.kind === 'bool';
+  if (property && typeof current !== (isBool ? 'boolean' : 'number')) {
+    showToast(`${picked.name} has no value to use`, 2200);
     return;
   }
 
-  let op = propIdOverride !== null
-    ? (meta.kind === 'bool' ? (state.allProps[propId] ? 'true' : 'false') : '==')
-    : (opSel?.value || (meta.kind === 'bool' ? 'true' : '=='));
-  let target = undefined;
-  if (meta.kind === 'bool') {
-    if (op !== 'true' && op !== 'false') {
-      op = state.allProps[propId] ? 'true' : 'false';
-    }
-  } else {
-    if (op === 'true' || op === 'false') op = '==';
-    const raw = propIdOverride !== null ? state.allProps[propId] : Number(valInput?.value);
-    if (!Number.isFinite(Number(raw))) {
+  const op = property ? (isBool ? String(current) : '==') : $('prop-constraint-op')?.value;
+  let target;
+  if (!isBool) {
+    const raw = property ? current : $('prop-constraint-val')?.value.trim();
+    target = Number(raw);
+    if (raw === '' || !Number.isFinite(target)) {
       showToast('Enter a numeric threshold value', 2200);
       return;
     }
-    target = Number(raw);
   }
 
   state.activePropConstraints.push({
     uid: state.uidCounter++,
-    propId: meta.id,
+    propId: picked.name,
     label: meta.label,
     kind: meta.kind,
     op,
     target,
   });
+  requestValues([picked.name]);
   renderActivePropConstraintPills();
   updateCertificatePanel();
   runLiveFeasibilityCheck();
-  if (propIdOverride !== null) {
-    showToast(`Constrained ${meta.id}`);
-  }
+  if (property) showToast(`Constrained ${picked.name}`);
 }
 
 /** Pick a label for a check, whose `ok` is null while the outcome is unknown. */
@@ -875,7 +922,7 @@ function renderActivePropConstraintPills() {
   if (!list) return;
   list.replaceChildren();
   for (const c of state.activePropConstraints) {
-    const res = evalPropConstraint(c, state.allProps);
+    const res = evalPropConstraint(c);
     const pill = document.createElement('div');
     pill.className = 'active-pill active-pill-editable';
     pill.dataset.ok = okLabel(res.ok, 'true', 'false', 'unknown');
@@ -1041,7 +1088,7 @@ function setSynthStatus(stateKey, text, iter = 0, energy = null, best = null) {
 }
 
 function stopSynthesizer() {
-  if (cancelWasmSearch()) {
+  if (searcher.cancel()) {
     // The WASM solver reports nothing until it finishes, so the current graph stays.
     setSynthStatus('idle', 'Stopped', 0, null, null);
   }
@@ -1135,11 +1182,16 @@ async function startEngine() {
     showEngineError(getWasmError());
     return;
   }
-  properties = wasmListProperties();
+  vocabulary = wasmListVocabulary();
+  properties = withNames(wasmListProperties());
+  words = formulaWords(properties, vocabulary);
   propertyMap = new Map(properties.map((p) => [p.id, p]));
   updateEngineBadge('wasm', 'WASM', 'Running the Rust engine, findagraph.wasm');
-  populatePropCategories();
+  populateFormulaPresets();
+  populateConstructions();
+  populatePropGroups();
   populatePropConstraintPicker();
+  kindsView.start();
   updateFormulaStatus();
   analyzeGraph();
   renderPropsRegistry();
@@ -1386,7 +1438,7 @@ async function startWasmSynthesizer(spec, cfg) {
 
   let outcome;
   try {
-    outcome = await runWasmSearch(buildWasmSynthRequest(spec, cfg));
+    outcome = await searcher.run(buildWasmSynthRequest(spec, cfg));
   } catch (ex) {
     outcome = { res: { ok: false, error: ex instanceof Error ? ex.message : String(ex) }, elapsedMs: 0 };
   }
@@ -1403,7 +1455,7 @@ async function startWasmSynthesizer(spec, cfg) {
   }
 
   if (res.unsat) {
-    const msLabel = elapsedMs < 1 ? `${elapsedMs.toFixed(2)} ms` : `${elapsedMs.toFixed(1)} ms`;
+    const msLabel = fmtMs(elapsedMs);
     renderUnsatProofCard(res);
     setSynthStatus('unsat', `Proven impossible (WASM · ${msLabel})`, 0, null, null);
     showToast(`Mathematically impossible (${msLabel}) — see proof card`, 3200);
@@ -1413,7 +1465,7 @@ async function startWasmSynthesizer(spec, cfg) {
   runLiveFeasibilityCheck();
   try {
     const g = decodeGraph6(res.graph6);
-    const msLabel = elapsedMs < 10 ? `${elapsedMs.toFixed(1)} ms` : `${Math.round(elapsedMs)} ms`;
+    const msLabel = fmtMs(elapsedMs);
     if (res.found) {
       setSynthStatus('solved', `Witness found (WASM · ${msLabel})`, res.iterations, 0, 0);
       setGraph(g, { name: `Witness (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
@@ -1487,7 +1539,7 @@ function resetConstraints() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  69-Family Atlas & Grouped Selects                                         */
+/*  Family Atlas & Grouped Selects                                            */
 /* -------------------------------------------------------------------------- */
 
 function populateGroupedFamilySelect(selectEl, selectedId = 'petersen', includeCustomPlaceholder = false) {
@@ -1771,63 +1823,50 @@ function renderKV(container, items) {
 function checkBaseConstraints(spec) {
   const props = state.allProps;
   const rows = [];
-  const check = (key, name, isOk, describe) => {
+  const check = (key, name, formula, describe) => {
     if (spec[key] === undefined) return;
     const known = BASE_CONSTRAINT_PROPS[key].every((id) => props[id] !== undefined);
-    const actual = known ? describe() : '?';
-    rows.push({ label: `${name} (actual ${actual})`, ok: known ? isOk() : null });
+    rows.push({ label: `${name} (actual ${known ? describe() : '?'})`, ok: holds(formula) });
   };
   const degree = () =>
     props.is_regular ? `${props.min_degree}-regular` : `deg ${props.min_degree}..${props.max_degree}`;
-  // The diameter of a disconnected graph is undefined as a property.
-  const diameter = () => props.diameter ?? Infinity;
 
-  check('n', 'Vertices (n)', () => props.order === spec.n, () => props.order);
+  check('n', 'Vertices (n)', `order == ${spec.n}`, () => props.order);
   check(
     'regular',
     spec.k === undefined ? 'Regular' : `${spec.k}-regular`,
-    () => props.is_regular && (spec.k === undefined || props.min_degree === spec.k),
+    spec.k === undefined ? 'is_regular' : `is_regular && min_degree == ${spec.k}`,
     degree,
   );
-  check('edges', 'Edges (m)', () => props.size === spec.edges, () => props.size);
-  check('min_deg', `δ ≥ ${spec.min_deg}`, () => props.min_degree >= spec.min_deg, () => props.min_degree);
-  check('max_deg', `Δ ≤ ${spec.max_deg}`, () => props.max_degree <= spec.max_deg, () => props.max_degree);
+  check('edges', 'Edges (m)', `size == ${spec.edges}`, () => props.size);
+  check('min_deg', `δ ≥ ${spec.min_deg}`, `min_degree >= ${spec.min_deg}`, () => props.min_degree);
+  check('max_deg', `Δ ≤ ${spec.max_deg}`, `max_degree <= ${spec.max_deg}`, () => props.max_degree);
   check(
     'connected',
     'Connected',
-    () => props.is_connected,
+    'is_connected',
     () => (props.is_connected ? 'connected' : `${props.num_components} comps`),
   );
   check(
     'bridgeless',
     'Bridgeless',
-    () => props.is_bridgeless,
+    'is_bridgeless',
     () => (props.num_bridges > 0 || props.is_bridgeless ? `${props.num_bridges} bridges` : 'disconnected'),
   );
-  check(
-    'bipartite',
-    'Bipartite',
-    () => props.is_bipartite,
-    () => (props.is_bipartite ? 'bipartite' : 'odd cycle'),
-  );
-  check(
-    'triangle_free',
-    'Triangle-free',
-    () => props.num_triangles === 0,
-    () => `${props.num_triangles} triangles`,
-  );
-  check('girth_min', `Girth ≥ ${spec.girth_min}`, () => props.girth >= spec.girth_min, () => fmtNum(props.girth));
+  check('bipartite', 'Bipartite', 'is_bipartite', () => (props.is_bipartite ? 'bipartite' : 'odd cycle'));
+  check('triangle_free', 'Triangle-free', 'num_triangles == 0', () => `${props.num_triangles} triangles`);
+  check('girth_min', `Girth ≥ ${spec.girth_min}`, `girth >= ${spec.girth_min}`, () => propText('girth'));
   check(
     'diameter_max',
     `Diameter ≤ ${spec.diameter_max}`,
-    () => diameter() <= spec.diameter_max,
-    () => fmtNum(diameter()),
+    `diameter <= ${spec.diameter_max}`,
+    () => propText('diameter'),
   );
   check(
     'diameter_eq',
     `Diameter = ${spec.diameter_eq}`,
-    () => diameter() === spec.diameter_eq,
-    () => fmtNum(diameter()),
+    `diameter == ${spec.diameter_eq}`,
+    () => propText('diameter'),
   );
   return rows;
 }
@@ -1841,16 +1880,11 @@ function updateCertificatePanel() {
   const rows = checkBaseConstraints(readConstraintsFromForm());
 
   for (const f of state.activeFormulas) {
-    const ev = evalFormula(f.ast, state.allProps);
-    const ok = ev.ok && (ev.type === 'bool' ? Boolean(ev.value) : true);
-    rows.push({
-      label: `formula: ${f.src}`,
-      ok: !ev.ok && formulaIsUnresolved(f.src) ? null : ok,
-    });
+    rows.push({ label: `formula: ${f.src}`, ok: holds(f.src) });
   }
 
   for (const c of state.activePropConstraints) {
-    const res = evalPropConstraint(c, state.allProps);
+    const res = evalPropConstraint(c);
     const lbl = c.kind === 'bool'
       ? `${c.propId} == ${c.op} (${res.actual})`
       : `${c.propId} ${c.op} ${fmtNum(c.target, 3)} (${res.actual})`;
@@ -1903,39 +1937,14 @@ function updateCertificatePanel() {
   if ($('props-cat-filter')?.value === 'failing') renderPropsRegistry();
 }
 
-/** Counts that are always finite, so an infinite value means one too large to represent. */
-const COUNTS = new Set(['num_spanning_trees', 'automorphism_group_order']);
-
 /** Whether the value of a property violates an active constraint on it. */
-function failsConstraint(id) {
-  return state.activePropConstraints.some(
-    (c) => c.propId === id && evalPropConstraint(c, state.allProps).ok === false,
-  );
+function failsConstraint(name) {
+  return state.activePropConstraints.some((c) => c.propId === name && evalPropConstraint(c).ok === false);
 }
 
-/** Fill a property's value cell, with a way to continue if it ran out of time. */
-function renderPropValue(cell, id) {
-  const val = state.allProps[id];
-  const status = state.propStatus[id];
-  cell.dataset.fail = String(failsConstraint(id));
-  if (typeof val === 'boolean') cell.dataset.bool = String(val);
-  else delete cell.dataset.bool;
-  cell.title = status === 'failed'
-    ? 'Needs more memory than the browser allows. The command line may still compute it.'
-    : '';
-  if (status === 'slow') {
-    if (cell.querySelector('button')) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'prop-retry-btn';
-    btn.textContent = 'slow ↻';
-    btn.title = 'Stopped after 3 seconds. Click to compute it without a time limit.';
-    btn.setAttribute('aria-label', `Compute ${id} without a time limit`);
-    btn.addEventListener('click', () => retryProperty(id));
-    cell.replaceChildren(btn);
-    return;
-  }
-  cell.textContent = val === Infinity && COUNTS.has(id) ? '> 1.79e308' : propText(id, 4);
+function fillPropCell(cell, p) {
+  cell.dataset.fail = String(failsConstraint(p.name));
+  renderValue(cell, p.name, state.allProps[p.name], state.propStatus[p.name], () => retryProperty(p.name));
 }
 
 function renderPropsRegistry() {
@@ -1946,82 +1955,20 @@ function renderPropsRegistry() {
   const query = ($('props-search')?.value || '').trim().toLowerCase();
   const cat = $('props-cat-filter')?.value || 'all';
 
-  const filtered = properties.filter((p) => {
-    if (cat === 'failing') {
-      if (!failsConstraint(p.id)) return false;
-    } else if (cat !== 'all' && p.category !== cat) {
-      return false;
-    }
-    if (query) {
-      const hay = `${p.id} ${p.label} ${p.group} ${p.desc}`.toLowerCase();
-      if (!hay.includes(query)) return false;
-    }
-    return true;
+  const filtered = properties.filter((p) =>
+    cat === 'failing'
+      ? failsConstraint(p.name) && matchesFilter(p, 'all', query)
+      : matchesFilter(p, cat, query));
+  if (countEl) countEl.textContent = `${filtered.length} / ${properties.length}`;
+
+  propCells = renderPropertyList(container, filtered, {
+    kind: 'simple',
+    isOpen: (_, index) => query !== '' || cat !== 'all' || index < 2,
+    fill: fillPropCell,
+    onRename: (p) => requestValues([p.name]),
+    onUse: (p) => addActivePropConstraint(p),
+    useLabel: (p) => `Require ${p.name} to keep this value`,
   });
-
-  if (countEl) {
-    countEl.textContent = `${filtered.length} / ${properties.length}`;
-  }
-
-  // Group by `group` preserving catalog order
-  const groups = new Map();
-  for (const p of filtered) {
-    if (!groups.has(p.group)) groups.set(p.group, []);
-    groups.get(p.group).push(p);
-  }
-
-  container.replaceChildren();
-  propCells.clear();
-  let groupIdx = 0;
-  for (const [groupName, items] of groups.entries()) {
-    const details = document.createElement('details');
-    details.className = 'prop-group';
-    if (query || cat === 'failing' || groupIdx < 2) {
-      details.open = true;
-    }
-    groupIdx++;
-
-    const summary = document.createElement('summary');
-    summary.className = 'prop-group-summary';
-    const titleSpan = document.createElement('span');
-    titleSpan.textContent = groupName;
-    const cntSpan = document.createElement('span');
-    cntSpan.className = 'prop-group-count';
-    cntSpan.textContent = String(items.length);
-    summary.append(titleSpan, cntSpan);
-
-    const rowsWrap = document.createElement('div');
-    rowsWrap.className = 'prop-rows';
-
-    for (const p of items) {
-      const row = document.createElement('div');
-      row.className = 'prop-row';
-
-      const lbl = document.createElement('span');
-      lbl.className = 'prop-row-label';
-      lbl.textContent = p.label;
-      lbl.title = `${p.id} — ${p.desc}`;
-
-      const valEl = document.createElement('span');
-      valEl.className = 'prop-row-val';
-      renderPropValue(valEl, p.id);
-      propCells.set(p.id, valEl);
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'prop-constrain-btn';
-      btn.title = `Constrain ${p.id}`;
-      btn.setAttribute('aria-label', `Add constraint on ${p.label}`);
-      btn.textContent = '+';
-      btn.addEventListener('click', () => addActivePropConstraint(p.id));
-
-      row.append(lbl, valEl, btn);
-      rowsWrap.appendChild(row);
-    }
-
-    details.append(summary, rowsWrap);
-    container.appendChild(details);
-  }
 }
 
 /** Comma-separated eigenvalues, leaving out the middle of very long lists. */
@@ -2278,7 +2225,7 @@ function bindEvents() {
     btn.addEventListener('click', () => setView(btn.getAttribute('data-view-btn')));
   });
 
-  // Topbar specimen picker (69 families)
+  // Topbar specimen picker
   $('specimen-select')?.addEventListener('change', (e) => {
     loadFamily(e.target.value, null, false);
   });
@@ -2300,16 +2247,8 @@ function bindEvents() {
       showToast(ex instanceof Error ? ex.message : String(ex), 3000);
     }
   });
-  $('btn-complement')?.addEventListener('click', () => {
-    if (!state.graph) return;
-    stopSynthesizer();
-    setGraph(complement(state.graph), {
-      name: `Complement of ${state.name}`,
-      sourceId: '',
-      preservePositions: true,
-      updateHash: true,
-    });
-  });
+  $('construction-select')?.addEventListener('change', updateConstructionHint);
+  $('btn-construction')?.addEventListener('click', applyConstruction);
 
   // Sync duplicate step budget inputs
   const syncBudget = (fromId, toId) => {
@@ -2330,9 +2269,15 @@ function bindEvents() {
     if (!e.target.value) return;
     const input = $('formula-input');
     if (input) input.value = e.target.value;
+    e.target.value = '';
+    updateDrafts();
     updateFormulaStatus();
   });
-  $('formula-input')?.addEventListener('input', updateFormulaStatus);
+  $('formula-input')?.addEventListener('input', () => {
+    updateDrafts();
+    updateFormulaStatus();
+  });
+  attachSuggestions($('formula-input'), () => words, () => true);
   $('formula-input')?.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -2344,7 +2289,18 @@ function bindEvents() {
   // Property constraint builder
   $('prop-constraint-cat')?.addEventListener('change', populatePropConstraintPicker);
   $('prop-constraint-search')?.addEventListener('input', populatePropConstraintPicker);
-  $('prop-constraint-picker')?.addEventListener('change', syncPropConstraintOpUI);
+  $('prop-constraint-picker')?.addEventListener('change', () => {
+    renderPickerArguments();
+    updateDrafts();
+    syncPropConstraintOpUI();
+  });
+  $('prop-constraint-of')?.addEventListener('change', () => {
+    updateDrafts();
+    syncPropConstraintValue();
+  });
+  $('prop-constraint-val')?.addEventListener('input', (e) => {
+    e.target.dataset.propId = pickedProperty()?.name ?? '';
+  });
   $('prop-constraint-op')?.addEventListener('change', () => {
     const valInput = $('prop-constraint-val');
     if (valInput) {
@@ -2352,7 +2308,7 @@ function bindEvents() {
       valInput.disabled = op === 'true' || op === 'false';
     }
   });
-  $('btn-add-constraint')?.addEventListener('click', () => addActivePropConstraint(null));
+  $('btn-add-constraint')?.addEventListener('click', () => addActivePropConstraint());
 
   // Base synthesizer form
   const stepN = (delta) => {
@@ -2590,7 +2546,6 @@ function init() {
   populateGroupedFamilySelect($('specimen-select'), 'petersen', true);
   populateGroupedFamilySelect($('builder-kind'), 'petersen', false);
   renderBuilderParams('petersen');
-  populateFormulaPresets();
   renderFamiliesCatPills();
   renderFamiliesGrid();
 
@@ -2627,6 +2582,7 @@ function init() {
     },
   });
 
+  kindsView = createKindsView({ copyText, downloadBlob, showToast });
   setupDialogs();
   bindEvents();
   updateBaseConstraintHint();

@@ -42,7 +42,7 @@ pub enum Func {
 
 impl Func {
     /// Name, function, and accepted number of arguments.
-    const TABLE: [(&'static str, Func, usize, usize); 10] = [
+    pub(crate) const TABLE: [(&'static str, Func, usize, usize); 10] = [
         ("abs", Func::Abs, 1, 1),
         ("min", Func::Min, 1, usize::MAX),
         ("max", Func::Max, 1, usize::MAX),
@@ -72,7 +72,7 @@ impl Func {
             Func::Sqrt => x.sqrt(),
             Func::Floor => x.floor(),
             Func::Ceil => x.ceil(),
-            // Halves round up, as in the web page's evaluator.
+            // Halves round up.
             Func::Round => (x + 0.5).floor(),
             Func::Log | Func::Ln if x <= 0.0 => return None,
             Func::Ln => x.ln(),
@@ -112,7 +112,6 @@ impl CmpOp {
 }
 
 /// Shorthand names accepted in formulas, with the registered property each one means.
-/// `web/formula.js` has the same table; a test keeps the two in step.
 pub const ALIASES: [(&str, &str); 27] = [
     ("n", "order"),
     ("m", "size"),
@@ -422,12 +421,21 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
 }
 
 /// Parsed subexpression, typed as it is built so that mistakes are reported before any search.
-enum Expr {
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expr {
     Num(NumExpr),
     Bool(BoolExpr),
 }
 
 impl Expr {
+    /// Call `f` with the name of every property used.
+    pub fn visit_properties(&self, f: &mut dyn FnMut(&str)) {
+        match self {
+            Expr::Num(e) => e.visit_properties(f),
+            Expr::Bool(e) => e.visit_properties(f),
+        }
+    }
+
     fn into_num(self) -> Result<NumExpr, String> {
         match self {
             Expr::Num(e) => Ok(e),
@@ -438,7 +446,8 @@ impl Expr {
         }
     }
 
-    fn into_bool(self) -> Result<BoolExpr, String> {
+    /// The condition, or why a bare number is not one.
+    pub fn into_bool(self) -> Result<BoolExpr, String> {
         match self {
             Expr::Bool(e) => Ok(e),
             Expr::Num(e) => {
@@ -671,7 +680,7 @@ fn property_expr(kind: Kind, name: &str) -> Result<Expr, String> {
 }
 
 /// [`resolve`] for structures of any kind.
-fn resolve_for(kind: Kind, name: &str) -> Result<(String, PropertyKind), String> {
+pub(crate) fn resolve_for(kind: Kind, name: &str) -> Result<(String, PropertyKind), String> {
     if kind == Kind::Simple { resolve(name) } else { crate::cat::resolve_for(kind, name) }
 }
 
@@ -683,6 +692,10 @@ pub trait Subject {
     fn num(&self, name: &str) -> Option<f64>;
     /// The value of a true-or-false property, or `None` if it has none.
     fn flag(&self, name: &str) -> Option<bool>;
+    /// Why a property has no value, if the reason is not that it is undefined.
+    fn missing(&self, _name: &str) -> Option<String> {
+        None
+    }
 }
 
 impl<B: Bits> Subject for Graph<B> {
@@ -739,6 +752,11 @@ pub fn parse_formula(input: &str) -> Result<BoolExpr, String> {
 
 /// [`parse_formula`] with the properties of another kind of graph.
 pub fn parse_formula_for(kind: Kind, input: &str) -> Result<BoolExpr, String> {
+    parse_expression(kind, input)?.into_bool()
+}
+
+/// Parse a formula, or an expression with a number as its value such as `size / order`.
+pub fn parse_expression(kind: Kind, input: &str) -> Result<Expr, String> {
     let tokens = tokenize(input)?;
     if tokens.is_empty() {
         return Err("empty formula".to_string());
@@ -748,17 +766,25 @@ pub fn parse_formula_for(kind: Kind, input: &str) -> Result<BoolExpr, String> {
     if let Some(tok) = parser.peek() {
         return Err(format!("unexpected '{tok}' after the end of the formula"));
     }
-    expr.into_bool()
+    Ok(expr)
 }
 
 /// Explain why evaluating `name` as a `kind` property gave no value.
 fn missing_value<S: Subject + ?Sized>(g: &S, name: &str, kind: PropertyKind) -> String {
     match resolve_for(g.kind(), name) {
-        Ok((_, actual)) if actual == kind => format!("property '{name}' is undefined on this graph"),
+        Ok((_, actual)) if actual == kind => {
+            g.missing(name).unwrap_or_else(|| format!("property '{name}' is undefined on this graph"))
+        }
         Ok(_) if kind == PropertyKind::Numeric => format!("property '{name}' is not numeric"),
         Ok(_) => format!("property '{name}' is not boolean"),
         Err(e) => e,
     }
+}
+
+/// Evaluate a numeric expression, with an error where [`eval_formula`] would report one.
+pub fn eval_number<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, String> {
+    let x = eval_num_expr(g, expr)?;
+    if x.is_nan() { Err("arithmetic result is undefined on this graph".to_string()) } else { Ok(x) }
 }
 
 fn eval_num_expr<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, String> {
@@ -826,12 +852,7 @@ pub fn eval_formula<S: Subject + ?Sized>(g: &S, expr: &BoolExpr) -> Result<bool,
             g.flag(name).ok_or_else(|| missing_value(g, name, PropertyKind::Boolean))
         }
         BoolExpr::Cmp { op, lhs, rhs } => {
-            let l = eval_num_expr(g, lhs)?;
-            let r = eval_num_expr(g, rhs)?;
-            if l.is_nan() || r.is_nan() {
-                return Err("arithmetic result is undefined on this graph".to_string());
-            }
-            Ok(eval_cmp(*op, l, r))
+            Ok(eval_cmp(*op, eval_number(g, lhs)?, eval_number(g, rhs)?))
         }
         BoolExpr::Not(inner) => Ok(!eval_formula(g, inner)?),
         BoolExpr::And(a, b) => match eval_formula(g, a) {
@@ -1165,30 +1186,22 @@ mod tests {
     }
 
     #[test]
-    fn web_page_aliases_and_presets_match() {
-        let js = include_str!("../web/formula.js");
-        let table = js
-            .split_once("FORMULA_ALIASES = Object.freeze({")
-            .and_then(|(_, rest)| rest.split_once("});"))
-            .expect("alias table in web/formula.js")
-            .0;
-        let web: Vec<(&str, &str)> = table
-            .lines()
-            .filter_map(|line| line.trim().strip_suffix("',")?.split_once(": '"))
-            .collect();
-        assert_eq!(web, ALIASES);
+    fn aliases_mean_registered_properties() {
         for (alias, target) in ALIASES {
             assert!(resolve(target).is_ok(), "{alias} -> {target}");
         }
-
-        let presets: Vec<&str> = js
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("formula: '")?.strip_suffix("',"))
-            .collect();
-        assert_eq!(presets.len(), 16);
-        for src in presets {
-            assert!(parse_formula(src).is_ok(), "{src}: {:?}", parse_formula(src));
+        for (name, ..) in Func::TABLE {
+            assert!(resolve(name).is_err(), "{name} is a function and a property");
         }
+    }
+
+    #[test]
+    fn expressions_can_be_numbers() {
+        let Ok(Expr::Num(e)) = parse_expression(Kind::Simple, "num_colorings(3) / size") else { panic!() };
+        assert_eq!(eval_number(&c5(), &e), Ok(6.0));
+        let Ok(Expr::Num(e)) = parse_expression(Kind::Simple, "girth - girth") else { panic!() };
+        assert!(eval_number(&BitGraph::empty(3), &e).is_err());
+        assert!(matches!(parse_expression(Kind::Simple, "size > 2"), Ok(Expr::Bool(_))));
     }
 
     #[test]

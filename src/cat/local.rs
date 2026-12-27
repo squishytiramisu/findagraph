@@ -25,12 +25,24 @@ pub use rules::{Classes, Cut, Graded, Hom, Label, Matching, Potts, SetRule, Supp
 const ANY: u32 = !0;
 const INDEPENDENT: SetRule = SetRule { inside: 1, outside: ANY, cap: 1 };
 
-/// Largest or smallest cost over all solutions; undefined if there is none.
-fn optimum<A: Algebra, I: Interpretation>(rule: &A, goal: &I, s: &Structure, cost: impl Fn(&I::Value) -> i64) -> Value {
-    match fold(rule, goal, s) {
+/// Largest or smallest cost over all solutions; undefined if there is none. All solutions must end
+/// with the same [`State::extra`](super::fold::State::extra).
+pub fn optimum_on<A: Algebra, I: Interpretation>(
+    rule: &A,
+    goal: &I,
+    s: &Structure,
+    term: &Term,
+    cost: impl Fn(&I::Value) -> i64,
+) -> Value {
+    match fold_term(rule, goal, s, term) {
         Err(e) => e.into(),
-        Ok(table) => table.get(&0).map_or(Value::Undefined, |x| Value::Num(cost(x) as f64)),
+        Ok(table) => table.values().next().map_or(Value::Undefined, |x| Value::Num(cost(x) as f64)),
     }
+}
+
+/// [`optimum_on`] a term that is compiled for the purpose.
+fn optimum<A: Algebra, I: Interpretation>(rule: &A, goal: &I, s: &Structure, cost: impl Fn(&I::Value) -> i64) -> Value {
+    Term::new(s).map_or(Value::TooLarge, |term| optimum_on(rule, goal, s, &term, cost))
 }
 
 fn smallest(rule: impl Algebra, s: &Structure) -> Value {
@@ -60,10 +72,7 @@ fn smallest_set<A: Algebra>(algebra: A, s: &Structure) -> Value {
         sets *= (s.n as f64 + 1.0 - rule.most as f64) / rule.most as f64;
         sets_to += sets;
     }
-    match fold_term(&rule.algebra, &Minimize, s, &term) {
-        Err(e) => e.into(),
-        Ok(table) => table.get(&0).map_or(Value::Undefined, |x| Value::Num(x.0 as f64)),
-    }
+    optimum_on(&rule.algebra, &Minimize, s, &term, |x| x.0)
 }
 
 /// Number of solutions.
@@ -164,10 +173,7 @@ fn edge_domination(s: &Structure, _: &[Arg]) -> Value {
             return Value::Num(search.best as f64);
         }
     }
-    match fold_term(&Matching(Unmatched::Independent), &Minimize, s, &term) {
-        Err(e) => e.into(),
-        Ok(table) => table.get(&0).map_or(Value::Undefined, |x| Value::Num(x.0 as f64)),
-    }
+    optimum_on(&Matching(Unmatched::Independent), &Minimize, s, &term, |x| x.0)
 }
 
 /// Searches the maximal independent sets (Bron–Kerbosch) for the ends that a smallest edge
@@ -224,15 +230,7 @@ fn ones(mut set: u64) -> impl Iterator<Item = usize> {
 /// Largest total label of the cells between two sides, one of which may be empty.
 pub fn heaviest_cut(s: &Structure) -> Value {
     let total: i64 = s.cells.iter().map(|c| c.label).sum();
-    optimum(&Classes { most: 2 }, &Minimize, s, |x| total - x.0)
-}
-
-/// Smallest total label of the cells between two sides, one of which may be empty. Below 0 only
-/// with negative labels: the frustration index of a signed graph is this plus the number of
-/// negative edges.
-pub fn lightest_cut(s: &Structure) -> Value {
-    let total: i64 = s.cells.iter().map(|c| c.label).sum();
-    optimum(&Classes { most: 2 }, &Maximize, s, |x| total - x.0)
+    optimum(&Classes { most: 2, proper: false }, &Minimize, s, |x| total - x.0)
 }
 
 /// Smallest total label of a cut that has exactly `k` vertices on one side, for each `k <= most`.
@@ -270,7 +268,7 @@ pub fn cheeger_constant(s: &Structure, _: &[Arg]) -> Value {
 fn odd_cycle_transversal(s: &Structure, _: &[Arg]) -> Value {
     // Two sides without edges inside, and a third place that allows everything at a cost of 1.
     let target = vec![vec![1, 2], vec![0, 2], vec![0, 1, 2]];
-    smallest(Hom { target, cost: vec![0, 0, 1] }, s)
+    smallest(Hom { target, cost: vec![0, 0, 1], negative: None }, s)
 }
 
 /// Number of maps from `source` to `target` that send edges to edges.
@@ -318,7 +316,7 @@ fn divided(x: &Exact, k: u32) -> Exact {
 pub fn flows(s: &Structure, k: u32) -> Result<Exact, TooLarge> {
     let mut plain = s.clone();
     plain.cells.iter_mut().for_each(|c| c.label = 1);
-    let table = fold(&Classes { most: k }, &Potts { k, x: 1 - i64::from(k) }, &plain)?;
+    let table = fold(&Classes { most: k, proper: false }, &Potts { k, x: 1 - i64::from(k) }, &plain)?;
     let mut out = table.get(&0).cloned().unwrap_or(Exact::from(0));
     for _ in 0..s.n {
         out = divided(&out, k);
@@ -689,7 +687,8 @@ mod tests {
             }
             check_laws(&Cut { most: 4 }, g, &orders);
             check_laws(&Hom::to(&named_graph("C5").unwrap()).unwrap(), g, &orders);
-            check_laws(&Hom { target: vec![vec![1, 2], vec![0, 2], vec![0, 1, 2]], cost: vec![0, 0, 1] }, g, &orders);
+            let target = vec![vec![1, 2], vec![0, 2], vec![0, 1, 2]];
+            check_laws(&Hom { target, cost: vec![0, 0, 1], negative: None }, g, &orders);
         }
     }
 
@@ -704,7 +703,7 @@ mod tests {
                         if !quotient {
                             term.steps.iter_mut().for_each(|s| s.classes.clear());
                         }
-                        let total = fold_term(&Classes { most: k }, &Potts { k, x }, &g, &term).unwrap();
+                        let total = fold_term(&Classes { most: k, proper: false }, &Potts { k, x }, &g, &term).unwrap();
                         assert_eq!(*seen.get_or_insert(total.clone()), total);
                     }
                 }

@@ -202,7 +202,12 @@ fn rank_width(s: &Structure, _: &[Arg]) -> Value {
         over_components(
             s,
             0,
-            |nbrs| with_words!(nbrs.len(), W => Ok((split::tree_width(split::Rank::new(&rows_of::<W>(nbrs)))?, Vec::new()))),
+            |nbrs| {
+                if is_tree(nbrs) {
+                    return Ok((1, Vec::new()));
+                }
+                with_words!(nbrs.len(), W => Ok((split::tree_width(split::Rank::new(&rows_of::<W>(nbrs)))?, Vec::new())))
+            },
         )
     })
 }

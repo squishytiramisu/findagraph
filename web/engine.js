@@ -184,24 +184,6 @@ export function neighbors(g, u) {
 }
 
 /**
- * Return the complement graph of `g` (same vertex count, edges flipped for u != v).
- */
-export function complement(g) {
-  const { n, words } = g;
-  const c = createGraph(n);
-  for (let u = 0; u < n; u++) {
-    const row = words * u;
-    for (let w = 0; w < words; w++) {
-      const bits = Math.max(0, Math.min(32, n - 32 * w));
-      const mask = bits === 32 ? 0xffffffff : (1 << bits) - 1;
-      c.adj[row + w] = ~g.adj[row + w] & mask;
-    }
-    c.adj[row + (u >>> 5)] &= ~(1 << (u & 31));
-  }
-  return c;
-}
-
-/**
  * Degree-preserving 2-switch: replaces edges (u, v) and (x, y) with (u, y) and (x, v).
  * Returns true if the move was valid and applied, false otherwise.
  */

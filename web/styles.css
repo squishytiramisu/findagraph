@@ -599,7 +599,7 @@ body[data-view="inspect"] #left-rail {
   grid-column: 1 / -1;
 }
 
-/* Sub-boxes (Formula & 121-property constraint builder) */
+/* Sub-boxes (formula and property constraints) */
 .sub-box {
   display: flex;
   flex-direction: column;
@@ -1172,7 +1172,7 @@ body[data-view="inspect"] #left-rail {
   color: var(--ink);
 }
 
-/* 121-Property Registry Explorer */
+/* Property list */
 .props-filter-bar {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1267,6 +1267,10 @@ body[data-view="inspect"] #left-rail {
 }
 
 .prop-row-val[data-bool="false"] {
+  color: var(--ink-muted);
+}
+
+.prop-row-val[data-weak="true"] {
   color: var(--ink-muted);
 }
 
@@ -2209,4 +2213,209 @@ dialog::backdrop {
 .unsat-lean-link {
   font-size: 11px;
   color: var(--accent);
+}
+
+/* Arguments of properties, constructions, and suggestions */
+.field-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.field-hint:empty {
+  display: none;
+}
+
+.prop-args {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.prop-row .prop-args {
+  grid-column: 1 / -1;
+}
+
+.prop-arg-input {
+  inline-size: 56px;
+  block-size: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.prop-arg-input[aria-invalid] {
+  border-color: var(--fail);
+}
+
+.prop-args-error {
+  flex-basis: 100%;
+  font-family: var(--font-sans);
+  color: var(--fail);
+}
+
+.prop-args-error:empty {
+  display: none;
+}
+
+.prop-of-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.construction-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-start: 12px;
+}
+
+.construction-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.formula-box {
+  position: relative;
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  inset-inline: 9px;
+  inset-block-start: 100%;
+  margin: -4px 0 0;
+  padding: 3px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgb(23 23 21 / 0.12);
+}
+
+.suggestions[hidden] {
+  display: none;
+}
+
+.suggestions li {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 6px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.suggestions li:hover,
+.suggestions li[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.suggestion-desc {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Kinds view */
+.label-range {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.label-range[hidden] {
+  display: none;
+}
+
+#kinds-status .cert-item {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  background: var(--surface);
+}
+
+#kinds-status .cert-item-label {
+  flex: 1 1 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.cert-item-evidence {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+#kinds-status .status-line:last-of-type:not(:has(+ .cert-list:not(:empty))) {
+  margin-block-end: 0;
+}
+
+#kinds-text {
+  margin-block-end: 6px;
+  overflow-wrap: anywhere;
+}
+
+.kinds-stage {
+  position: absolute;
+  inset: 34px 0 40px;
+}
+
+.kinds-stage svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.kinds-legend {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.kinds-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.underlying-box {
+  margin-block-start: 12px;
+}
+
+.underlying-box > summary {
+  margin-block-end: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.underlying-box .input-compact {
+  margin-block-end: 8px;
 }

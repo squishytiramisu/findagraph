@@ -1,10 +1,10 @@
 /**
  * Module worker that runs the Rust WASM solver off the page's main thread.
- * Receives one synthesis request per message. Replies with either
+ * Receives `{ type, req }`, where `type` is one of the `SEARCHES`. Replies with either
  *   { type: 'result', res, elapsedMs }  or  { type: 'unavailable', error }.
  */
 
-import { getWasmError, initWasm, wasmSynthesize } from './wasm_bridge.js';
+import { SEARCHES, getWasmError, initWasm } from './wasm_bridge.js';
 
 const ready = initWasm();
 
@@ -18,7 +18,7 @@ self.onmessage = async (e) => {
   let res;
   let crashed = false;
   try {
-    res = wasmSynthesize(e.data);
+    res = SEARCHES[e.data.type](e.data.req);
   } catch (ex) {
     crashed = true;
     res = { ok: false, error: `WASM solver error: ${ex instanceof Error ? ex.message : String(ex)}` };

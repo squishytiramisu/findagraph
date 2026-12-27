@@ -5,7 +5,6 @@ pub mod cat;
 pub mod cli;
 pub mod conjecture;
 pub mod cospectral;
-pub mod domain_graphs;
 pub mod dyn_graph;
 pub mod formula;
 pub mod graph;
@@ -32,4 +31,6 @@ pub mod theory_data;
 pub mod topology;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod wasm;
+#[cfg(any(target_arch = "wasm32", test))]
+pub mod wasm_kinds;
 pub mod witness;

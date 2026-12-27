@@ -95,11 +95,12 @@ impl Algebra for Supply<'_> {
 pub enum Unmatched {
     Any,
     None,
-    /// No two that are adjacent, so that no edge can be added.
+    /// No two that are adjacent, so that no edge can be added. Only for cells with two ends.
     Independent,
 }
 
-/// Sets of edges without a common end. The cost is the number of edges.
+/// Sets of cells without a common end. The cost is the sum of their labels, which for graphs
+/// without labels is the number of cells.
 pub struct Matching(pub Unmatched);
 
 const MATCHED: u16 = 1;
@@ -117,16 +118,15 @@ impl Algebra for Matching {
         }
     }
 
-    fn cell<const W: usize>(&self, mut s: State<W>, slots: &[u8], _: i64, emit: &mut impl FnMut(State<W>, i64, u8)) {
-        let (a, b) = (slots[0] as usize, slots[1] as usize);
-        if s.get(a) == LEFT && s.get(b) == LEFT {
+    fn cell<const W: usize>(&self, mut s: State<W>, slots: &[u8], label: i64, emit: &mut impl FnMut(State<W>, i64, u8)) {
+        if self.0 == Unmatched::Independent && slots.iter().all(|&i| s.get(i as usize) == LEFT) {
             return;
         }
         emit(s, 0, 0);
-        if a != b && s.get(a) == 0 && s.get(b) == 0 {
-            s.set(a, MATCHED);
-            s.set(b, MATCHED);
-            emit(s, 1, 1);
+        let is_loop = slots.len() > 1 && slots[1..].contains(&slots[0]);
+        if !is_loop && slots.iter().all(|&i| s.get(i as usize) == 0) {
+            slots.iter().for_each(|&i| s.set(i as usize, MATCHED));
+            emit(s, label, 1);
         }
     }
 
@@ -173,16 +173,19 @@ pub struct Hom {
     /// Cost of mapping a vertex to each vertex of the target. If empty, all is free and an image
     /// is chosen only when the first edge narrows it down, which suits large sparse targets.
     pub cost: Vec<i64>,
+    /// Sorted neighbors in the target for cells with a negative label, if those follow another rule.
+    pub negative: Option<Vec<Vec<usize>>>,
 }
 
 impl Hom {
     /// Maps to `target`. `None` if it has too many vertices for a state to name.
     pub fn to(target: &Structure) -> Option<Hom> {
-        (target.n < usize::from(u16::MAX)).then(|| Hom { target: target.neighbors(), cost: Vec::new() })
+        (target.n < usize::from(u16::MAX)).then(|| Hom { target: target.neighbors(), cost: Vec::new(), negative: None })
     }
 
-    fn joined(&self, x: u16, y: u16) -> bool {
-        self.target[usize::from(x) - 1].binary_search(&(usize::from(y) - 1)).is_ok()
+    /// The target as a cell with this label sees it.
+    fn seen_by(&self, label: i64) -> &[Vec<usize>] {
+        self.negative.as_ref().filter(|_| label < 0).unwrap_or(&self.target)
     }
 }
 
@@ -198,11 +201,12 @@ impl Algebra for Hom {
         }
     }
 
-    fn cell<const W: usize>(&self, mut s: State<W>, slots: &[u8], _: i64, emit: &mut impl FnMut(State<W>, i64, u8)) {
+    fn cell<const W: usize>(&self, mut s: State<W>, slots: &[u8], label: i64, emit: &mut impl FnMut(State<W>, i64, u8)) {
         let (a, b) = (slots[0] as usize, slots[1] as usize);
+        let target = self.seen_by(label);
         match (s.get(a), s.get(b)) {
             (0, 0) => {
-                for (i, list) in self.target.iter().enumerate() {
+                for (i, list) in target.iter().enumerate() {
                     s.set(a, i as u16 + 1);
                     for &j in list {
                         s.set(b, j as u16 + 1);
@@ -211,13 +215,13 @@ impl Algebra for Hom {
                 }
             }
             (x, y) if x == 0 || y == 0 => {
-                for &i in &self.target[usize::from(x.max(y)) - 1] {
+                for &i in &target[usize::from(x.max(y)) - 1] {
                     s.set(if x == 0 { a } else { b }, i as u16 + 1);
                     emit(s, 0, 0);
                 }
             }
             (x, y) => {
-                if self.joined(x, y) {
+                if target[usize::from(x) - 1].binary_search(&(usize::from(y) - 1)).is_ok() {
                     emit(s, 0, 0);
                 }
             }
@@ -238,6 +242,8 @@ impl Algebra for Hom {
 /// [`Count`] has no meaning here.
 pub struct Classes {
     pub most: u32,
+    /// Refuse a cell inside a class.
+    pub proper: bool,
 }
 
 impl Algebra for Classes {
@@ -257,7 +263,9 @@ impl Algebra for Classes {
 
     fn cell<const W: usize>(&self, s: State<W>, slots: &[u8], label: i64, emit: &mut impl FnMut(State<W>, i64, u8)) {
         let inside = slots.iter().all(|&i| s.block(i as usize) == s.block(slots[0] as usize));
-        emit(s, if inside { label } else { 0 }, 0);
+        if !(inside && self.proper) {
+            emit(s, if inside { label } else { 0 }, 0);
+        }
     }
 
     fn forget<const W: usize>(&self, s: State<W>, _: usize, emit: &mut impl FnMut(State<W>, i64, u8)) {

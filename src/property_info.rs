@@ -22,10 +22,63 @@ const fn info(
 /// One entry per registered property, in display order.
 pub fn property_info() -> impl Iterator<Item = PropertyInfo> {
     let compositional = crate::cat::parameters().filter(|p| p.kind == crate::cat::structure::Kind::Simple);
-    PROPERTY_INFO.iter().copied().chain(compositional.zip(crate::cat::simple_names()).map(|(p, name)| {
-        info(name, p.label, p.group, p.description)
-    }))
+    let compositional = compositional
+        .zip(crate::cat::simple_names())
+        .map(|(p, name)| info(name, p.label, p.group, p.description));
+    PROPERTY_INFO
+        .iter()
+        .copied()
+        .chain(compositional)
+        .map(|info| PropertyInfo { group: heading(info.group), ..info })
 }
+
+/// Modules name their groups on their own. Those that mean the same share one heading.
+fn heading(group: &'static str) -> &'static str {
+    match group {
+        "Connectivity" => "Connectivity & Cuts",
+        "Distance" => "Distances",
+        "Forcing and Games" => "Forcing & Games",
+        "Planarity" => "Planarity & Topology",
+        "Special" | "Classes & Modules" => "Graph Classes",
+        "Structure" => "Clustering & Mixing",
+        "Symmetry & Subgraphs" => "Subgraphs",
+        other => other,
+    }
+}
+
+/// A formula to start from.
+pub struct Preset {
+    pub label: &'static str,
+    pub formula: &'static str,
+    pub description: &'static str,
+}
+
+const fn preset(label: &'static str, formula: &'static str, description: &'static str) -> Preset {
+    Preset { label, formula, description }
+}
+
+pub const FORMULA_PRESETS: &[Preset] = &[
+    preset("Girth ≥ 5 & Spectral Gap > 1.5", "girth >= 5 && spectral_gap > 1.5", "High-girth graphs with strong spectral expansion (e.g. Petersen: girth=5, gap=2)."),
+    preset("Triangle-Free, χ ≥ 4", "chromatic_number >= 4 && is_triangle_free", "Triangle-free graphs with high chromatic number (Mycielski / Grötzsch family)."),
+    preset("Compact Wiener & Diameter 2", "wiener_index <= 75 && diameter == 2", "Small total pairwise distance with diameter exactly 2 (Petersen has W=75, diam=2)."),
+    preset("High Graph Energy", "graph_energy > 2 * size / order * 2", "Graph energy strictly exceeding twice the average degree."),
+    preset("Bridgeless Non-Bipartite Cubic", "is_cubic && !is_bipartite && is_bridgeless", "Candidate family for snarks and non-3-edge-colorable cubic graphs."),
+    preset("Snark Search", "is_snark || (is_cubic && is_bridgeless && chromatic_index == 4)", "Bridgeless cubic graphs with chromatic index 4 (Vizing Class 2)."),
+    preset("χ > ω & Triangle-Free", "chromatic_number > clique_number && is_triangle_free", "Imperfect triangle-free graphs whose chromatic number exceeds clique number."),
+    preset("Algebraic Expander (Regular)", "algebraic_connectivity >= 2 && diameter <= 2 && is_regular", "Regular graphs with Fiedler value ≥ 2 and diameter at most 2."),
+    preset("Mantel Triangle-Free Check", "is_connected && num_triangles == 0 && size <= floor(order * order / 4)", "Connected triangle-free graphs verified against Mantel bound floor(n²/4)."),
+    preset("Zagreb Sum ≥ 50 & ρ ≥ 3", "first_zagreb_index + second_zagreb_index >= 50 && spectral_radius >= 3", "Chemical/spectral threshold combining M₁, M₂, and adjacency spectral radius."),
+    preset("Non-Bipartite with α ≥ n/2", "independence_number >= order / 2 && !is_bipartite", "Non-bipartite graphs still containing an independent set of size at least n/2."),
+    preset("Planar Bridgeless, Girth ≥ 4", "is_planar && num_bridges == 0 && girth >= 4", "Triangle-free 2-edge-connected planar graphs (e.g. even cycles, cubes)."),
+    preset("Bipartite with Perfect Matching", "max_matching_size * 2 == order && is_bipartite", "Balanced bipartite graphs admitting a perfect matching (Hall-feasible)."),
+    preset("Nordhaus–Gaddum Bounds", "nordhaus_gaddum_sum >= 2 * sqrt(order) && nordhaus_gaddum_prod >= order", "Verifies χ(G)+χ(Ḡ) ≥ 2√n and χ(G)·χ(Ḡ) ≥ n."),
+    preset("Strongly Regular (≤ 3 Eigenvalues)", "is_strongly_regular && spectral_gap >= 1.5 && num_distinct_eigenvalues <= 3", "Strongly regular graphs with strong gap and at most 3 distinct eigenvalues."),
+    preset("Hamiltonian Girth ≥ 5", "is_hamiltonian && !is_complete && num_c4 == 0 && girth >= 5", "Non-complete Hamiltonian graphs without triangles or 4-cycles."),
+    preset("Treewidth 3", "treewidth == 3 && is_connected", "Connected graphs that are close to trees, with bags of 4 vertices."),
+    preset("Uniquely 3-Colorable", "num_colorings(3) == 6", "Only one proper coloring with 3 colors, up to renaming the colors."),
+    preset("Maps to C₅", "homs_to(C5) > 0 && !is_bipartite", "Not bipartite, but every edge can be sent to an edge of the 5-cycle."),
+    preset("Planar Square", "is_planar(square(G)) && is_connected", "Joining vertices at distance 2 as well still leaves a planar graph."),
+];
 
 /// The properties of the `props_*` modules.
 const PROPERTY_INFO: &[PropertyInfo] = &[
@@ -183,3 +236,29 @@ const PROPERTY_INFO: &[PropertyInfo] = &[
     info("is_distance_hereditary", "Distance-Hereditary", "Classes & Modules", "Connected induced subgraphs keep all distances."),
     info("is_line_graph", "Line Graph", "Classes & Modules", "Adjacency graph of the edges of some graph."),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_parse() {
+        for p in FORMULA_PRESETS {
+            if let Err(e) = crate::formula::parse_formula(p.formula) {
+                panic!("{}: {e}", p.formula);
+            }
+        }
+    }
+
+    /// Two headings that differ only in small words would look like a mistake in the list.
+    #[test]
+    fn headings_are_distinct() {
+        let mut groups: Vec<&str> = property_info().map(|p| p.group).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        for (i, a) in groups.iter().enumerate() {
+            let first = |g: &str| g.split([' ', ',']).next().unwrap().trim_end_matches('s').to_string();
+            assert!(groups[i + 1..].iter().all(|b| first(a) != first(b)), "{a}: {groups:?}");
+        }
+    }
+}

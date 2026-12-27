@@ -12,16 +12,21 @@ use crate::adaptive::{
     ExactDiameterConstraint, MaxDegreeConstraint, MinGirthConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{regular_circulant, Rng};
-use crate::cat::{evaluate_graph, parameter::Value};
-use crate::formula::{BoolExpr, CmpOp, FormulaConstraint, NumExpr};
+use crate::cat::functor::FUNCTORS;
+use crate::cat::parameter::{Accepts, Applied, Cost, Parameter, Value};
+use crate::cat::structure::{Kind, Structure};
+use crate::cat::{evaluate_graph, find, listed_name, parameters};
+use crate::formula::{
+    eval_formula, eval_number, parse_expression, penalty_formula, BoolExpr, CmpOp, Expr, FormulaConstraint, Func,
+    NumExpr, Subject, ALIASES,
+};
 use crate::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
 use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use crate::propagator::check_feasibility_with;
-use crate::property_info::property_info;
-use crate::registry::{
-    eval_bool, eval_num, list_by_category, property_kind, resolve, PropertyKind,
-};
+use crate::property_info::{property_info, FORMULA_PRESETS};
+use crate::props_hard::HARD_PROPERTIES;
+use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
 use crate::schema::{Certificate, SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
 use crate::theory::{compare_property, requirement, Requirement};
@@ -63,7 +68,7 @@ pub extern "C" fn wasm_result_len() -> usize {
     RESULT_BUF.with(|buf| buf.borrow().len())
 }
 
-fn push_json_str(out: &mut String, s: &str) {
+pub(crate) fn push_json_str(out: &mut String, s: &str) {
     out.push('"');
     for ch in s.chars() {
         match ch {
@@ -82,28 +87,91 @@ fn push_json_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
+/// Text as a JSON string.
+pub(crate) fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    push_json_str(&mut out, s);
+    out
+}
+
+/// The items as a JSON list.
+pub(crate) fn json_list(items: impl Iterator<Item = String>) -> String {
+    format!("[{}]", items.collect::<Vec<_>>().join(","))
+}
+
+/// Properties whose value can be infinite by definition. Others that are infinite have a finite
+/// value past the range of an `f64`.
+const CAN_BE_INFINITE: [&str; 3] = ["girth", "odd_girth", "kirchhoff_index"];
+
+/// JSON for the value of a numeric property: a number, or one of the strings `infinity`,
+/// `overflow` and `-overflow`, which JSON numbers cannot express.
+fn json_property_num(name: &str, x: f64) -> String {
+    let base = name.split('(').next().unwrap_or(name);
+    match x {
+        _ if x.is_finite() => x.to_string(),
+        _ if x.is_nan() => "null".to_string(),
+        _ if CAN_BE_INFINITE.contains(&base) => "\"infinity\"".to_string(),
+        _ if x > 0.0 => "\"overflow\"".to_string(),
+        _ => "\"-overflow\"".to_string(),
+    }
+}
+
 /// The graph that `wasm_eval_property` and `wasm_spectrum` answer questions about, whatever its
-/// row width.
+/// row width or kind.
 trait LoadedGraph {
-    /// JSON value of a registered property: `null` when it is undefined for this graph, and the
-    /// string `infinity` when it is infinite.
+    fn kind(&self) -> Kind;
+    /// JSON value of a property under its canonical name, as [`json_property_num`] writes it:
+    /// `null` when it is undefined for this graph, and the string `too large` when it takes more
+    /// memory than there is.
     fn property_json(&self, name: &str) -> String;
     fn spectrum(&self, laplacian: bool) -> Vec<f64>;
 }
 
+impl LoadedGraph for Structure {
+    fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    fn property_json(&self, name: &str) -> String {
+        match Applied::parse(name).ok().and_then(|applied| crate::cat::evaluate(self, &applied)) {
+            Some(Value::Flag(b)) => b.to_string(),
+            Some(Value::Num(x)) => json_property_num(name, x),
+            Some(Value::TooLarge) => "\"too large\"".to_string(),
+            Some(Value::Undefined) => "null".to_string(),
+            None => with_row_type!(self.n, B => self.underlying().to_graph::<B>().property_json(name)),
+        }
+    }
+
+    fn spectrum(&self, laplacian: bool) -> Vec<f64> {
+        with_row_type!(self.n, B => self.underlying().to_graph::<B>().spectrum(laplacian))
+    }
+}
+
+/// Whether the graph that a property is applied to, such as `line(G)`, is too large to build.
+fn construction_is_too_large<B: Bits>(g: &Graph<B>, name: &str) -> bool {
+    let Ok(applied) = Applied::parse(name) else { return false };
+    !applied.functors.is_empty()
+        && applied
+            .transform(&Structure::from_graph(g))
+            .map_or(true, |s| check_vertex_count(s.n).is_err())
+}
+
 impl<B: Bits> LoadedGraph for Graph<B> {
+    fn kind(&self) -> Kind {
+        Kind::Simple
+    }
+
     fn property_json(&self, name: &str) -> String {
         if let Some(b) = eval_bool(self, name) {
             return b.to_string();
         }
-        if evaluate_graph(self, name) == Some(Value::TooLarge) {
+        if let Some(x) = eval_num(self, name) {
+            return json_property_num(name, x);
+        }
+        if evaluate_graph(self, name) == Some(Value::TooLarge) || construction_is_too_large(self, name) {
             return "\"too large\"".to_string();
         }
-        match eval_num(self, name) {
-            Some(x) if x.is_finite() => x.to_string(),
-            Some(x) if x == f64::INFINITY => "\"infinity\"".to_string(),
-            _ => "null".to_string(),
-        }
+        "null".to_string()
     }
 
     fn spectrum(&self, laplacian: bool) -> Vec<f64> {
@@ -251,7 +319,7 @@ fn random_regular_start<B: Bits>(n: usize, k: usize, rng: &mut Rng) -> Option<Gr
 }
 
 /// Read the UTF-8 argument of an exported function, reporting a bad one as an error result.
-unsafe fn read_input<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
+pub(crate) unsafe fn read_input<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     if ptr.is_null() {
         write_error_json("null pointer");
         return None;
@@ -266,7 +334,7 @@ unsafe fn read_input<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
 }
 
 /// Store the result of an exported function and return its status code.
-fn finish(result: Result<String, String>) -> i32 {
+pub(crate) fn finish(result: Result<String, String>) -> i32 {
     match result {
         Ok(json) => {
             set_result(json.into_bytes());
@@ -297,6 +365,18 @@ pub unsafe extern "C" fn wasm_load_graph(ptr: *const u8, len: usize) -> i32 {
     }))
 }
 
+/// Read the text form of a graph of any kind for later `wasm_eval_property` calls.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_load_structure(ptr: *const u8, len: usize) -> i32 {
+    let Some(text) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(Structure::parse(text).map(|s| {
+        LOADED.with(|loaded| *loaded.borrow_mut() = Some(Box::new(s)));
+        "{\"ok\":true}".to_string()
+    }))
+}
+
 fn with_loaded(f: impl FnOnce(&dyn LoadedGraph) -> Result<String, String>) -> i32 {
     finish(LOADED.with(|loaded| match loaded.borrow().as_deref() {
         Some(g) => f(g),
@@ -304,51 +384,267 @@ fn with_loaded(f: impl FnOnce(&dyn LoadedGraph) -> Result<String, String>) -> i3
     }))
 }
 
-/// List every registered property as JSON `{ ok, value: [{ id, label, category, kind, group, desc }] }`,
-/// in display order. `kind` is `num` or `bool`.
-#[no_mangle]
-pub extern "C" fn wasm_list_properties() -> i32 {
-    let mut out = String::from("{\"ok\":true,\"value\":[");
-    for (category, names) in list_by_category() {
-        for info in property_info().filter(|info| names.contains(&info.name)) {
-            if !out.ends_with('[') {
-                out.push(',');
-            }
-            let kind = match property_kind(info.name) {
-                Some(PropertyKind::Boolean) => "bool",
-                _ => "num",
-            };
-            for (i, (key, text)) in [
-                ("id", info.name),
-                ("label", info.label),
-                ("category", category),
-                ("kind", kind),
-                ("group", info.group),
-                ("desc", info.description),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                out.push_str(if i == 0 { "{" } else { "," });
-                push_json_str(&mut out, key);
-                out.push(':');
-                push_json_str(&mut out, text);
-            }
-            out.push('}');
-        }
-    }
-    out.push_str("]}");
-    finish(Ok(out))
+/// What a property accepts in parentheses, as a JSON list of `{ name, type, min, max, value }`.
+/// `type` is `whole`, `real` or `graph`, and only numbers have a range.
+fn arguments_json(p: &Parameter) -> String {
+    json_list(p.accepts.iter().zip(p.example.split(',')).map(|(accepts, value)| {
+        let (name, kind, range) = match *accepts {
+            Accepts::Whole { name, min, max } => (name, "whole", format!(",\"min\":{min},\"max\":{max}")),
+            Accepts::Real { name, min, max } => (name, "real", format!(",\"min\":{min},\"max\":{max}")),
+            Accepts::Pattern { name } => (name, "graph", String::new()),
+        };
+        format!("{{\"name\":{},\"type\":\"{kind}\"{range},\"value\":{}}}", json_str(name), json_str(value.trim()))
+    }))
 }
 
-/// Evaluate one registered property, named by the input, of the loaded graph.
+struct ListedProperty<'a> {
+    id: &'a str,
+    label: &'a str,
+    group: &'a str,
+    description: &'a str,
+    boolean: bool,
+    /// Whether it can take long, so that others should be computed first.
+    slow: bool,
+    /// Whether it is about the underlying simple graph.
+    underlying: bool,
+    parameter: Option<&'a Parameter>,
+}
+
+impl ListedProperty<'_> {
+    fn json(&self) -> String {
+        format!(
+            "{{\"id\":{},\"base\":{},\"label\":{},\"kind\":\"{}\",\"group\":{},\"desc\":{},\"slow\":{},\"underlying\":{},\"args\":{}}}",
+            json_str(self.id),
+            json_str(self.id.split('(').next().unwrap_or(self.id)),
+            json_str(self.label),
+            if self.boolean { "bool" } else { "num" },
+            json_str(self.group),
+            json_str(self.description),
+            self.slow,
+            self.underlying,
+            self.parameter.map_or("[]".to_string(), arguments_json),
+        )
+    }
+}
+
+/// List the properties of a kind of graph, such as `simple`, as JSON `{ ok, value: [{ id, base,
+/// label, kind, group, desc, slow, underlying, args }] }` in display order. `id` is the name with
+/// example arguments, `base` the name alone, and `kind` is `num` or `bool`. Properties of simple
+/// graphs apply to the underlying graph of the other kinds.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_list_properties(ptr: *const u8, len: usize) -> i32 {
+    let Some(kind) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(parse_kind(kind).map(|kind| {
+        let own = parameters().filter(|p| p.kind == kind && kind != Kind::Simple).map(|p| {
+            ListedProperty {
+                id: &listed_name(p),
+                label: p.label,
+                group: p.group,
+                description: p.description,
+                boolean: p.boolean,
+                slow: p.cost == Cost::High,
+                underlying: false,
+                parameter: Some(p),
+            }
+            .json()
+        });
+        let simple = property_info().filter(|info| kind == Kind::Simple || find(kind, info.name).is_none());
+        let simple = simple.map(|info| {
+            let parameter = find(Kind::Simple, info.name.split('(').next().unwrap_or(info.name));
+            ListedProperty {
+                id: info.name,
+                label: info.label,
+                group: info.group,
+                description: info.description,
+                boolean: property_kind(info.name) == Some(PropertyKind::Boolean),
+                slow: HARD_PROPERTIES.contains(&info.name) || parameter.is_some_and(|p| p.cost == Cost::High),
+                underlying: kind != Kind::Simple,
+                parameter,
+            }
+            .json()
+        });
+        format!("{{\"ok\":true,\"value\":{}}}", json_list(own.chain(simple)))
+    }))
+}
+
+pub(crate) fn parse_kind(name: &str) -> Result<Kind, String> {
+    Kind::from_name(name).ok_or_else(|| format!("unknown kind of graph '{name}'"))
+}
+
+/// What formulas can contain besides properties, as JSON `{ ok, functions: [name], aliases:
+/// [{ name, means }], constructions: [{ name, desc }], presets: [{ label, formula, desc }] }`.
+#[no_mangle]
+pub extern "C" fn wasm_list_vocabulary() -> i32 {
+    let entry = |keys: [&str; 2], a: &str, b: &str| {
+        format!("{{\"{}\":{},\"{}\":{}}}", keys[0], json_str(a), keys[1], json_str(b))
+    };
+    finish(Ok(format!(
+        "{{\"ok\":true,\"functions\":{},\"aliases\":{},\"constructions\":{},\"presets\":{}}}",
+        json_list(Func::TABLE.iter().map(|row| json_str(row.0))),
+        json_list(ALIASES.iter().map(|(alias, target)| entry(["name", "means"], alias, target))),
+        json_list(FUNCTORS.iter().map(|(name, _, text)| entry(["name", "desc"], name, text))),
+        json_list(FORMULA_PRESETS.iter().map(|p| {
+            format!(
+                "{{\"label\":{},\"formula\":{},\"desc\":{}}}",
+                json_str(p.label),
+                json_str(p.formula),
+                json_str(p.description)
+            )
+        })),
+    )))
+}
+
+/// Split off the first line, which names the kind of graph that the rest is about.
+fn split_kind(input: &str) -> Result<(Kind, &str), String> {
+    let (kind, rest) = input.split_once('\n').ok_or("expected a kind of graph and a formula")?;
+    Ok((parse_kind(kind)?, rest))
+}
+
+/// Check a formula without evaluating it. The input is the kind of graph on the first line and the
+/// formula on the others. Returns `{ ok, type, properties, hint }`: `type` is `bool` or `num`,
+/// `properties` are the canonical names of all properties used, and `hint` says why a bare number
+/// is not a condition.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_check_formula(ptr: *const u8, len: usize) -> i32 {
+    let Some(input) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(split_kind(input).and_then(|(kind, formula)| {
+        let expr = parse_expression(kind, formula)?;
+        let hint = expr.clone().into_bool().err();
+        Ok(format!(
+            "{{\"ok\":true,\"type\":\"{}\",\"properties\":{},\"hint\":{}}}",
+            if hint.is_none() { "bool" } else { "num" },
+            json_list(properties_of(&expr).iter().map(|name| json_str(name))),
+            hint.map_or("null".to_string(), |h| json_str(&h)),
+        ))
+    }))
+}
+
+/// The properties that an expression uses, once each.
+fn properties_of(expr: &Expr) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    expr.visit_properties(&mut |name| {
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    });
+    names
+}
+
+/// Property values that the page was given earlier, by canonical name, in the form of
+/// [`LoadedGraph::property_json`] without quotes, or why there is none.
+struct GivenValues<'a> {
+    kind: Kind,
+    values: Vec<(&'a str, &'a str)>,
+}
+
+impl GivenValues<'_> {
+    fn text(&self, name: &str) -> &str {
+        self.values.iter().find(|(n, _)| *n == name).map_or("pending", |(_, value)| value)
+    }
+
+    /// Whether the property has a value that is not known here.
+    fn is_unknown(&self, name: &str) -> bool {
+        self.missing(name).is_some()
+    }
+}
+
+impl Subject for GivenValues<'_> {
+    fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    fn num(&self, name: &str) -> Option<f64> {
+        match self.text(name) {
+            "infinity" | "overflow" => Some(f64::INFINITY),
+            "-overflow" => Some(f64::NEG_INFINITY),
+            text => text.parse().ok(),
+        }
+    }
+
+    fn flag(&self, name: &str) -> Option<bool> {
+        self.text(name).parse().ok()
+    }
+
+    fn missing(&self, name: &str) -> Option<String> {
+        match self.text(name) {
+            "pending" => Some("Waiting for property values".to_string()),
+            "slow" => Some(format!("{name} takes longer than the time limit")),
+            "failed" => Some(format!("{name} could not be computed")),
+            "too large" => Some(format!("{name} is too large to compute")),
+            _ => None,
+        }
+    }
+}
+
+/// Evaluate a formula from given property values. The input has the kind of graph on the first
+/// line, the formula on the second, and `name=value` on the others, where a value is as in
+/// `wasm_eval_property`, or `pending`, `slow` or `failed` if there is none.
+///
+/// Returns `{ ok: true, type: "bool", value, penalty }`, `{ ok: true, type: "num", value }`, or
+/// `{ ok: false, unknown, error }`, where `unknown` says that the result depends on a property
+/// whose value is not known.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_eval_formula(ptr: *const u8, len: usize) -> i32 {
+    let Some(input) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(split_kind(input).and_then(|(kind, rest)| {
+        let (formula, values) = rest.split_once('\n').unwrap_or((rest, ""));
+        let values = values.lines().filter_map(|line| line.rsplit_once('=')).collect();
+        let given = GivenValues { kind, values };
+        let expr = parse_expression(kind, formula)?;
+        let result = match &expr {
+            Expr::Bool(e) => eval_formula(&given, e).map(|value| {
+                format!("{{\"ok\":true,\"type\":\"bool\",\"value\":{value},\"penalty\":{}}}", penalty_formula(&given, e))
+            }),
+            Expr::Num(e) => eval_number(&given, e).map(|x| {
+                let value = match x {
+                    f64::INFINITY => "\"infinity\"".to_string(),
+                    f64::NEG_INFINITY => "\"-infinity\"".to_string(),
+                    x => x.to_string(),
+                };
+                format!("{{\"ok\":true,\"type\":\"num\",\"value\":{value}}}")
+            }),
+        };
+        Ok(result.unwrap_or_else(|error| {
+            let unknown = properties_of(&expr).iter().any(|name| given.is_unknown(name));
+            format!("{{\"ok\":false,\"unknown\":{unknown},\"error\":{}}}", json_str(&error))
+        }))
+    }))
+}
+
+/// Apply a construction such as `line` to a graph. The input is its name on the first line and the
+/// graph as `graph6` on the second. Returns `{ ok, graph6 }`.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_apply_construction(ptr: *const u8, len: usize) -> i32 {
+    let Some(input) = read_input(ptr, len) else {
+        return 0;
+    };
+    finish(input.split_once('\n').ok_or("expected a construction and a graph".to_string()).and_then(|(name, g6)| {
+        let functor = FUNCTORS.iter().find(|f| f.0 == name).ok_or_else(|| format!("unknown construction '{name}'"))?.1;
+        let n = graph6_vertex_count(g6)?;
+        check_vertex_count(n)?;
+        let g = with_row_type!(n, B => Structure::from_graph(&decode_graph6::<B>(g6)?));
+        let h = functor.apply(&g).ok_or_else(|| format!("{name}(G) has too many edges to build"))?;
+        check_vertex_count(h.n).map_err(|e| format!("{name}(G): {e}"))?;
+        let g6 = with_row_type!(h.n, B => encode_graph6(&h.to_graph::<B>()));
+        Ok(format!("{{\"ok\":true,\"graph6\":{}}}", json_str(&g6)))
+    }))
+}
+
+/// Evaluate one property of the loaded graph. The input is its name, with any arguments and
+/// construction. Returns `{ ok, value }` with the value as in [`LoadedGraph::property_json`].
 #[no_mangle]
 pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
     let Some(name) = read_input(ptr, len) else {
         return 0;
     };
     with_loaded(|g| {
-        let (name, _) = resolve(name)?;
+        let (name, _) = crate::formula::resolve_for(g.kind(), name)?;
         Ok(format!("{{\"ok\":true,\"value\":{}}}", g.property_json(&name)))
     })
 }
@@ -887,11 +1183,84 @@ mod tests {
 
     #[test]
     fn lists_every_property_with_its_text() {
-        assert_eq!(wasm_list_properties(), 1);
-        let json = RESULT_BUF.with(|b| String::from_utf8(b.borrow().clone()).unwrap());
+        let (_, json) = call(wasm_list_properties, "simple");
         assert_eq!(json.matches("{\"id\":").count(), all_properties().len());
-        assert!(json.starts_with("{\"ok\":true,\"value\":[{\"id\":\"order\",\"label\":\"Order\""), "{json}");
-        assert!(json.contains("\"id\":\"is_interval\",\"label\":\"Interval Graph\",\"category\":\"classes\",\"kind\":\"bool\""));
+        assert!(json.starts_with("{\"ok\":true,\"value\":[{\"id\":\"order\",\"base\":\"order\",\"label\":\"Order\""), "{json}");
+        assert!(json.contains("\"label\":\"Interval Graph\",\"kind\":\"bool\",\"group\":\"Graph Classes\""));
+        assert!(json.contains("\"args\":[{\"name\":\"k\",\"type\":\"whole\",\"min\":0,\"max\":1000000000,\"value\":\"3\"}]"));
+        assert!(json.contains("\"args\":[{\"name\":\"H\",\"type\":\"graph\",\"value\":\"C5\"}]"));
+        assert!(!json.contains("\"underlying\":true"));
+
+        let (_, json) = call(wasm_list_properties, "hypergraph");
+        assert!(json.starts_with("{\"ok\":true,\"value\":[{\"id\":\"size\",\"base\":\"size\",\"label\":\"Hyperedges\""), "{json}");
+        // Its own size and maximum degree replace those of the underlying graph.
+        assert_eq!(json.matches("\"id\":\"max_degree\"").count(), 1);
+        assert!(json.contains("\"id\":\"order\""));
+        assert_eq!(call(wasm_list_properties, "mixed").0, 0);
+    }
+
+    #[test]
+    fn checks_formulas_without_a_graph() {
+        let check = |kind: &str, formula: &str| call(wasm_check_formula, &format!("{kind}\n{formula}")).1;
+        let json = check("simple", "chi > 2 and\n num_colorings( line(G), 4 ) > 0 && chi < 5");
+        assert_eq!(
+            json,
+            "{\"ok\":true,\"type\":\"bool\",\"properties\":[\"chromatic_number\",\"num_colorings(line(G),4)\"],\"hint\":null}"
+        );
+        assert!(check("simple", "size / n").contains("\"type\":\"num\""));
+        assert!(check("simple", "size / n").contains("compare it with something"));
+        assert!(check("simple", "tutte(1) > 1").contains("needs 2 argument(s)"));
+        assert!(check("signed", "is_balanced && treewidth == 3").contains("\"ok\":true"));
+        assert!(check("directed", "is_balanced").contains("\"ok\":false"));
+        assert!(check("mixed", "size > 1").contains("unknown kind"));
+    }
+
+    #[test]
+    fn evaluates_formulas_from_given_values() {
+        let eval = |input: &str| call(wasm_eval_formula, input).1;
+        let yes = "{\"ok\":true,\"type\":\"bool\",\"value\":true,\"penalty\":0}";
+        assert_eq!(eval("simple\nnum_colorings(4) > 10 && girth > 9\nnum_colorings(4)=12\ngirth=infinity"), yes);
+        assert_eq!(eval("signed\nis_balanced\nis_balanced=true"), yes);
+        assert!(eval("simple\nsize >= 9\nsize=7").ends_with("\"value\":false,\"penalty\":2}"));
+        assert!(eval("simple\nsize / 2\nsize=7").contains("\"type\":\"num\",\"value\":3.5"));
+        assert!(eval("simple\nnum_cycles(5)\nnum_cycles(5)=overflow").contains("\"value\":\"infinity\""));
+        assert!(eval("simple\ndiameter < 3\ndiameter=null").contains("\"unknown\":false,\"error\":\"property 'diameter' is undefined"));
+        for (value, text) in [("pending", "Waiting"), ("slow", "time limit"), ("too large", "too large to compute")] {
+            let json = eval(&format!("simple\ntreewidth < 3\ntreewidth={value}"));
+            assert!(json.contains("\"unknown\":true") && json.contains(text), "{json}");
+        }
+        // One false side decides, whatever the other is.
+        assert!(eval("simple\ntreewidth < 3 && size > 9\nsize=7").contains("\"value\":false"));
+    }
+
+    #[test]
+    fn constructions_give_graph6() {
+        let c5 = encode_graph6(&regular_circulant::<u128>(5, 2).unwrap());
+        let (_, json) = call(wasm_apply_construction, &format!("square\n{c5}"));
+        assert_eq!(json, "{\"ok\":true,\"graph6\":\"D~{\"}"); // K5
+        assert!(call(wasm_apply_construction, &format!("root\n{c5}")).1.contains("unknown construction"));
+        let big = encode_graph6(&regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap());
+        assert!(call(wasm_apply_construction, &format!("total\n{big}")).1.contains("total(G)"));
+    }
+
+    #[test]
+    fn values_that_are_too_large_are_not_undefined() {
+        let g = regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap();
+        assert_eq!(g.property_json("size(total(G))"), "\"too large\"");
+        assert_eq!(g.property_json("diameter(cone(G))"), "2");
+        assert_eq!(crate::graph::BitGraph::empty(3).property_json("diameter(prism(G))"), "null");
+        assert_eq!(crate::graph::BitGraph::empty(3).property_json("girth"), "\"infinity\"");
+        assert_eq!(json_property_num("num_colorings(9)", f64::INFINITY), "\"overflow\"");
+    }
+
+    #[test]
+    fn evaluates_properties_of_every_kind() {
+        assert_eq!(call(wasm_load_structure, "directed 4: 0>1 1>2 2>0 2>3").0, 1);
+        for (name, value) in [("feedback_arc_number", "1"), ("is_acyclic", "false"), ("size", "4"), ("num_triangles", "1")] {
+            assert_eq!(call(wasm_eval_property, name).1, format!("{{\"ok\":true,\"value\":{value}}}"), "{name}");
+        }
+        assert!(call(wasm_eval_property, "is_balanced").1.contains("unknown property"));
+        assert!(call(wasm_load_structure, "directed 4: 0-1").1.contains("join the ends"));
     }
 
     #[test]
