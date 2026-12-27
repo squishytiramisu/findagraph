@@ -1,36 +1,24 @@
 /**
  * findagraph interactive web workbench controller (Phase 2).
  * Pure ES module, zero external dependencies.
- * Integrates: engine, canvas, spectrum, 121 properties, 69 families, and formula parser.
+ * Integrates: engine, canvas, spectrum, 69 families, and formula parser. Every property value and
+ * every search result comes from the Rust engine in `findagraph.wasm`.
  */
 
 import {
-  MAX_JS_N,
   MAX_N,
-  addEdge,
-  cloneGraph,
   complement,
-  computeBasicInvariants,
-  computeInvariants,
   createGraph,
-  createRng,
-  createSynthesizer,
   decodeGraph6,
-  edgeList,
+  degreeSequence,
+  drawingData,
   encodeGraph6,
-  evaluateConstraints,
   hasEdge,
-  removeEdge,
   spectralEmbedding,
-  stepSynthesizer,
   toggleEdge,
-  twoSwitch,
 } from './engine.js';
 import { createGraphCanvas } from './canvas.js';
 import { renderDegreeChart, renderSpectrum } from './spectrum.js';
-import { STRUCTURAL_CATALOG, evalStructuralAll } from './props_structural.js';
-import { SPECTRAL_CHEM_CATALOG, evalSpectralChemAll } from './props_spectral_chem.js';
-import { HARD_CATALOG, evalHardAll } from './props_hard.js';
 import {
   FAMILY_CATEGORIES,
   GRAPH_FAMILIES,
@@ -50,33 +38,48 @@ import {
   initWasm,
   isWasmReady,
   wasmCheckFeasibility,
+  wasmListProperties,
 } from './wasm_bridge.js';
 import { cancelWasmSearch, runWasmSearch } from './synth_client.js';
 import { SPECTRUM_JOBS, evaluateInBackground } from './props_client.js';
 
 const $ = (id) => document.getElementById(id);
 
-const ALL_PROPERTIES = [
-  ...STRUCTURAL_CATALOG,
-  ...SPECTRAL_CHEM_CATALOG,
-  ...HARD_CATALOG,
-];
+/** Every property as `{ id, label, category, kind, group, desc }`; empty until the engine starts. */
+let properties = [];
 
-const PROPERTY_MAP = new Map(ALL_PROPERTIES.map((p) => [p.id, p]));
+/** The entries of `properties` by id. */
+let propertyMap = new Map();
 
-/** Largest graph whose properties are all quick enough to compute on the page itself. */
-const MAX_SYNC_N = 24;
+/** Names of the engine's property categories. */
+const PROPERTY_CATEGORIES = {
+  structural: 'Structural',
+  spectral_chem: 'Spectral & Chem',
+  hard: 'Hard',
+  network: 'Network',
+  symmetry: 'Symmetry',
+  optimization: 'Trees & Covers',
+  classes: 'Classes & Modules',
+};
+
+/** How long the page waits for new values before it shows placeholders, or partial results. */
+const REFRESH_MS = 100;
+
+/** The longest that quick edits in a row can put that off. */
+const MAX_OUTDATED_MS = 300;
 
 /** Longest graph6 string that is put in the page's address or shown in full. */
 const MAX_LINK_GRAPH6 = 100000;
 
 const state = {
   graph: null,
-  invariants: null,
-  allProps: {},
+  drawing: null,            // drawingData() of the graph
+  allProps: {},             // values for the current graph only
   propStatus: {},           // job -> 'pending' | 'slow' | 'failed', for values not in allProps
+  spectra: {},              // job -> eigenvalues
   analysis: null,           // background evaluation of the current graph
   analysisRefresh: null,    // timer that batches updates of the panels
+  outdatedSince: null,      // when the panels began to show values of an earlier graph
   name: 'Petersen',
   sourceId: 'petersen',
   layout: 'canonical',
@@ -98,13 +101,6 @@ const state = {
   activePropConstraints: [], // { uid, propId, label, kind, op, target }
   familyCategory: 'all',
   proofsModule: 'all',
-  synth: {
-    running: false,
-    rafId: null,
-    engineState: null,
-    customState: null,
-    lastRenderAt: 0,
-  },
   uidCounter: 1,
   toastTimer: null,
 };
@@ -132,6 +128,8 @@ function fmtNum(val, digits = 3) {
   if (val === null || val === undefined || Number.isNaN(val)) return '—';
   if (typeof val === 'boolean') return val ? 'true' : 'false';
   if (typeof val === 'number') {
+    // Counts past 2^53 are rounded to the nearest number that JavaScript can hold.
+    if (Math.abs(val) > Number.MAX_SAFE_INTEGER) return `≈ ${val.toExponential(digits)}`;
     if (Number.isInteger(val)) return String(val);
     const cleaned = Math.abs(val) < 1e-10 ? 0 : val;
     return cleaned.toFixed(digits).replace(/(\.\d+?)0+$/, '$1').replace(/\.0$/, '');
@@ -211,119 +209,126 @@ async function copyText(text, label = 'Copied') {
   }
 }
 
-function evaluateAllProperties(g, inv = null) {
-  const ctx = {};
-  if (inv) {
-    ctx.degrees = inv.degrees;
-    ctx.m = inv.m;
-    ctx.adjSpectrum = inv.adjacencySpectrum;
-    ctx.lapSpectrum = inv.laplacianSpectrum;
-    ctx.connected = inv.connected;
-  }
-  const s = evalStructuralAll(g, ctx);
-  const sc = evalSpectralChemAll(g, ctx);
-  const h = evalHardAll(g, ctx);
-  return { ...s, ...sc, ...h };
+/** Property that each option of the base constraints is checked against. */
+const BASE_CONSTRAINT_PROPS = {
+  n: ['order'],
+  regular: ['is_regular', 'min_degree', 'max_degree'],
+  edges: ['size'],
+  connected: ['is_connected', 'num_components'],
+  bridgeless: ['is_bridgeless', 'num_bridges'],
+  triangle_free: ['num_triangles'],
+  bipartite: ['is_bipartite'],
+  girth_min: ['girth'],
+  diameter_max: ['diameter'],
+  diameter_eq: ['diameter'],
+  min_deg: ['min_degree'],
+  max_deg: ['max_degree'],
+};
+
+/** Properties that the certificate depends on. */
+function certificateProps() {
+  return new Set([
+    ...Object.keys(readConstraintsFromForm()).flatMap((key) => BASE_CONSTRAINT_PROPS[key] ?? []),
+    ...state.activeFormulas.flatMap((f) => formulaProps(f.src)),
+    ...state.activePropConstraints.map((c) => c.propId),
+  ]);
 }
 
-/** Set the invariants that follow from an eigenvalue list of the current graph. */
-function applySpectrum(inv, job, values) {
-  if (job === SPECTRUM_JOBS.laplacian) {
-    inv.laplacianSpectrum = values;
-    inv.algebraicConnectivity = values[1] ?? 0;
-    return;
-  }
-  inv.adjacencySpectrum = values;
-  inv.spectralRadius = values[0] ?? 0;
-  inv.spectralGap = values.length >= 2 ? values[0] - values[1] : 0;
-  inv.graphEnergy = values.reduce((sum, x) => sum + Math.abs(x), 0);
-  inv.estradaIndex = values.reduce((sum, x) => sum + Math.exp(x), 0);
-}
-
-/** Properties that are also shown as invariants, by the invariant's name. */
-const INVARIANT_PROPS = { girth: 'girth', diameter: 'diameter', num_triangles: 'triangles' };
-
-/** Compute what the panels show about `g`, in the background when it could take long. */
-function analyzeGraph(g) {
-  state.analysis?.cancel();
-  state.analysis = null;
-  clearTimeout(state.analysisRefresh);
-  state.analysisRefresh = null;
-  state.propStatus = {};
-  if (g.n <= MAX_SYNC_N) {
-    analyzeOnPage(g);
-    return;
-  }
-
-  const inv = computeBasicInvariants(g);
-  state.invariants = inv;
-  state.allProps = {};
-  const jobs = [
-    'num_triangles',
-    'girth',
-    'diameter',
-    ...Object.values(SPECTRUM_JOBS),
-    ...ALL_PROPERTIES.map((p) => p.id).filter((id) => !(id in INVARIANT_PROPS)),
+/** Every value to compute, starting with what is on display and ending with the slowest. */
+function analysisJobs() {
+  const ids = properties.map((p) => p.id);
+  const isHard = (id) => propertyMap.get(id).category === 'hard';
+  return [
+    ...new Set([
+      ...[...certificateProps()].filter((id) => propertyMap.has(id)),
+      ...ids.filter((id) => !isHard(id)),
+      ...Object.values(SPECTRUM_JOBS),
+      ...ids,
+    ]),
   ];
-  for (const job of jobs) state.propStatus[job] = 'pending';
+}
 
-  state.analysis = evaluateInBackground(inv.graph6, jobs, {
+/**
+ * Compute what the panels show about the current graph. The old values are dropped at once, but
+ * the panels other than the certificate keep showing them until the new ones arrive or a short
+ * time has passed: that avoids flicker while editing small graphs.
+ */
+function analyzeGraph() {
+  state.allProps = {};
+  state.spectra = {};
+  state.propStatus = {};
+  state.analysis = null;
+  const now = performance.now();
+  state.outdatedSince ??= now;
+  clearTimeout(state.analysisRefresh);
+  state.analysisRefresh = setTimeout(
+    refreshAnalysis,
+    Math.min(REFRESH_MS, state.outdatedSince + MAX_OUTDATED_MS - now),
+  );
+  if (!isWasmReady()) return;
+  $('engine-error').hidden = true;
+
+  const jobs = analysisJobs();
+  for (const job of jobs) state.propStatus[job] = 'pending';
+  const forCertificate = certificateProps();
+
+  state.analysis = evaluateInBackground(state.drawing.graph6, jobs, {
     onResult(job, status, value) {
       if (status !== 'done') {
         state.propStatus[job] = status;
       } else {
         delete state.propStatus[job];
-        if (Array.isArray(value)) {
-          applySpectrum(inv, job, value);
-        } else {
-          state.allProps[job] = value;
-          // The diameter of a disconnected graph is undefined as a property.
-          if (job in INVARIANT_PROPS) inv[INVARIANT_PROPS[job]] = value ?? Infinity;
-        }
+        if (Array.isArray(value)) state.spectra[job] = value;
+        else state.allProps[job] = value;
       }
-      state.analysisRefresh ??= setTimeout(refreshAnalysis, 100);
-    },
-    onUnavailable(error) {
-      console.warn(`Background evaluation unavailable: ${error}`);
-      state.analysis = null;
-      if (g.n <= MAX_JS_N) {
-        state.propStatus = {};
-        analyzeOnPage(g);
-      } else {
-        for (const job of Object.keys(state.propStatus)) state.propStatus[job] = 'failed';
-        showToast(needsWasmMessage(), 4000);
+      if (!Object.values(state.propStatus).includes('pending')) {
+        refreshAnalysis();
+        return;
       }
-      renderAllInspector();
+      state.analysisRefresh ??= setTimeout(refreshAnalysis, REFRESH_MS);
+      if (forCertificate.delete(job) && forCertificate.size === 0) refreshCertificate();
     },
+    onUnavailable: showEngineError,
   });
-}
-
-function analyzeOnPage(g) {
-  state.invariants = computeInvariants(g);
-  state.allProps = evaluateAllProperties(g, state.invariants);
 }
 
 /** Show the values that have arrived since the last refresh. */
 function refreshAnalysis() {
+  clearTimeout(state.analysisRefresh);
   state.analysisRefresh = null;
+  state.outdatedSince = null;
   renderSummary();
   for (const [id, cell] of propCells) renderPropValue(cell, id);
-  if ($('props-cat-filter')?.value === 'failing') renderPropsRegistry();
+  refreshCertificate();
+  if (state.activeTab === 'spectrum') renderActiveCharts();
+}
+
+/** Update the certificate, unless that would interrupt the editing of a constraint. */
+function refreshCertificate() {
   const editing = document.activeElement?.closest('#active-formulas-list, #active-constraints-list');
   if (!editing) updateCertificatePanel();
-  if (state.activeTab === 'spectrum') renderActiveCharts();
 }
 
 const STATUS_TEXT = { pending: '…', slow: 'slow', failed: 'n/a' };
 
-/** Text for the value of a job: its placeholder while there is none, else `format()`. */
-function valueOrStatus(job, format) {
-  return STATUS_TEXT[state.propStatus[job]] ?? format();
+/** Text for a property of the current graph: its value, or a placeholder while there is none. */
+function propText(id, digits) {
+  const status = STATUS_TEXT[state.propStatus[id]];
+  if (status) return status;
+  const val = state.allProps[id];
+  // The diameter of a disconnected graph is undefined as a property.
+  if (id === 'diameter' && val === null) return '∞';
+  return fmtNum(val, digits);
+}
+
+/** Ids of the properties that `src` mentions. */
+function formulaProps(src) {
+  return parseFormula(src).variables.map((v) => FORMULA_ALIASES[v] ?? v);
 }
 
 /** Whether `src` depends on a property that has no value yet. */
 function formulaIsUnresolved(src) {
-  return parseFormula(src).variables.some((v) => (FORMULA_ALIASES[v] ?? v) in state.propStatus);
+  return !isWasmReady() || formulaProps(src).some((id) => id in state.propStatus);
 }
 
 function retryProperty(job) {
@@ -331,12 +336,6 @@ function retryProperty(job) {
   state.propStatus[job] = 'pending';
   state.analysis.retry(job);
   refreshAnalysis();
-}
-
-function getEccentricitiesForCanvas(inv) {
-  if (!inv || !inv.n || !inv.connected) return null;
-  // Already computed lazily via ctx if needed, or return undefined to let canvas fallback
-  return undefined;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -396,11 +395,11 @@ function setupDialogs() {
     }
   });
   $('btn-g6-copy')?.addEventListener('click', () => {
-    const g6 = state.invariants?.graph6 || encodeGraph6(state.graph);
+    const g6 = state.drawing?.graph6 || encodeGraph6(state.graph);
     copyText(g6, 'Copied graph6');
   });
   $('btn-g6-permalink')?.addEventListener('click', () => {
-    const g6 = state.invariants?.graph6 || encodeGraph6(state.graph);
+    const g6 = state.drawing?.graph6 || encodeGraph6(state.graph);
     copyPermalink(g6);
   });
   $('btn-dialog-svg')?.addEventListener('click', exportSVGFile);
@@ -410,8 +409,8 @@ function setupDialogs() {
 function prepareGraph6Dialog() {
   const input = $('g6-input');
   const err = $('g6-error');
-  if (input && state.invariants) {
-    const g6 = state.invariants.graph6;
+  if (input && state.drawing) {
+    const g6 = state.drawing.graph6;
     input.value = g6.length > MAX_LINK_GRAPH6 ? '' : g6;
   }
   if (err) {
@@ -500,7 +499,7 @@ function setInspectorTab(tabId) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Formula & 121-Property Constraint Builders                                */
+/*  Formula & Property Constraint Builders                                    */
 /* -------------------------------------------------------------------------- */
 
 function populateFormulaPresets() {
@@ -525,7 +524,8 @@ function populateFormulaPresets() {
 function parseCheckedFormula(src) {
   const parsed = parseFormula(src);
   if (!parsed.ok) return parsed;
-  return { ...parsed, ...checkFormula(parsed.ast, (id) => PROPERTY_MAP.get(id)?.kind) };
+  if (!isWasmReady()) return { ...parsed, ok: false, error: engineMissingMessage() };
+  return { ...parsed, ...checkFormula(parsed.ast, (id) => propertyMap.get(id)?.kind) };
 }
 
 /** Like `parseCheckedFormula`, for a formula used as a constraint: a bare number is an error. */
@@ -700,6 +700,20 @@ function renderActiveFormulaPills() {
   }
 }
 
+/** List the categories, with their sizes, in the two category filters. */
+function populatePropCategories() {
+  for (const id of ['prop-constraint-cat', 'props-cat-filter']) {
+    const first = $(id)?.options[0];
+    if (!first) continue;
+    first.textContent = `All (${properties.length})`;
+    const options = [...new Set(properties.map((p) => p.category))].map((cat) => {
+      const size = properties.filter((p) => p.category === cat).length;
+      return new Option(`${PROPERTY_CATEGORIES[cat] ?? cat} (${size})`, cat);
+    });
+    first.after(...options);
+  }
+}
+
 function populatePropConstraintPicker() {
   const cat = $('prop-constraint-cat')?.value || 'all';
   const query = ($('prop-constraint-search')?.value || '').trim().toLowerCase();
@@ -709,7 +723,7 @@ function populatePropConstraintPicker() {
   const prev = picker.value;
   picker.replaceChildren();
 
-  const filtered = ALL_PROPERTIES.filter((p) => {
+  const filtered = properties.filter((p) => {
     if (cat !== 'all' && p.category !== cat) return false;
     if (query && !p.id.toLowerCase().includes(query) && !p.label.toLowerCase().includes(query)) return false;
     return true;
@@ -734,7 +748,7 @@ function syncPropConstraintOpUI() {
   const valInput = $('prop-constraint-val');
   if (!picker || !opSel || !valInput) return;
 
-  const meta = PROPERTY_MAP.get(picker.value);
+  const meta = propertyMap.get(picker.value);
   if (!meta) return;
   const isBool = meta.kind === 'bool';
   const prevOp = opSel.value;
@@ -778,34 +792,28 @@ function syncPropConstraintOpUI() {
 
 function evalPropConstraint(c, propsMap) {
   const actual = propsMap[c.propId];
-  if (actual === undefined && c.propId in state.propStatus) {
-    return { ok: null, actual: '?', penalty: 0 };
+  if (actual === undefined) {
+    return { ok: null, actual: '?' };
   }
-  if (actual === null || actual === undefined || (typeof actual === 'number' && Number.isNaN(actual))) {
-    return { ok: false, actual: '—', penalty: 100 };
-  }
+  if (actual === null) return { ok: false, actual: '—' };
   if (c.kind === 'bool') {
     const want = c.op === 'true';
     const ok = Boolean(actual) === want;
-    return { ok, actual: String(Boolean(actual)), penalty: ok ? 0 : 10 };
+    return { ok, actual: String(Boolean(actual)) };
   }
   const num = Number(actual);
   const tgt = Number(c.target);
-  if (!Number.isFinite(num) || !Number.isFinite(tgt)) {
-    return { ok: false, actual: fmtNum(actual), penalty: 100 };
-  }
+  if (Number.isNaN(num) || Number.isNaN(tgt)) return { ok: false, actual: fmtNum(actual) };
   let ok = false;
-  let penalty = 0;
   switch (c.op) {
-    case '==': ok = Math.abs(num - tgt) < 1e-6; penalty = ok ? 0 : Math.abs(num - tgt) * 4; break;
-    case '!=': ok = Math.abs(num - tgt) >= 1e-6; penalty = ok ? 0 : 1; break;
-    case '<': ok = num < tgt - 1e-9; penalty = ok ? 0 : (num - tgt + 0.5) * 4; break;
-    case '<=': ok = num <= tgt + 1e-6; penalty = ok ? 0 : (num - tgt) * 4; break;
-    case '>': ok = num > tgt + 1e-9; penalty = ok ? 0 : (tgt - num + 0.5) * 4; break;
-    case '>=': ok = num >= tgt - 1e-6; penalty = ok ? 0 : (tgt - num) * 4; break;
-    default: ok = false; penalty = 10;
+    case '==': ok = num === tgt || Math.abs(num - tgt) < 1e-6; break;
+    case '!=': ok = !(num === tgt || Math.abs(num - tgt) < 1e-6); break;
+    case '<': ok = num < tgt - 1e-9; break;
+    case '<=': ok = num <= tgt + 1e-6; break;
+    case '>': ok = num > tgt + 1e-9; break;
+    case '>=': ok = num >= tgt - 1e-6; break;
   }
-  return { ok, actual: fmtNum(num, 3), penalty };
+  return { ok, actual: fmtNum(num, 3) };
 }
 
 function addActivePropConstraint(propIdOverride = null) {
@@ -814,11 +822,12 @@ function addActivePropConstraint(propIdOverride = null) {
   const valInput = $('prop-constraint-val');
   const propId = propIdOverride || picker?.value;
   if (!propId) return;
-  const meta = PROPERTY_MAP.get(propId);
+  const meta = propertyMap.get(propId);
   if (!meta) return;
 
-  if (propIdOverride !== null && state.allProps[propId] === undefined) {
-    showToast(`${propId} has no value yet`, 2200);
+  // A value is missing while it is being computed, and null when it is undefined for this graph.
+  if (propIdOverride !== null && (state.allProps[propId] ?? null) === null) {
+    showToast(`${propId} has no value to use`, 2200);
     return;
   }
 
@@ -975,15 +984,6 @@ function readOptionalInt(id) {
   return Number.isFinite(n) ? Math.trunc(n) : undefined;
 }
 
-function readOptionalNum(id) {
-  const el = $(id);
-  if (!el) return undefined;
-  const raw = el.value.trim();
-  if (raw === '') return undefined;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : undefined;
-}
-
 function readConstraintsFromForm() {
   const spec = {};
   const n = readOptionalInt('c-n');
@@ -1023,14 +1023,7 @@ function readSolverSettings() {
   return {
     budget: Math.max(100, readOptionalInt('solver-budget') || readOptionalInt('c-max-steps') || 6000),
     restarts: Math.max(1, readOptionalInt('solver-restarts') || 1),
-    tempStart: Math.max(0.01, readOptionalNum('solver-temp-start') ?? 2.0),
-    tempEnd: Math.max(0.0001, readOptionalNum('solver-temp-end') ?? 0.02),
-    cooling: Math.min(0.99999, Math.max(0.8, readOptionalNum('solver-cooling') ?? 0.998)),
-    targetEnergy: Math.max(0, readOptionalNum('solver-target-energy') ?? 0),
     seed: readOptionalInt('solver-seed') ?? 42,
-    move2Switch: Math.max(0, readOptionalNum('solver-move-2switch') ?? 1),
-    moveFlip: Math.max(0, readOptionalNum('solver-move-flip') ?? 1),
-    moveRelocate: Math.max(0, readOptionalNum('solver-move-relocate') ?? 1),
   };
 }
 
@@ -1047,65 +1040,15 @@ function setSynthStatus(stateKey, text, iter = 0, energy = null, best = null) {
   if (bestEl) bestEl.textContent = best === null ? '—' : fmtNum(best, 3);
 }
 
-function computeCombinedPenalty(g, baseSpec) {
-  const baseEv = evaluateConstraints(g, baseSpec);
-  let total = baseEv.energy;
-  let allOk = baseEv.satisfied;
-
-  if (state.activeFormulas.length > 0 || state.activePropConstraints.length > 0) {
-    const props = evaluateAllProperties(g);
-    for (const f of state.activeFormulas) {
-      const ev = evalFormula(f.ast, props);
-      if (!ev.ok) {
-        total += 100;
-        allOk = false;
-      } else if (ev.type === 'bool') {
-        if (!ev.value) allOk = false;
-        total += ev.penalty;
-      }
-    }
-    for (const c of state.activePropConstraints) {
-      const res = evalPropConstraint(c, props);
-      if (!res.ok) allOk = false;
-      total += res.penalty;
-    }
-  }
-  return { energy: total, satisfied: allOk };
-}
-
-function stopSynthesizer(markStopped = false) {
-  if (state.synth.rafId !== null) {
-    cancelAnimationFrame(state.synth.rafId);
-    state.synth.rafId = null;
-  }
+function stopSynthesizer() {
   if (cancelWasmSearch()) {
     // The WASM solver reports nothing until it finishes, so the current graph stays.
     setSynthStatus('idle', 'Stopped', 0, null, null);
   }
-  const wasRunning = state.synth.running;
-  state.synth.running = false;
-
   const runBtn = $('btn-synth-run');
   const stopBtn = $('btn-synth-stop');
   if (runBtn) runBtn.disabled = false;
   if (stopBtn) stopBtn.disabled = true;
-
-  if (markStopped && wasRunning) {
-    const es = state.synth.engineState || state.synth.customState;
-    if (es) {
-      const bestG = es.bestGraph || es.graph;
-      setSynthStatus('idle', 'Stopped', es.steps, es.energy, es.bestEnergy);
-      if (bestG) {
-        setGraph(bestG, {
-          name: `Synthesized (n=${bestG.n}, E=${fmtNum(es.bestEnergy, 2)})`,
-          sourceId: '',
-          relayout: true,
-          layout: 'auto',
-          updateHash: true,
-        });
-      }
-    }
-  }
 }
 
 function propConstraintToFormula(c) {
@@ -1117,10 +1060,6 @@ function propConstraintToFormula(c) {
 
 function tooLargeMessage(n) {
   return `n=${n} is too large: graphs are limited to ${MAX_N} vertices`;
-}
-
-function needsWasmMessage() {
-  return `Graphs with more than ${MAX_JS_N} vertices need the WASM engine, which did not load`;
 }
 
 function updateBaseConstraintHint() {
@@ -1168,19 +1107,43 @@ function updateBaseConstraintHint() {
   el.textContent = `Simple graph range: 0..${(n * (n - 1)) / 2} edges`;
 }
 
-function updateEngineBadge() {
+function updateEngineBadge(status, text, title) {
   const badge = $('engine-badge');
   if (!badge) return;
-  if (isWasmReady()) {
-    badge.dataset.engine = 'wasm';
-    badge.textContent = 'WASM';
-    badge.title = 'Running optimized Rust findagraph.wasm engine';
-  } else {
-    badge.dataset.engine = 'js';
-    badge.textContent = 'JS';
-    const err = getWasmError();
-    badge.title = err ? `Fallback JS engine (${err})` : 'Pure JS engine';
+  badge.dataset.engine = status;
+  badge.textContent = text;
+  badge.title = title;
+}
+
+/** Say, where it stays visible, that nothing can be computed. */
+function showEngineError(error) {
+  console.warn(`findagraph.wasm: ${error}`);
+  const box = $('engine-error');
+  if (box) box.hidden = false;
+  for (const job of Object.keys(state.propStatus)) state.propStatus[job] = 'failed';
+  refreshAnalysis();
+}
+
+function engineMissingMessage() {
+  return getWasmError() ? 'The engine did not load' : 'The engine is still loading';
+}
+
+/** Load the engine and fill in everything that depends on it. */
+async function startEngine() {
+  if (!(await initWasm())) {
+    updateEngineBadge('failed', 'no engine', getWasmError());
+    showEngineError(getWasmError());
+    return;
   }
+  properties = wasmListProperties();
+  propertyMap = new Map(properties.map((p) => [p.id, p]));
+  updateEngineBadge('wasm', 'WASM', 'Running the Rust engine, findagraph.wasm');
+  populatePropCategories();
+  populatePropConstraintPicker();
+  updateFormulaStatus();
+  analyzeGraph();
+  renderPropsRegistry();
+  runLiveFeasibilityCheck();
 }
 
 function classifyUnsatTheorem(reason = '', derivation = []) {
@@ -1417,9 +1380,6 @@ function runLiveFeasibilityCheck() {
 }
 
 async function startWasmSynthesizer(spec, cfg) {
-  state.synth.engineState = null;
-  state.synth.customState = null;
-  state.synth.running = true;
   $('btn-synth-run') && ($('btn-synth-run').disabled = true);
   $('btn-synth-stop') && ($('btn-synth-stop').disabled = false);
   setSynthStatus('running', 'Solving (Rust WASM)…', 0, null, null);
@@ -1431,7 +1391,7 @@ async function startWasmSynthesizer(spec, cfg) {
     outcome = { res: { ok: false, error: ex instanceof Error ? ex.message : String(ex) }, elapsedMs: 0 };
   }
   if (!outcome) return; // Stopped, reset, or replaced by a newer search.
-  stopSynthesizer(false);
+  stopSynthesizer();
   const { res, elapsedMs } = outcome;
 
   if (!res || !res.ok) {
@@ -1473,12 +1433,10 @@ async function startWasmSynthesizer(spec, cfg) {
 }
 
 function startSynthesizer() {
-  stopSynthesizer(false);
+  stopSynthesizer();
   const spec = readConstraintsFromForm();
   const cfg = readSolverSettings();
-  const hasCustom = state.activeFormulas.length > 0 || state.activePropConstraints.length > 0;
 
-  // Both engines would otherwise work on a different size than the one asked for.
   if (spec.n > MAX_N) {
     const msg = tooLargeMessage(spec.n);
     renderUnsatProofCard(null);
@@ -1487,227 +1445,15 @@ function startSynthesizer() {
     return;
   }
 
-  // Prefer the real optimized Rust WASM engine whenever loaded.
-  if (isWasmReady()) {
-    startWasmSynthesizer(spec, cfg);
+  if (!isWasmReady()) {
+    showToast(engineMissingMessage(), 2600);
     return;
   }
-
-  if (spec.n > MAX_JS_N) {
-    setSynthStatus('error', needsWasmMessage(), 0, null, null);
-    showToast(needsWasmMessage(), 3200);
-    return;
-  }
-
-  if (!hasCustom) {
-    // Fast native engine synthesizer
-    let engineState;
-    try {
-      engineState = createSynthesizer({ ...spec, maxSteps: cfg.budget, seed: cfg.seed });
-    } catch (ex) {
-      const msg = ex instanceof Error ? ex.message : String(ex);
-      setSynthStatus('error', msg, 0, null, null);
-      showToast(msg, 3000);
-      return;
-    }
-
-    state.synth.engineState = engineState;
-    state.synth.customState = null;
-    state.synth.running = true;
-    state.synth.lastRenderAt = 0;
-
-    $('btn-synth-run') && ($('btn-synth-run').disabled = true);
-    $('btn-synth-stop') && ($('btn-synth-stop').disabled = false);
-    setSynthStatus('running', 'Searching…', 0, engineState.energy, engineState.bestEnergy);
-
-    const tick = (now) => {
-      if (!state.synth.running) return;
-      const remaining = cfg.budget - state.synth.engineState.steps;
-      const batch = Math.max(1, Math.min(250, remaining));
-      const res = stepSynthesizer(state.synth.engineState, batch);
-
-      if (res.satisfied || res.energy <= cfg.targetEnergy) {
-        setSynthStatus('solved', 'Witness found', res.steps, res.energy, res.bestEnergy);
-        setGraph(res.graph, { name: `Witness (n=${res.graph.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-        stopSynthesizer(false);
-        showToast(`Witness found in ${res.steps} steps`);
-        return;
-      }
-
-      setSynthStatus('running', 'Searching…', res.steps, res.energy, res.bestEnergy);
-      if (now - state.synth.lastRenderAt > 280) {
-        state.synth.lastRenderAt = now;
-        setGraph(res.graph, {
-          name: `Candidate (E=${fmtNum(res.bestEnergy, 2)})`,
-          sourceId: '',
-          preservePositions: state.graph && state.graph.n === res.graph.n,
-          relayout: !state.graph || state.graph.n !== res.graph.n,
-          updateHash: false,
-        });
-      }
-
-      if (res.done || res.steps >= cfg.budget) {
-        setSynthStatus('unsat', 'Limit reached', res.steps, res.energy, res.bestEnergy);
-        setGraph(res.graph, { name: `Best candidate (E=${fmtNum(res.bestEnergy, 2)})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-        stopSynthesizer(false);
-        showToast('Iteration limit reached — showing best candidate', 2600);
-        return;
-      }
-      state.synth.rafId = requestAnimationFrame(tick);
-    };
-
-    state.synth.rafId = requestAnimationFrame(tick);
-    return;
-  }
-
-  // Custom SA loop combining base constraints + active formulas + active 121-property constraints
-  let seedGraph;
-  try {
-    const init = createSynthesizer({ ...spec, maxSteps: 100, seed: cfg.seed });
-    seedGraph = cloneGraph(init.graph);
-  } catch (ex) {
-    const msg = ex instanceof Error ? ex.message : String(ex);
-    setSynthStatus('error', msg, 0, null, null);
-    showToast(msg, 3000);
-    return;
-  }
-
-  const rng = createRng(cfg.seed);
-  const initScore = computeCombinedPenalty(seedGraph, spec);
-  const fixedRegular = Boolean(spec.regular);
-  const fixedEdges = spec.edges !== undefined;
-
-  state.synth.engineState = null;
-  state.synth.customState = {
-    graph: seedGraph,
-    bestGraph: cloneGraph(seedGraph),
-    energy: initScore.energy,
-    bestEnergy: initScore.energy,
-    steps: 0,
-    temp: cfg.tempStart,
-  };
-  state.synth.running = true;
-  state.synth.lastRenderAt = 0;
-
-  $('btn-synth-run') && ($('btn-synth-run').disabled = true);
-  $('btn-synth-stop') && ($('btn-synth-stop').disabled = false);
-  setSynthStatus('running', 'Searching (formula/props)…', 0, initScore.energy, initScore.energy);
-
-  const w2 = cfg.move2Switch;
-  const wf = fixedRegular || fixedEdges ? 0 : cfg.moveFlip;
-  const wr = fixedRegular ? 0 : cfg.moveRelocate;
-  const wSum = Math.max(1e-9, w2 + wf + wr);
-
-  const applyRandomMove = (g) => {
-    const n = g.n;
-    if (n < 2) return () => {};
-    const r = rng.next() * wSum;
-    if (r < w2 && n >= 4) {
-      const edges = edgeList(g);
-      if (edges.length >= 2) {
-        for (let t = 0; t < 16; t++) {
-          const [u, v] = edges[Math.floor(rng.next() * edges.length)];
-          const [x, y] = edges[Math.floor(rng.next() * edges.length)];
-          if (u !== x && u !== y && v !== x && v !== y) {
-            if (!hasEdge(g, u, y) && !hasEdge(g, x, v)) {
-              twoSwitch(g, u, v, x, y);
-              return () => twoSwitch(g, u, y, x, v);
-            }
-            if (!hasEdge(g, u, x) && !hasEdge(g, v, y)) {
-              twoSwitch(g, u, v, y, x);
-              return () => twoSwitch(g, u, x, y, v);
-            }
-          }
-        }
-      }
-    }
-    if (r < w2 + wr) {
-      const edges = edgeList(g);
-      if (edges.length > 0) {
-        const [u, v] = edges[Math.floor(rng.next() * edges.length)];
-        const a = Math.floor(rng.next() * n);
-        const b = Math.floor(rng.next() * n);
-        if (a !== b && !hasEdge(g, a, b)) {
-          removeEdge(g, u, v);
-          addEdge(g, a, b);
-          return () => {
-            removeEdge(g, a, b);
-            addEdge(g, u, v);
-          };
-        }
-      }
-    }
-    if (!fixedRegular && !fixedEdges) {
-      const u = Math.floor(rng.next() * n);
-      const v = Math.floor(rng.next() * n);
-      if (u !== v) {
-        toggleEdge(g, u, v);
-        return () => toggleEdge(g, u, v);
-      }
-    }
-    return () => {};
-  };
-
-  const tickCustom = (now) => {
-    if (!state.synth.running) return;
-    const cs = state.synth.customState;
-    const batch = Math.min(20, cfg.budget - cs.steps);
-
-    for (let i = 0; i < batch; i++) {
-      if (cs.bestEnergy <= cfg.targetEnergy) break;
-      const undo = applyRandomMove(cs.graph);
-      const next = computeCombinedPenalty(cs.graph, spec);
-      const delta = next.energy - cs.energy;
-      if (delta <= 0 || rng.next() < Math.exp(-delta / Math.max(cfg.tempEnd, cs.temp))) {
-        cs.energy = next.energy;
-        if (next.energy < cs.bestEnergy || next.satisfied) {
-          cs.bestEnergy = next.energy;
-          cs.bestGraph = cloneGraph(cs.graph);
-        }
-        if (next.satisfied) {
-          cs.steps++;
-          setSynthStatus('solved', 'Witness found', cs.steps, cs.energy, cs.bestEnergy);
-          setGraph(cs.bestGraph, { name: `Witness (n=${cs.bestGraph.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-          stopSynthesizer(false);
-          showToast(`Witness found in ${cs.steps} steps`);
-          return;
-        }
-      } else {
-        undo();
-      }
-      cs.steps++;
-      cs.temp = Math.max(cfg.tempEnd, cs.temp * cfg.cooling);
-    }
-
-    setSynthStatus('running', 'Searching (formula/props)…', cs.steps, cs.energy, cs.bestEnergy);
-    if (now - state.synth.lastRenderAt > 350) {
-      state.synth.lastRenderAt = now;
-      setGraph(cs.bestGraph, {
-        name: `Candidate (E=${fmtNum(cs.bestEnergy, 2)})`,
-        sourceId: '',
-        preservePositions: state.graph && state.graph.n === cs.bestGraph.n,
-        relayout: !state.graph || state.graph.n !== cs.bestGraph.n,
-        updateHash: false,
-      });
-    }
-
-    if (cs.steps >= cfg.budget || cs.bestEnergy <= cfg.targetEnergy) {
-      const ok = cs.bestEnergy <= cfg.targetEnergy;
-      setSynthStatus(ok ? 'solved' : 'unsat', ok ? 'Target reached' : 'Limit reached', cs.steps, cs.energy, cs.bestEnergy);
-      setGraph(cs.bestGraph, { name: `Best candidate (E=${fmtNum(cs.bestEnergy, 2)})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-      stopSynthesizer(false);
-      showToast(ok ? `Witness found in ${cs.steps} steps` : 'Iteration limit reached — showing best candidate', 2600);
-      return;
-    }
-
-    state.synth.rafId = requestAnimationFrame(tickCustom);
-  };
-
-  state.synth.rafId = requestAnimationFrame(tickCustom);
+  startWasmSynthesizer(spec, cfg);
 }
 
 function resetConstraints() {
-  stopSynthesizer(false);
+  stopSynthesizer();
   $('c-n').value = '10';
   $('c-regular').checked = true;
   $('c-k').value = '3';
@@ -1727,14 +1473,7 @@ function resetConstraints() {
   if ($('c-max-steps')) $('c-max-steps').value = '6000';
   if ($('solver-budget')) $('solver-budget').value = '6000';
   if ($('solver-restarts')) $('solver-restarts').value = '1';
-  if ($('solver-temp-start')) $('solver-temp-start').value = '2.0';
-  if ($('solver-temp-end')) $('solver-temp-end').value = '0.02';
-  if ($('solver-cooling')) $('solver-cooling').value = '0.998';
-  if ($('solver-target-energy')) $('solver-target-energy').value = '0';
   if ($('solver-seed')) $('solver-seed').value = '42';
-  if ($('solver-move-2switch')) $('solver-move-2switch').value = '1';
-  if ($('solver-move-flip')) $('solver-move-flip').value = '1';
-  if ($('solver-move-relocate')) $('solver-move-relocate').value = '1';
   if ($('formula-presets')) $('formula-presets').value = '';
   if ($('formula-input')) $('formula-input').value = '';
   if ($('prop-constraint-search')) $('prop-constraint-search').value = '';
@@ -1852,7 +1591,7 @@ function loadFamily(id, customParams = null, switchToWorkbench = false) {
     const g = buildFamily(id, customParams || undefined);
     const coords = canonicalCoords(id, g.n);
     const nextLayout = coords ? 'canonical' : 'auto';
-    stopSynthesizer(false);
+    stopSynthesizer();
     setLayoutButtonState(nextLayout);
     setGraph(g, {
       name: fam.name,
@@ -1965,18 +1704,19 @@ function renderFamiliesGrid() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Core Graph Update & 121-Property Inspector Rendering                      */
+/*  Core Graph Update & Property Inspector Rendering                          */
 /* -------------------------------------------------------------------------- */
 
 function setGraph(g, opts = {}) {
   state.graph = g;
-  analyzeGraph(g);
+  state.drawing = drawingData(g);
+  analyzeGraph();
   if (opts.name !== undefined) state.name = opts.name;
   if (opts.sourceId !== undefined) state.sourceId = opts.sourceId;
   if (opts.layout) state.layout = opts.layout;
 
   if (opts.updateHash !== false) {
-    syncUrlHash(state.invariants.graph6);
+    syncUrlHash(state.drawing.graph6);
   }
 
   const sel = $('specimen-select');
@@ -1994,11 +1734,9 @@ function setGraph(g, opts = {}) {
     preservePositions: Boolean(opts.preservePositions),
     relayout: Boolean(opts.relayout),
     animate: Boolean(opts.relayout),
-    bridges: state.invariants.bridges,
-    coloring: state.invariants.colorClasses || state.invariants.bipartition,
-    invariants: state.invariants,
-    degrees: state.invariants.degrees,
-    eccentricities: getEccentricitiesForCanvas(state.invariants),
+    bridges: state.drawing.bridges,
+    coloring: state.drawing.colorClasses,
+    degrees: state.drawing.degrees,
     showLabels: state.overlays.labels,
     showBridges: state.overlays.bridges,
     showBipartite: state.overlays.bipartite,
@@ -2009,7 +1747,9 @@ function setGraph(g, opts = {}) {
     mode: state.editMode ? 'edit' : 'view',
   });
 
-  renderAllInspector();
+  updateCertificatePanel();
+  renderAdjacencyMatrix();
+  if (state.activeTab === 'degree') renderActiveCharts();
 }
 
 function renderKV(container, items) {
@@ -2027,23 +1767,78 @@ function renderKV(container, items) {
   }
 }
 
+/** Certificate rows for the options of the form, whose `ok` is null while a value is missing. */
+function checkBaseConstraints(spec) {
+  const props = state.allProps;
+  const rows = [];
+  const check = (key, name, isOk, describe) => {
+    if (spec[key] === undefined) return;
+    const known = BASE_CONSTRAINT_PROPS[key].every((id) => props[id] !== undefined);
+    const actual = known ? describe() : '?';
+    rows.push({ label: `${name} (actual ${actual})`, ok: known ? isOk() : null });
+  };
+  const degree = () =>
+    props.is_regular ? `${props.min_degree}-regular` : `deg ${props.min_degree}..${props.max_degree}`;
+  // The diameter of a disconnected graph is undefined as a property.
+  const diameter = () => props.diameter ?? Infinity;
+
+  check('n', 'Vertices (n)', () => props.order === spec.n, () => props.order);
+  check(
+    'regular',
+    spec.k === undefined ? 'Regular' : `${spec.k}-regular`,
+    () => props.is_regular && (spec.k === undefined || props.min_degree === spec.k),
+    degree,
+  );
+  check('edges', 'Edges (m)', () => props.size === spec.edges, () => props.size);
+  check('min_deg', `δ ≥ ${spec.min_deg}`, () => props.min_degree >= spec.min_deg, () => props.min_degree);
+  check('max_deg', `Δ ≤ ${spec.max_deg}`, () => props.max_degree <= spec.max_deg, () => props.max_degree);
+  check(
+    'connected',
+    'Connected',
+    () => props.is_connected,
+    () => (props.is_connected ? 'connected' : `${props.num_components} comps`),
+  );
+  check(
+    'bridgeless',
+    'Bridgeless',
+    () => props.is_bridgeless,
+    () => (props.num_bridges > 0 || props.is_bridgeless ? `${props.num_bridges} bridges` : 'disconnected'),
+  );
+  check(
+    'bipartite',
+    'Bipartite',
+    () => props.is_bipartite,
+    () => (props.is_bipartite ? 'bipartite' : 'odd cycle'),
+  );
+  check(
+    'triangle_free',
+    'Triangle-free',
+    () => props.num_triangles === 0,
+    () => `${props.num_triangles} triangles`,
+  );
+  check('girth_min', `Girth ≥ ${spec.girth_min}`, () => props.girth >= spec.girth_min, () => fmtNum(props.girth));
+  check(
+    'diameter_max',
+    `Diameter ≤ ${spec.diameter_max}`,
+    () => diameter() <= spec.diameter_max,
+    () => fmtNum(diameter()),
+  );
+  check(
+    'diameter_eq',
+    `Diameter = ${spec.diameter_eq}`,
+    () => diameter() === spec.diameter_eq,
+    () => fmtNum(diameter()),
+  );
+  return rows;
+}
+
 function updateCertificatePanel() {
   const list = $('certificate-list');
   const summary = $('cert-summary');
   const badge = $('inspector-badge');
   if (!state.graph) return;
 
-  const spec = readConstraintsFromForm();
-  const rows = [];
-
-  try {
-    const ev = evaluateConstraints(state.graph, spec, state.invariants);
-    for (const chk of ev.checks) {
-      rows.push({ label: `${chk.label} (actual ${chk.actual})`, ok: chk.ok });
-    }
-  } catch {
-    // ignore invalid base spec
-  }
+  const rows = checkBaseConstraints(readConstraintsFromForm());
 
   for (const f of state.activeFormulas) {
     const ev = evalFormula(f.ast, state.allProps);
@@ -2105,12 +1900,30 @@ function updateCertificatePanel() {
   renderActiveFormulaPills();
   renderActivePropConstraintPills();
   updateFormulaStatus();
+  if ($('props-cat-filter')?.value === 'failing') renderPropsRegistry();
+}
+
+/** Counts that are always finite, so an infinite value means one too large to represent. */
+const COUNTS = new Set(['num_spanning_trees', 'automorphism_group_order']);
+
+/** Whether the value of a property violates an active constraint on it. */
+function failsConstraint(id) {
+  return state.activePropConstraints.some(
+    (c) => c.propId === id && evalPropConstraint(c, state.allProps).ok === false,
+  );
 }
 
 /** Fill a property's value cell, with a way to continue if it ran out of time. */
 function renderPropValue(cell, id) {
   const val = state.allProps[id];
-  if (state.propStatus[id] === 'slow') {
+  const status = state.propStatus[id];
+  cell.dataset.fail = String(failsConstraint(id));
+  if (typeof val === 'boolean') cell.dataset.bool = String(val);
+  else delete cell.dataset.bool;
+  cell.title = status === 'failed'
+    ? 'Needs more memory than the browser allows. The command line may still compute it.'
+    : '';
+  if (status === 'slow') {
     if (cell.querySelector('button')) return;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2122,11 +1935,7 @@ function renderPropValue(cell, id) {
     cell.replaceChildren(btn);
     return;
   }
-  cell.textContent = valueOrStatus(id, () => fmtNum(val, 4));
-  cell.title = state.propStatus[id] === 'failed'
-    ? 'Needs more memory than the browser allows. The command line may still compute it.'
-    : '';
-  if (typeof val === 'boolean') cell.dataset.bool = String(val);
+  cell.textContent = val === Infinity && COUNTS.has(id) ? '> 1.79e308' : propText(id, 4);
 }
 
 function renderPropsRegistry() {
@@ -2137,15 +1946,9 @@ function renderPropsRegistry() {
   const query = ($('props-search')?.value || '').trim().toLowerCase();
   const cat = $('props-cat-filter')?.value || 'all';
 
-  // Determine which properties currently fail an active constraint
-  const failingIds = new Set();
-  for (const c of state.activePropConstraints) {
-    if (evalPropConstraint(c, state.allProps).ok === false) failingIds.add(c.propId);
-  }
-
-  const filtered = ALL_PROPERTIES.filter((p) => {
+  const filtered = properties.filter((p) => {
     if (cat === 'failing') {
-      if (!failingIds.has(p.id)) return false;
+      if (!failsConstraint(p.id)) return false;
     } else if (cat !== 'all' && p.category !== cat) {
       return false;
     }
@@ -2157,7 +1960,7 @@ function renderPropsRegistry() {
   });
 
   if (countEl) {
-    countEl.textContent = `${filtered.length} / ${ALL_PROPERTIES.length}`;
+    countEl.textContent = `${filtered.length} / ${properties.length}`;
   }
 
   // Group by `group` preserving catalog order
@@ -2203,9 +2006,6 @@ function renderPropsRegistry() {
       valEl.className = 'prop-row-val';
       renderPropValue(valEl, p.id);
       propCells.set(p.id, valEl);
-      if (failingIds.has(p.id)) {
-        valEl.dataset.fail = 'true';
-      }
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -2240,11 +2040,10 @@ function formatDegreeSequence(seq) {
 }
 
 function renderActiveCharts() {
-  const inv = state.invariants;
-  if (!inv) return;
+  if (!state.graph) return;
 
   const job = SPECTRUM_JOBS[state.spectrumMode];
-  const vals = (state.spectrumMode === 'laplacian' ? inv.laplacianSpectrum : inv.adjacencySpectrum) ?? [];
+  const vals = state.spectra[job] ?? [];
   const specEl = $('spectrum-plot');
   if (specEl) renderSpectrum(specEl, vals, { mode: state.spectrumMode });
 
@@ -2269,7 +2068,7 @@ function renderActiveCharts() {
 
   const degEl = $('degree-chart');
   if (degEl) {
-    renderDegreeChart(degEl, inv.degrees);
+    renderDegreeChart(degEl, state.drawing.degrees);
   }
 }
 
@@ -2325,76 +2124,63 @@ function renderAdjacencyMatrix() {
   wrap.appendChild(table);
 }
 
-/** Update the title and the short lists of invariants. */
+/** Update the title and the short lists of values. */
 function renderSummary() {
-  const inv = state.invariants;
-  if (!inv) return;
+  if (!state.graph) return;
+  const { n, m, graph6 } = state.drawing;
+  const props = state.allProps;
 
   const titleEl = $('graph-title');
   if (titleEl) titleEl.textContent = state.name;
   const metaEl = $('graph-meta');
   if (metaEl) {
-    const drawn = canvasCtrl?.getState().m ?? inv.m;
-    const parts = [`n=${inv.n}`, drawn < inv.m ? `m=${inv.m} (${drawn} drawn)` : `m=${inv.m}`];
-    if (inv.regular) parts.push(`${inv.regularity}-regular`);
-    if (Number.isFinite(inv.girth)) parts.push(`g=${inv.girth}`);
-    if (Number.isFinite(inv.diameter)) parts.push(`diam=${inv.diameter}`);
+    const drawn = canvasCtrl?.getState().m ?? m;
+    const parts = [`n=${n}`, drawn < m ? `m=${m} (${drawn} drawn)` : `m=${m}`];
+    if (props.is_regular) parts.push(`${propText('min_degree')}-regular`);
+    if (Number.isFinite(props.girth)) parts.push(`g=${props.girth}`);
+    if (Number.isFinite(props.diameter)) parts.push(`diam=${props.diameter}`);
     metaEl.textContent = parts.join(' · ');
   }
 
   const inspName = $('inspector-name');
   if (inspName) inspName.textContent = state.name;
   const g6Short = $('inspector-g6-short');
-  if (g6Short) g6Short.textContent = inv.graph6.length > 16 ? `${inv.graph6.slice(0, 15)}…` : inv.graph6;
+  if (g6Short) g6Short.textContent = graph6.length > 16 ? `${graph6.slice(0, 15)}…` : graph6;
   const g6Pre = $('inspector-g6');
   if (g6Pre) {
-    g6Pre.textContent = inv.graph6.length > MAX_LINK_GRAPH6
-      ? `${inv.graph6.slice(0, 200)}… (${inv.graph6.length} characters, use Copy for all)`
-      : inv.graph6;
+    g6Pre.textContent = graph6.length > MAX_LINK_GRAPH6
+      ? `${graph6.slice(0, 200)}… (${graph6.length} characters, use Copy for all)`
+      : graph6;
   }
 
-  const prop = (id, val) => valueOrStatus(id, () => fmtNum(val));
-  const adj = (val, digits) => valueOrStatus(SPECTRUM_JOBS.adjacency, () => fmtNum(val, digits));
-  const lap = (val, digits) => valueOrStatus(SPECTRUM_JOBS.laplacian, () => fmtNum(val, digits));
+  const list = (ids, digits) => ids.map((id) => propText(id, digits)).join(' / ');
 
   // Compact top summary KV
   renderKV($('invariants-list'), [
-    ['n / m', `${inv.n} / ${inv.m}`],
-    ['δ / Δ', `${inv.delta} / ${inv.Delta}`],
-    ['Girth / Diam', `${prop('girth', inv.girth)} / ${prop('diameter', inv.diameter)}`],
-    ['ω / α / χ', ['clique_number', 'independence_number', 'chromatic_number']
-      .map((id) => prop(id, state.allProps[id])).join(' / ')],
-    ['ρ / Gap / λ₂', `${adj(inv.spectralRadius, 2)} / ${adj(inv.spectralGap, 2)} / ${lap(inv.algebraicConnectivity, 2)}`],
-    ['Energy E(G)', adj(inv.graphEnergy, 3)],
+    ['n / m', `${n} / ${m}`],
+    ['δ / Δ', list(['min_degree', 'max_degree'])],
+    ['Girth / Diam', list(['girth', 'diameter'])],
+    ['ω / α / χ', list(['clique_number', 'independence_number', 'chromatic_number'])],
+    ['ρ / Gap / λ₂', list(['spectral_radius', 'spectral_gap', 'algebraic_connectivity'], 2)],
+    ['Energy E(G)', propText('graph_energy', 3)],
   ]);
 
   renderKV($('spectral-metrics-list'), [
-    ['Radius ρ(A)', adj(inv.spectralRadius, 4)],
-    ['Spectral gap', adj(inv.spectralGap, 4)],
-    ['Alg. conn. λ₂', lap(inv.algebraicConnectivity, 4)],
-    ['Energy E(G)', adj(inv.graphEnergy, 4)],
-    ['Estrada EE(G)', adj(inv.estradaIndex, 2)],
+    ['Radius ρ(A)', propText('spectral_radius', 4)],
+    ['Spectral gap', propText('spectral_gap', 4)],
+    ['Alg. conn. λ₂', propText('algebraic_connectivity', 4)],
+    ['Energy E(G)', propText('graph_energy', 4)],
+    ['Estrada EE(G)', propText('estrada_index', 2)],
   ]);
 
   const degSeqEl = $('degree-sequence');
-  if (degSeqEl) degSeqEl.textContent = formatDegreeSequence(inv.degreeSequence);
+  if (degSeqEl) degSeqEl.textContent = formatDegreeSequence(degreeSequence(state.graph));
   renderKV($('degree-summary'), [
-    ['Min δ', String(inv.delta)],
-    ['Max Δ', String(inv.Delta)],
-    ['Mean', fmtNum(inv.avgDegree, 3)],
-    ['Regular', inv.regular ? `${inv.regularity}-reg` : 'No'],
+    ['Min δ', propText('min_degree')],
+    ['Max Δ', propText('max_degree')],
+    ['Mean', propText('average_degree', 3)],
+    ['Regular', props.is_regular ? `${propText('min_degree')}-reg` : props.is_regular === false ? 'No' : propText('is_regular')],
   ]);
-}
-
-function renderAllInspector() {
-  if (!state.invariants) return;
-  renderSummary();
-  updateCertificatePanel();
-  renderPropsRegistry();
-  renderAdjacencyMatrix();
-  if (state.activeTab === 'spectrum' || state.activeTab === 'degree') {
-    renderActiveCharts();
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2410,8 +2196,8 @@ function exportSVGFile() {
     nodeSize: state.overlays.nodeSize,
     nodeColor: state.overlays.nodeColor,
     edgeStyle: state.overlays.edgeStyle,
-    bridges: state.invariants?.bridges,
-    coloring: state.invariants?.colorClasses || state.invariants?.bipartition,
+    bridges: state.drawing.bridges,
+    coloring: state.drawing.colorClasses,
   });
   const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   downloadBlob(blob, `${slugName(state.name)}.svg`);
@@ -2516,7 +2302,7 @@ function bindEvents() {
   });
   $('btn-complement')?.addEventListener('click', () => {
     if (!state.graph) return;
-    stopSynthesizer(false);
+    stopSynthesizer();
     setGraph(complement(state.graph), {
       name: `Complement of ${state.name}`,
       sourceId: '',
@@ -2555,7 +2341,7 @@ function bindEvents() {
   });
   $('btn-add-formula')?.addEventListener('click', addActiveFormula);
 
-  // 121-property constraint builder
+  // Property constraint builder
   $('prop-constraint-cat')?.addEventListener('change', populatePropConstraintPicker);
   $('prop-constraint-search')?.addEventListener('input', populatePropConstraintPicker);
   $('prop-constraint-picker')?.addEventListener('change', syncPropConstraintOpUI);
@@ -2618,7 +2404,7 @@ function bindEvents() {
     e.preventDefault();
     startSynthesizer();
   });
-  $('btn-synth-stop')?.addEventListener('click', () => stopSynthesizer(true));
+  $('btn-synth-stop')?.addEventListener('click', () => stopSynthesizer());
   $('btn-synth-preset-reset')?.addEventListener('click', resetConstraints);
 
   // Display & visual encoding
@@ -2655,7 +2441,7 @@ function bindEvents() {
   $('opt-edit-mode')?.addEventListener('change', (e) => setEditMode(e.target.checked));
   $('btn-clear-edges')?.addEventListener('click', () => {
     if (!state.graph) return;
-    stopSynthesizer(false);
+    stopSynthesizer();
     setGraph(createGraph(state.graph.n), {
       name: `Empty E_${state.graph.n}`,
       sourceId: '',
@@ -2675,7 +2461,7 @@ function bindEvents() {
   $('btn-zoom-out')?.addEventListener('click', () => canvasCtrl?.zoomBy(0.8));
   $('btn-fit')?.addEventListener('click', () => canvasCtrl?.fitToView());
 
-  // 121-property inspector filter
+  // Property inspector filter
   $('props-search')?.addEventListener('input', renderPropsRegistry);
   $('props-cat-filter')?.addEventListener('change', renderPropsRegistry);
 
@@ -2711,14 +2497,14 @@ function bindEvents() {
 
   // Copy & export
   $('btn-copy-g6-chip')?.addEventListener('click', () => {
-    if (state.invariants) copyText(state.invariants.graph6, 'Copied graph6');
+    if (state.drawing) copyText(state.drawing.graph6, 'Copied graph6');
   });
   $('btn-copy-g6')?.addEventListener('click', () => {
-    if (state.invariants) copyText(state.invariants.graph6, 'Copied graph6');
+    if (state.drawing) copyText(state.drawing.graph6, 'Copied graph6');
   });
   $('btn-copy-link')?.addEventListener('click', () => {
-    if (!state.invariants) return;
-    copyPermalink(state.invariants.graph6);
+    if (!state.drawing) return;
+    copyPermalink(state.drawing.graph6);
   });
   $('btn-export-svg')?.addEventListener('click', exportSVGFile);
   $('btn-export-png')?.addEventListener('click', exportPNGFile);
@@ -2775,7 +2561,7 @@ function bindEvents() {
   window.addEventListener('hashchange', () => {
     const hashGraph = loadFromHash();
     if (hashGraph) {
-      stopSynthesizer(false);
+      stopSynthesizer();
       setGraph(hashGraph.graph, {
         name: hashGraph.name,
         sourceId: '',
@@ -2805,7 +2591,6 @@ function init() {
   populateGroupedFamilySelect($('builder-kind'), 'petersen', false);
   renderBuilderParams('petersen');
   populateFormulaPresets();
-  populatePropConstraintPicker();
   renderFamiliesCatPills();
   renderFamiliesGrid();
 
@@ -2817,11 +2602,11 @@ function init() {
     onHover: (v) => {
       const el = $('hover-readout');
       if (!el) return;
-      if (v === null || v === undefined || !state.invariants) {
+      if (v === null || v === undefined || !state.drawing) {
         el.hidden = true;
         return;
       }
-      const deg = state.invariants.degrees[v];
+      const deg = state.drawing.degrees[v];
       el.textContent = `v${v} · deg ${deg}`;
       el.hidden = false;
     },
@@ -2845,11 +2630,6 @@ function init() {
   setupDialogs();
   bindEvents();
   updateBaseConstraintHint();
-  updateEngineBadge();
-  initWasm().then(() => {
-    updateEngineBadge();
-    runLiveFeasibilityCheck();
-  });
   filterProofs();
 
   const fromHash = loadFromHash();
@@ -2874,6 +2654,7 @@ function init() {
       updateHash: false,
     });
   }
+  startEngine();
 }
 
 if (document.readyState === 'loading') {

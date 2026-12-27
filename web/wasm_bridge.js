@@ -1,12 +1,23 @@
 /**
- * Zero-dependency loader & bridge for `findagraph.wasm` (compiled from Rust `src/wasm.rs`).
- * Exposes the real optimized Rust `adaptive::solve_adaptive` synthesizer, `FormulaConstraint`
- * parser, `graph6` codec, and all 121 registered properties directly in the browser.
+ * Zero-dependency loader & bridge for `findagraph.wasm` (compiled from Rust `src/wasm.rs`):
+ * the solver, the impossibility check, and the registered properties with their descriptions.
  */
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8');
 
+const REQUIRED_EXPORTS = [
+  'wasm_alloc',
+  'wasm_dealloc',
+  'wasm_synthesize',
+  'wasm_check_feasibility',
+  'wasm_list_properties',
+  'wasm_load_graph',
+  'wasm_eval_property',
+  'wasm_spectrum',
+];
+
+let wasmModule = null;
 let wasmExports = null;
 let loadPromise = null;
 let loadError = null;
@@ -37,59 +48,47 @@ function callWithUtf8(exports, fnName, inputStr) {
   }
 }
 
-export function initWasm(url = './findagraph.wasm') {
-  if (wasmExports) return Promise.resolve(true);
-  if (loadPromise) return loadPromise;
-
-  loadPromise = (async () => {
+async function compile(url) {
+  const load = async () => {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
+    return resp;
+  };
+  if (typeof WebAssembly.compileStreaming === 'function') {
     try {
-      const imports = {};
-      let instance;
-      if (typeof WebAssembly.instantiateStreaming === 'function') {
-        try {
-          const resp = await fetch(url);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
-          const res = await WebAssembly.instantiateStreaming(resp, imports);
-          instance = res.instance;
-        } catch {
-          const resp = await fetch(url);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
-          const buf = await resp.arrayBuffer();
-          const res = await WebAssembly.instantiate(buf, imports);
-          instance = res.instance;
-        }
-      } else {
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
-        const buf = await resp.arrayBuffer();
-        const res = await WebAssembly.instantiate(buf, imports);
-        instance = res.instance;
-      }
+      return await WebAssembly.compileStreaming(load());
+    } catch {
+      // Streaming needs the right MIME type, which not every server sends.
+    }
+  }
+  return WebAssembly.compile(await (await load()).arrayBuffer());
+}
 
-      const exp = instance.exports;
-      if (
-        !exp ||
-        typeof exp.wasm_alloc !== 'function' ||
-        typeof exp.wasm_dealloc !== 'function' ||
-        typeof exp.wasm_synthesize !== 'function' ||
-        typeof exp.wasm_check_feasibility !== 'function' ||
-        typeof exp.wasm_load_graph !== 'function' ||
-        typeof exp.wasm_eval_property !== 'function' ||
-        typeof exp.wasm_spectrum !== 'function'
-      ) {
-        throw new Error('WASM module missing expected exports');
-      }
-      wasmExports = exp;
-      loadError = null;
+/**
+ * Start the engine from its URL, or from a module that `getWasmModule` returned elsewhere.
+ * Resolves to whether it started.
+ */
+export function initWasm(source = './findagraph.wasm') {
+  loadPromise ??= (async () => {
+    try {
+      const module = source instanceof WebAssembly.Module ? source : await compile(source);
+      const { exports } = await WebAssembly.instantiate(module, {});
+      const missing = REQUIRED_EXPORTS.filter((name) => typeof exports[name] !== 'function');
+      if (missing.length > 0) throw new Error(`findagraph.wasm lacks ${missing.join(', ')}`);
+      wasmModule = module;
+      wasmExports = exports;
       return true;
     } catch (err) {
       loadError = err instanceof Error ? err.message : String(err);
-      wasmExports = null;
       return false;
     }
   })();
-
   return loadPromise;
+}
+
+/** The compiled engine, which workers can start from without loading it again. */
+export function getWasmModule() {
+  return wasmModule;
 }
 
 export function isWasmReady() {
@@ -100,18 +99,21 @@ export function getWasmError() {
   return loadError;
 }
 
+/** Every property as `{ id, label, category, kind, group, desc }`, in display order. */
+export function wasmListProperties() {
+  wasmExports.wasm_list_properties();
+  return readResultJson(wasmExports).value;
+}
+
 /** Load the graph that later `wasmEvalJob` calls are about. */
 export function wasmLoadGraph(graph6) {
   if (!wasmExports) return { ok: false, error: 'WASM engine not loaded' };
   return callWithUtf8(wasmExports, 'wasm_load_graph', graph6);
 }
 
-/** Properties whose undefined value stands for infinity (no cycle, or not connected). */
-const INFINITE_WHEN_NULL = new Set(['girth', 'kirchhoff_index']);
-
 /**
  * Evaluate a property id, `spectrum:adjacency` (descending) or `spectrum:laplacian` (ascending)
- * on the loaded graph. Returns `{ ok, value }` with the values the JS engine would give.
+ * on the loaded graph. Returns `{ ok, value }`, where the value of an undefined property is null.
  */
 export function wasmEvalJob(job) {
   if (!wasmExports) return { ok: false, error: 'WASM engine not loaded' };
@@ -122,7 +124,7 @@ export function wasmEvalJob(job) {
     return res;
   }
   const res = callWithUtf8(wasmExports, 'wasm_eval_property', job);
-  if (res.ok && res.value === null && INFINITE_WHEN_NULL.has(job)) res.value = Infinity;
+  if (res.ok && res.value === 'infinity') res.value = Infinity; // JSON has no such number
   return res;
 }
 

@@ -34,3 +34,11 @@ fn possible_formulas_are_still_searched() {
     let text = output(&["--formula", "8", "is_planar and chromatic_number == 4"]);
     assert!(text.contains("Status: Found"), "{text}");
 }
+
+#[test]
+fn formulas_about_symmetry_and_spanning_trees_are_refused() {
+    let text = output(&["--formula", "9", "is_asymmetric and is_regular"]);
+    assert!(text.contains("Status: Unsat") && text.contains("(result 179)"), "{text}");
+    let text = output(&["--formula", "7", "num_spanning_trees == 2"]);
+    assert!(text.contains("Status: Unsat") && text.contains("(result 5)"), "{text}");
+}

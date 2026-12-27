@@ -1,7 +1,7 @@
 //! Zero-dependency WebAssembly (`wasm32-unknown-unknown`) C-ABI bridge for `findagraph`.
 //!
 //! Exposes the real, optimized Rust graph synthesis engine (`adaptive::solve_adaptive`),
-//! declarative formula engine (`formula::FormulaConstraint`), `graph6` codec, and all 121
+//! declarative formula engine (`formula::FormulaConstraint`), `graph6` codec, and all
 //! registered properties (`registry`) to the browser with zero external crates.
 
 use std::cell::RefCell;
@@ -17,7 +17,10 @@ use crate::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
 use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use crate::propagator::check_feasibility_with;
-use crate::registry::{all_properties, eval_bool, eval_num};
+use crate::property_info::PROPERTY_INFO;
+use crate::registry::{
+    all_properties, eval_bool, eval_num, list_by_category, property_kind, PropertyKind,
+};
 use crate::schema::{Certificate, SearchResult, Spec};
 use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
 use crate::theory::{compare_property, requirement, Requirement};
@@ -81,7 +84,8 @@ fn push_json_str(out: &mut String, s: &str) {
 /// The graph that `wasm_eval_property` and `wasm_spectrum` answer questions about, whatever its
 /// row width.
 trait LoadedGraph {
-    /// JSON value of a registered property, `null` when it is undefined for this graph.
+    /// JSON value of a registered property: `null` when it is undefined for this graph, and the
+    /// string `infinity` when it is infinite.
     fn property_json(&self, name: &str) -> String;
     fn spectrum(&self, laplacian: bool) -> Vec<f64>;
 }
@@ -93,6 +97,7 @@ impl<B: Bits> LoadedGraph for Graph<B> {
         }
         match eval_num(self, name) {
             Some(x) if x.is_finite() => x.to_string(),
+            Some(x) if x == f64::INFINITY => "\"infinity\"".to_string(),
             _ => "null".to_string(),
         }
     }
@@ -293,6 +298,43 @@ fn with_loaded(f: impl FnOnce(&dyn LoadedGraph) -> Result<String, String>) -> i3
         Some(g) => f(g),
         None => Err("no graph loaded".to_string()),
     }))
+}
+
+/// List every registered property as JSON `{ ok, value: [{ id, label, category, kind, group, desc }] }`,
+/// in display order. `kind` is `num` or `bool`.
+#[no_mangle]
+pub extern "C" fn wasm_list_properties() -> i32 {
+    let mut out = String::from("{\"ok\":true,\"value\":[");
+    for (category, names) in list_by_category() {
+        for info in PROPERTY_INFO.iter().filter(|info| names.contains(&info.name)) {
+            if !out.ends_with('[') {
+                out.push(',');
+            }
+            let kind = match property_kind(info.name) {
+                Some(PropertyKind::Boolean) => "bool",
+                _ => "num",
+            };
+            for (i, (key, text)) in [
+                ("id", info.name),
+                ("label", info.label),
+                ("category", category),
+                ("kind", kind),
+                ("group", info.group),
+                ("desc", info.description),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                out.push_str(if i == 0 { "{" } else { "," });
+                push_json_str(&mut out, key);
+                out.push(':');
+                push_json_str(&mut out, text);
+            }
+            out.push('}');
+        }
+    }
+    out.push_str("]}");
+    finish(Ok(out))
 }
 
 /// Evaluate one registered property, named by the input, of the loaded graph.
@@ -659,6 +701,12 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
     for conjunct in conjuncts {
         constraints.push(Box::new(conjunct));
     }
+    // A requested edge count is a requirement, not only the size of the starting graph. A requested
+    // degree already fixes it.
+    if let (Some(m), None) = (target_m, regular) {
+        let size = FormulaConstraint::parse(&format!("size == {m}")).expect("size is a property");
+        constraints.push(Box::new(size));
+    }
 
     if constraints.is_empty() {
         write_error_json("Add at least one constraint before synthesizing.");
@@ -835,6 +883,15 @@ mod tests {
     }
 
     #[test]
+    fn lists_every_property_with_its_text() {
+        assert_eq!(wasm_list_properties(), 1);
+        let json = RESULT_BUF.with(|b| String::from_utf8(b.borrow().clone()).unwrap());
+        assert_eq!(json.matches("{\"id\":").count(), all_properties().len());
+        assert!(json.starts_with("{\"ok\":true,\"value\":[{\"id\":\"order\",\"label\":\"Order\""), "{json}");
+        assert!(json.contains("\"id\":\"is_interval\",\"label\":\"Interval Graph\",\"category\":\"classes\",\"kind\":\"bool\""));
+    }
+
+    #[test]
     fn evaluates_properties_of_a_loaded_graph() {
         assert!(call(wasm_eval_property, "girth").1.contains("no graph loaded"));
         for n in [10, 200, 1000] {
@@ -854,5 +911,13 @@ mod tests {
         for (got, want) in values.iter().zip([0.0, 2.0, 2.0, 4.0]) {
             assert!((got - want).abs() < 1e-9, "{json}");
         }
+    }
+
+    #[test]
+    fn a_requested_edge_count_holds_beside_other_constraints() {
+        let (_, json) = call(wasm_synthesize, "n=12\nm=20\ntriangle_free=true\nseed=1");
+        assert!(json.contains("\"found\":true"), "{json}");
+        // Triangle freeness and the edge count.
+        assert!(json.contains("\"satisfied\":2,\"total\":2"), "{json}");
     }
 }

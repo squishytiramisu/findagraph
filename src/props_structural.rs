@@ -1,6 +1,6 @@
 //! Structural, degree, distance, cycle, and graph-class property evaluators in pure Rust `std`.
 //!
-//! Exposes 51 unique named properties (26 numeric, 25 boolean) via:
+//! Exposes named properties via:
 //! - [`STRUCTURAL_PROPERTIES`]
 //! - [`eval_structural_num`]
 //! - [`eval_structural_bool`]
@@ -8,12 +8,13 @@
 use crate::bits::Bits;
 use crate::graph::{DfsEvent, Graph, LowpointDfs};
 use crate::invariants::degeneracy;
+use crate::props_network::NeighborLists;
 use crate::snark::is_bridgeless;
 use crate::topology::{is_hamiltonian, is_k_vertex_connected, is_planar};
 
-/// Complete list of unique structural property names (26 numeric + 25 boolean = 51).
+/// Complete list of unique structural property names.
 pub const STRUCTURAL_PROPERTIES: &[&str] = &[
-    // Numeric properties (26)
+    // Numeric properties
     "order",
     "size",
     "density",
@@ -40,7 +41,13 @@ pub const STRUCTURAL_PROPERTIES: &[&str] = &[
     "num_k4",
     "num_p3_induced",
     "degeneracy",
-    // Boolean class properties (25)
+    "average_degree",
+    "circuit_rank",
+    "coloring_number",
+    "h_index",
+    "odd_girth",
+    "neighborhood_diversity",
+    // Boolean class properties
     "is_empty",
     "is_complete",
     "is_tree",
@@ -158,7 +165,7 @@ fn bridges_and_articulations<B: Bits>(g: &Graph<B>) -> (usize, usize) {
 
 /// Returns `(radius, diameter, wiener_index, avg_distance)` for a connected graph,
 /// or `None` if disconnected (for `n > 1`).
-fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
+fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, u64, f64)> {
     let n = g.n();
     if n == 0 {
         return Some((0, 0, 0, 0.0));
@@ -168,7 +175,7 @@ fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
     }
     let mut radius = usize::MAX;
     let mut diameter = 0usize;
-    let mut dist_sum = 0usize;
+    let mut dist_sum = 0u64;
     let mut dist = vec![usize::MAX; n];
     let mut queue = Vec::with_capacity(n);
 
@@ -189,7 +196,7 @@ fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
                 let v = mask.trailing_zeros() as usize;
                 let nd = du + 1;
                 dist[v] = nd;
-                dist_sum += nd;
+                dist_sum += nd as u64;
                 if nd > ecc {
                     ecc = nd;
                 }
@@ -214,13 +221,13 @@ fn distance_stats<B: Bits>(g: &Graph<B>) -> Option<(usize, usize, usize, f64)> {
     Some((radius, diameter, wiener, avg))
 }
 
-fn count_claws<B: Bits>(g: &Graph<B>) -> usize {
+fn count_claws<B: Bits>(g: &Graph<B>) -> u64 {
     let n = g.n();
     let mut adj = vec![B::ZERO; n];
     for u in 0..n {
         adj[u] = g.row(u);
     }
-    let mut total = 0usize;
+    let mut total = 0u64;
     for u in 0..n {
         let nu = adj[u];
         if nu.count_ones() < 3 {
@@ -235,16 +242,16 @@ fn count_claws<B: Bits>(g: &Graph<B>) -> usize {
             while mb != B::ZERO {
                 let b = mb.trailing_zeros() as usize;
                 mb.clear_lowest();
-                total += (mb & !adj[b]).count_ones() as usize;
+                total += (mb & !adj[b]).count_ones() as u64;
             }
         }
     }
     total
 }
 
-fn count_k4<B: Bits>(g: &Graph<B>) -> usize {
+fn count_k4<B: Bits>(g: &Graph<B>) -> u64 {
     let n = g.n();
-    let mut total = 0usize;
+    let mut total = 0u64;
     for u in 0..n {
         let row_u = g.row(u);
         let mut mask_v = row_u & B::at_least(u + 1);
@@ -255,22 +262,22 @@ fn count_k4<B: Bits>(g: &Graph<B>) -> usize {
             while common != B::ZERO {
                 let w = common.trailing_zeros() as usize;
                 common.clear_lowest();
-                total += (g.row(w) & common).count_ones() as usize;
+                total += (g.row(w) & common).count_ones() as u64;
             }
         }
     }
     total
 }
 
-fn count_p3_induced<B: Bits>(g: &Graph<B>) -> usize {
+fn count_p3_induced<B: Bits>(g: &Graph<B>) -> u64 {
     let n = g.n();
-    let mut total = 0usize;
+    let mut total = 0u64;
     for u in 0..n {
         let mut mask = g.row(u);
         while mask != B::ZERO {
             let a = mask.trailing_zeros() as usize;
             mask.clear_lowest();
-            total += (mask & !g.row(a)).count_ones() as usize;
+            total += (mask & !g.row(a)).count_ones() as u64;
         }
     }
     total
@@ -547,6 +554,99 @@ fn is_self_complementary<B: Bits>(g: &Graph<B>) -> bool {
     bt(0, n, g, &comp, &deg_g, &deg_c, &mut map, &mut used)
 }
 
+/// Largest `h` such that `h` vertices have degree at least `h`.
+fn h_index<B: Bits>(g: &Graph<B>) -> usize {
+    let mut degs = g.degrees();
+    degs.sort_unstable_by(|a, b| b.cmp(a));
+    degs.iter().enumerate().take_while(|&(i, &d)| d > i).count()
+}
+
+/// Length of the shortest odd cycle, or `None` for a bipartite graph.
+///
+/// The first level of a breadth-first search that contains an edge gives a closed walk of odd
+/// length `2 * level + 1`, and a source on a shortest odd cycle gives that cycle's length.
+fn odd_girth<B: Bits>(g: &Graph<B>) -> Option<usize> {
+    if g.is_bipartite() {
+        return None;
+    }
+    let n = g.n();
+    let nbrs = NeighborLists::new(g);
+    let mut best = usize::MAX;
+    let mut dist = vec![usize::MAX; n];
+    let mut queue: Vec<usize> = Vec::with_capacity(n);
+    for s in 0..n {
+        dist[s] = 0;
+        queue.push(s);
+        let mut head = 0;
+        'search: while head < queue.len() {
+            let u = queue[head];
+            head += 1;
+            if 2 * dist[u] + 1 >= best {
+                break;
+            }
+            for v in nbrs.of(u) {
+                if dist[v] == usize::MAX {
+                    dist[v] = dist[u] + 1;
+                    queue.push(v);
+                } else if dist[v] == dist[u] {
+                    best = 2 * dist[u] + 1;
+                    break 'search;
+                }
+            }
+        }
+        if best == 3 {
+            break;
+        }
+        for u in queue.drain(..) {
+            dist[u] = usize::MAX;
+        }
+    }
+    Some(best)
+}
+
+/// Number of different sets among the neighborhoods of all vertices, each vertex counting as its
+/// own neighbor if `closed`. Splits one class of vertices by every neighborhood in turn, which
+/// takes `O(n + m)` steps where comparing all pairs of rows would take `n^2`.
+fn distinct_neighborhoods<B: Bits>(g: &Graph<B>, closed: bool) -> usize {
+    let n = g.n();
+    let mut class = vec![0usize; n];
+    let mut size = vec![0usize; n + 1];
+    size[0] = n;
+    let mut unused: Vec<usize> = (1..=n).collect();
+    // `(last pivot that split the class, class its neighbors moved to)`
+    let mut split = vec![(usize::MAX, 0usize); n + 1];
+    for pivot in 0..n {
+        let mut mask = g.row(pivot);
+        if closed {
+            mask |= B::bit(pivot);
+        }
+        while mask != B::ZERO {
+            let v = mask.trailing_zeros() as usize;
+            mask.clear_lowest();
+            let old = class[v];
+            if split[old].0 != pivot {
+                // At most `n` of the `n + 1` classes have members.
+                split[old] = (pivot, unused.pop().expect("a class without members"));
+            }
+            let new = split[old].1;
+            class[v] = new;
+            size[new] += 1;
+            size[old] -= 1;
+            if size[old] == 0 {
+                unused.push(old);
+            }
+        }
+    }
+    size.iter().filter(|&&s| s > 0).count()
+}
+
+/// Number of classes of twins. No vertex has both an adjacent and a non-adjacent twin, so a class
+/// is a set of vertices with equal open neighborhoods or one with equal closed neighborhoods, and
+/// the vertices saved by either kind of merging add up.
+fn neighborhood_diversity<B: Bits>(g: &Graph<B>) -> usize {
+    distinct_neighborhoods(g, false) + distinct_neighborhoods(g, true) - g.n()
+}
+
 /// Evaluate a numeric structural property by name on `g`.
 /// Returns `None` for unknown property names or undefined metrics (e.g. diameter of a disconnected graph).
 pub fn eval_structural_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
@@ -620,6 +720,12 @@ pub fn eval_structural_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
         "num_k4" => Some(count_k4(g) as f64),
         "num_p3_induced" => Some(count_p3_induced(g) as f64),
         "degeneracy" => Some(degeneracy(g) as f64),
+        "average_degree" => Some(if n == 0 { 0.0 } else { (2 * m) as f64 / n as f64 }),
+        "circuit_rank" => Some((m + component_sizes(g).len() - n) as f64),
+        "coloring_number" => Some(if n == 0 { 0.0 } else { (degeneracy(g) + 1) as f64 }),
+        "h_index" => Some(h_index(g) as f64),
+        "odd_girth" => Some(odd_girth(g).map_or(f64::INFINITY, |len| len as f64)),
+        "neighborhood_diversity" => Some(neighborhood_diversity(g) as f64),
         _ => None,
     }
 }
@@ -675,6 +781,8 @@ pub fn eval_structural_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bits::Wide;
+    use crate::builders::Rng;
     use crate::graph::BitGraph;
     use std::collections::HashSet;
 
@@ -805,5 +913,105 @@ mod tests {
         }
         assert_eq!(eval_structural_bool(&k23, "is_complete_bipartite"), Some(true));
         assert_eq!(eval_structural_bool(&k23, "is_bipartite"), Some(true));
+    }
+
+    #[test]
+    fn degree_cycle_and_twin_values_of_known_graphs() {
+        // average_degree, circuit_rank, coloring_number, h_index, odd_girth, neighborhood_diversity
+        let check = |g: &BitGraph, expected: [f64; 6]| {
+            let names = [
+                "average_degree",
+                "circuit_rank",
+                "coloring_number",
+                "h_index",
+                "odd_girth",
+                "neighborhood_diversity",
+            ];
+            assert_eq!(names.map(|name| eval_structural_num(g, name).unwrap()), expected);
+        };
+        let inf = f64::INFINITY;
+        check(&BitGraph::empty(0), [0.0, 0.0, 0.0, 0.0, inf, 0.0]);
+        // Isolated vertices are all twins of each other.
+        check(&BitGraph::empty(3), [0.0, 0.0, 1.0, 0.0, inf, 1.0]);
+        // So are the vertices of a complete graph.
+        check(&k4(), [3.0, 3.0, 4.0, 3.0, 3.0, 1.0]);
+        check(&c5(), [2.0, 1.0, 3.0, 2.0, 5.0, 5.0]);
+        check(&p4(), [1.5, 0.0, 2.0, 2.0, inf, 4.0]);
+        check(&petersen(), [3.0, 6.0, 4.0, 3.0, 5.0, 10.0]);
+
+        // K_4 on 0..4, a star with center 4 and three leaves, and an isolated vertex: one class
+        // for the clique, two for the star, one for the last vertex.
+        let mut g = BitGraph::empty(9);
+        for (u, v) in k4().edge_list() {
+            g.add_edge(u, v);
+        }
+        for leaf in 5..8 {
+            g.add_edge(4, leaf);
+        }
+        check(&g, [2.0, 3.0, 4.0, 3.0, 3.0, 4.0]);
+    }
+
+    /// Shortest odd closed walk, twin classes and h-index straight from their definitions.
+    fn check_against_definitions<B: Bits>(n: usize, edges: &[(usize, usize)]) {
+        let mut g = Graph::<B>::empty(n);
+        for &(u, v) in edges {
+            g.add_edge(u, v);
+        }
+        // walks[u][v]: a walk of the current length joins u and v.
+        let mut walks: Vec<Vec<bool>> = (0..n).map(|u| (0..n).map(|v| u == v).collect()).collect();
+        let mut odd = f64::INFINITY;
+        for len in 1..=n {
+            walks = walks
+                .iter()
+                .map(|row| (0..n).map(|v| (0..n).any(|w| row[w] && g.has_edge(w, v))).collect())
+                .collect();
+            if len % 2 == 1 && (0..n).any(|u| walks[u][u]) {
+                odd = len as f64;
+                break;
+            }
+        }
+        assert_eq!(eval_structural_num(&g, "odd_girth"), Some(odd), "{edges:?}");
+
+        let twins = |u: usize, v: usize| {
+            (0..n).all(|w| w == u || w == v || g.has_edge(u, w) == g.has_edge(v, w))
+        };
+        let classes = (0..n).filter(|&v| (0..v).all(|u| !twins(u, v))).count();
+        assert_eq!(
+            eval_structural_num(&g, "neighborhood_diversity"),
+            Some(classes as f64),
+            "{edges:?}"
+        );
+
+        let h = (0..=n).filter(|&h| (0..n).filter(|&u| g.degree(u) >= h).count() >= h).max();
+        assert_eq!(eval_structural_num(&g, "h_index"), h.map(|h| h as f64), "{edges:?}");
+    }
+
+    #[test]
+    fn random_graphs_match_the_definitions_at_every_width() {
+        let mut rng = Rng::new(7);
+        for case in 0..150 {
+            let n = case % 10;
+            let density = [15, 30, 50, 80][case % 4];
+            let mut edges = Vec::new();
+            for v in 0..n {
+                edges.extend((0..v).filter(|_| rng.next_usize(100) < density).map(|u| (u, v)));
+            }
+            check_against_definitions::<u128>(n, &edges);
+            check_against_definitions::<Wide<4>>(n, &edges);
+            check_against_definitions::<Wide<256>>(n, &edges);
+        }
+    }
+
+    #[test]
+    fn long_odd_cycle_crosses_row_words() {
+        let mut g = Graph::<Wide<4>>::empty(201);
+        for u in 0..201 {
+            g.add_edge(u, (u + 1) % 201);
+        }
+        assert_eq!(eval_structural_num(&g, "odd_girth"), Some(201.0));
+        assert_eq!(eval_structural_num(&g, "neighborhood_diversity"), Some(201.0));
+        // The chord leaves one even cycle and one odd cycle of 4 + 1 edges.
+        g.add_edge(150, 154);
+        assert_eq!(eval_structural_num(&g, "odd_girth"), Some(5.0));
     }
 }

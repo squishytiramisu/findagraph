@@ -102,19 +102,3 @@ fn stated_totals_match_the_tables() {
     );
     assert!(DOC.contains(&totals), "section 4 should say: {totals}");
 }
-
-#[test]
-fn the_web_app_lists_every_registered_property() {
-    let catalogs = concat!(
-        include_str!("../web/props_structural.js"),
-        include_str!("../web/props_spectral_chem.js"),
-        include_str!("../web/props_hard.js"),
-    )
-    .replace('"', "'");
-    let mut listed: Vec<&str> =
-        catalogs.split("id: '").skip(1).map(|rest| &rest[..rest.find('\'').expect("closing quote")]).collect();
-    let mut registered = all_properties();
-    listed.sort_unstable();
-    registered.sort_unstable();
-    assert_eq!(listed, registered);
-}

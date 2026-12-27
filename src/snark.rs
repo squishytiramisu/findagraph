@@ -307,7 +307,7 @@ pub fn chromatic_index<B: Bits>(g: &Graph<B>) -> usize {
     }
 }
 
-fn short_cycle_penalty<B: Bits>(g: &Graph<B>) -> usize {
+fn short_cycle_penalty<B: Bits>(g: &Graph<B>) -> u64 {
     g.total_triangles() * 3 + g.total_c4()
 }
 

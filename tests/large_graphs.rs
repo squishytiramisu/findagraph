@@ -141,7 +141,7 @@ fn four_cycle_count_matches_the_pairwise_definition() {
                 pairs += c * c.saturating_sub(1) / 2;
             }
         }
-        assert_eq!(g.total_c4(), pairs / 2, "p={p}");
+        assert_eq!(g.total_c4(), (pairs / 2) as u64, "p={p}");
     }
 }
 

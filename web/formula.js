@@ -1,6 +1,6 @@
 /**
  * Safe, zero-dependency, zero-eval() recursive-descent formula parser & evaluator
- * for arbitrary arithmetic and boolean expressions over all 121+ findagraph properties.
+ * for arbitrary arithmetic and boolean expressions over all findagraph properties.
  *
  * Pure ES module accepting the same language as `src/formula.rs`:
  * - Literals: ints, floats, scientific notation, `true`, `false`, identifiers & aliases
@@ -24,7 +24,13 @@ const EPS = 1e-9;
 const MISSING_PENALTY = 1e6;
 
 /** Properties whose value is infinite, rather than undefined, on some graphs. */
-const INFINITE_PROPERTIES = new Set(['girth', 'kirchhoff_index']);
+const INFINITE_PROPERTIES = new Set([
+  'girth',
+  'odd_girth',
+  'kirchhoff_index',
+  'num_spanning_trees', // past 1.79e308
+  'automorphism_group_order', // past 1.79e308
+]);
 
 /** Shorthand identifier aliases mapped to canonical registered property IDs. */
 export const FORMULA_ALIASES = Object.freeze({

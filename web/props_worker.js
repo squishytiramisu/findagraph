@@ -1,27 +1,44 @@
 /**
  * Module worker that evaluates properties of one graph at a time with the Rust WASM engine.
- *   { type: 'load', graph6 }  replies  { type: 'loaded' }
- *   { type: 'eval', job }     replies  { type: 'value', value }
- * Either can reply { type: 'failed', error }, or { type: 'unavailable', error } when the WASM
- * engine cannot start.
+ *   { type: 'init', module }  starts the engine from its compiled module, without a reply
+ *   { type: 'load', graph6 }  replies  { type: 'idle' }, or { type: 'unavailable', error }
+ *   { type: 'eval', jobs }    replies  { type: 'value', job, value } for each job in turn, then
+ *                             { type: 'idle' }, which comes early if the jobs take long, or
+ *                             { type: 'failed', error } about the first job without a value
  */
 
 import { getWasmError, initWasm, wasmEvalJob, wasmLoadGraph } from './wasm_bridge.js';
 
-const ready = initWasm();
+/** No further job of a request is started after this long, so that other workers can take them. */
+const REQUEST_BUDGET_MS = 5;
+
+let ready = null;
+
+/** Returns the error, or null. */
+function evaluate(jobs) {
+  const start = performance.now();
+  for (const job of jobs) {
+    const res = wasmEvalJob(job);
+    if (!res.ok) return res.error;
+    self.postMessage({ type: 'value', job, value: res.value });
+    if (performance.now() - start > REQUEST_BUDGET_MS) break;
+  }
+  return null;
+}
 
 self.onmessage = async ({ data }) => {
-  if (!(await ready)) {
-    self.postMessage({ type: 'unavailable', error: getWasmError() });
+  if (data.type === 'init') {
+    ready = initWasm(data.module);
     return;
   }
-  let res;
+  const loading = data.type === 'load';
+  let error;
   try {
-    res = data.type === 'load' ? wasmLoadGraph(data.graph6) : wasmEvalJob(data.job);
+    if (!(await ready)) error = getWasmError();
+    else error = loading ? wasmLoadGraph(data.graph6).error : evaluate(data.jobs);
   } catch (ex) {
-    res = { ok: false, error: ex instanceof Error ? ex.message : String(ex) };
+    error = ex instanceof Error ? ex.message : String(ex);
   }
-  if (!res.ok) self.postMessage({ type: 'failed', error: res.error });
-  else if (data.type === 'load') self.postMessage({ type: 'loaded' });
-  else self.postMessage({ type: 'value', value: res.value });
+  if (!error) self.postMessage({ type: 'idle' });
+  else self.postMessage({ type: loading ? 'unavailable' : 'failed', error });
 };

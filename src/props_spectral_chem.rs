@@ -1,5 +1,5 @@
 //! Spectral, algebraic, chemical/topological-index, and symmetry properties
-//! on `BitGraph` in pure Rust `std` (36 unique properties).
+//! on `BitGraph` in pure Rust `std`.
 
 use crate::bits::Bits;
 use crate::graph::Graph;
@@ -7,9 +7,9 @@ use crate::spectral::{
     adjacency_spectrum, algebraic_connectivity, graph_energy, laplacian_spectrum, spectral_gap,
 };
 
-/// All 36 unique spectral, chemical, and algebraic/symmetry property names.
+/// All unique spectral, chemical, and algebraic/symmetry property names.
 pub const SPECTRAL_CHEM_PROPERTIES: &[&str] = &[
-    // Spectral numeric (17)
+    // Spectral numeric
     "spectral_radius",
     "second_eigenvalue",
     "smallest_eigenvalue",
@@ -27,7 +27,7 @@ pub const SPECTRAL_CHEM_PROPERTIES: &[&str] = &[
     "kirchhoff_index",
     "spectral_spread",
     "adjacency_sum_sq",
-    // Chemical / topological indices (13)
+    // Chemical / topological indices
     "first_zagreb_index",
     "second_zagreb_index",
     "randic_index",
@@ -41,7 +41,10 @@ pub const SPECTRAL_CHEM_PROPERTIES: &[&str] = &[
     "total_eccentricity",
     "avg_eccentricity",
     "zagreb_coindex_m1",
-    // Algebraic / symmetry booleans (6)
+    "sum_connectivity_index",
+    "albertson_index",
+    "augmented_zagreb_index",
+    // Algebraic / symmetry booleans
     "is_integral_spectrum",
     "is_symmetric_spectrum",
     "is_strongly_regular",
@@ -267,6 +270,44 @@ fn is_walk_regular_small<B: Bits>(g: &Graph<B>) -> bool {
     true
 }
 
+/// Degrees of both ends of every edge.
+fn edge_degrees<B: Bits>(g: &Graph<B>) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let degs = g.degrees();
+    let mut u = 0;
+    let mut rest = B::ZERO;
+    std::iter::from_fn(move || {
+        while rest == B::ZERO {
+            if u == g.n() {
+                return None;
+            }
+            // Row `u` up to the diagonal, so that every edge comes once.
+            rest = g.row(u) & B::first(u);
+            u += 1;
+        }
+        let v = rest.trailing_zeros() as usize;
+        rest.clear_lowest();
+        Some((degs[u - 1], degs[v]))
+    })
+}
+
+/// Sum that carries the rounding error of every step along (Neumaier), so that the error does not
+/// grow with the number of terms: dense graphs have millions of edges.
+fn sum(terms: impl Iterator<Item = f64>) -> f64 {
+    let (mut total, mut lost) = (0.0f64, 0.0);
+    for x in terms {
+        let next = total + x;
+        lost += if total.abs() >= x.abs() { (total - next) + x } else { (x - next) + total };
+        total = next;
+    }
+    total + lost
+}
+
+/// Sum of the squared degrees. Like the other sums of powers it can pass 2^32, which is all that
+/// `usize` holds in the browser.
+fn first_zagreb<B: Bits>(g: &Graph<B>) -> u64 {
+    g.degrees().into_iter().map(|d| (d * d) as u64).sum()
+}
+
 /// Evaluate a numeric spectral or chemical/topological-index property by name.
 pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
     let n = g.n();
@@ -349,160 +390,26 @@ pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> 
         }
 
         // Chemical / topological indices
-        "first_zagreb_index" => {
-            let sum: usize = (0..n).map(|u| { let d = g.degree(u); d * d }).sum();
-            Some(sum as f64)
-        }
-        "second_zagreb_index" => {
-            let mut degs = vec![0usize; n];
-            for u in 0..n {
-                degs[u] = g.degree(u);
-            }
-            let mut sum = 0usize;
-            for u in 0..n {
-                let du = degs[u];
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    sum += du * degs[v];
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum as f64)
-        }
-        "randic_index" => {
-            let mut degs = vec![0.0f64; n];
-            for u in 0..n {
-                degs[u] = g.degree(u) as f64;
-            }
-            let mut sum = 0.0f64;
-            for u in 0..n {
-                let du = degs[u];
-                if du == 0.0 {
-                    continue;
-                }
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    sum += 1.0 / (du * degs[v]).sqrt();
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum)
-        }
-        "harmonic_index" => {
-            let mut degs = vec![0usize; n];
-            for u in 0..n {
-                degs[u] = g.degree(u);
-            }
-            let mut sum = 0.0f64;
-            for u in 0..n {
-                let du = degs[u];
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    let s = (du + degs[v]) as f64;
-                    if s > 0.0 {
-                        sum += 2.0 / s;
-                    }
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum)
-        }
-        "sombor_index" => {
-            let mut degs = vec![0.0f64; n];
-            for u in 0..n {
-                degs[u] = g.degree(u) as f64;
-            }
-            let mut sum = 0.0f64;
-            for u in 0..n {
-                let du2 = degs[u] * degs[u];
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    let dv = degs[v];
-                    sum += (du2 + dv * dv).sqrt();
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum)
+        "first_zagreb_index" => Some(first_zagreb(g) as f64),
+        "second_zagreb_index" => Some(edge_degrees(g).map(|(a, b)| (a * b) as u64).sum::<u64>() as f64),
+        "hyper_zagreb_index" => {
+            Some(edge_degrees(g).map(|(a, b)| (a + b).pow(2) as u64).sum::<u64>() as f64)
         }
         "forgotten_index" => {
-            let sum: usize = (0..n)
-                .map(|u| {
-                    let d = g.degree(u);
-                    d * d * d
-                })
-                .sum();
-            Some(sum as f64)
+            Some(g.degrees().into_iter().map(|d| (d as u64).pow(3)).sum::<u64>() as f64)
         }
+        "randic_index" => Some(sum(edge_degrees(g).map(|(a, b)| 1.0 / ((a * b) as f64).sqrt()))),
+        "harmonic_index" => Some(sum(edge_degrees(g).map(|(a, b)| 2.0 / (a + b) as f64))),
+        "sombor_index" => Some(sum(edge_degrees(g).map(|(a, b)| ((a * a + b * b) as f64).sqrt()))),
         "abc_index" => {
-            let mut degs = vec![0.0f64; n];
-            for u in 0..n {
-                degs[u] = g.degree(u) as f64;
-            }
-            let mut sum = 0.0f64;
-            for u in 0..n {
-                let du = degs[u];
-                if du == 0.0 {
-                    continue;
-                }
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    let dv = degs[v];
-                    let num = du + dv - 2.0;
-                    if num > 0.0 {
-                        sum += (num / (du * dv)).sqrt();
-                    }
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum)
+            Some(sum(edge_degrees(g).map(|(a, b)| ((a + b - 2) as f64 / (a * b) as f64).sqrt())))
         }
         "ga_index" => {
-            let mut degs = vec![0.0f64; n];
-            for u in 0..n {
-                degs[u] = g.degree(u) as f64;
-            }
-            let mut sum = 0.0f64;
-            for u in 0..n {
-                let du = degs[u];
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    let dv = degs[v];
-                    let s = du + dv;
-                    if s > 0.0 {
-                        sum += 2.0 * (du * dv).sqrt() / s;
-                    }
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum)
-        }
-        "hyper_zagreb_index" => {
-            let mut degs = vec![0usize; n];
-            for u in 0..n {
-                degs[u] = g.degree(u);
-            }
-            let mut sum = 0usize;
-            for u in 0..n {
-                let du = degs[u];
-                let mut mask = g.row(u) & B::at_least(u + 1);
-                while mask != B::ZERO {
-                    let v = mask.trailing_zeros() as usize;
-                    let s = du + degs[v];
-                    sum += s * s;
-                    mask.clear_lowest();
-                }
-            }
-            Some(sum as f64)
+            Some(sum(edge_degrees(g).map(|(a, b)| 2.0 * ((a * b) as f64).sqrt() / (a + b) as f64)))
         }
         "eccentric_connectivity_index" => {
             let ecc = eccentricities(g);
-            let sum: usize = (0..n).map(|u| g.degree(u) * ecc[u]).sum();
+            let sum: u64 = (0..n).map(|u| (g.degree(u) * ecc[u]) as u64).sum();
             Some(sum as f64)
         }
         "total_eccentricity" => {
@@ -521,9 +428,18 @@ pub fn eval_spectral_chem_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> 
                 return Some(0.0);
             }
             // Identity: M1_bar(G) = sum_{uv not in E} (d_u + d_v) = (n - 1) * 2m - M1(G).
-            let m1: usize = (0..n).map(|u| { let d = g.degree(u); d * d }).sum();
-            Some(((n - 1) * 2 * g.m() - m1) as f64)
+            Some(((n - 1) as u64 * (2 * g.m()) as u64 - first_zagreb(g)) as f64)
         }
+        "sum_connectivity_index" => {
+            Some(sum(edge_degrees(g).map(|(a, b)| 1.0 / ((a + b) as f64).sqrt())))
+        }
+        "albertson_index" => {
+            Some(edge_degrees(g).map(|(a, b)| a.abs_diff(b) as u64).sum::<u64>() as f64)
+        }
+        // An isolated edge divides by zero, which leaves the index undefined.
+        "augmented_zagreb_index" => edge_degrees(g).all(|(a, b)| a + b > 2).then(|| {
+            sum(edge_degrees(g).map(|(a, b)| ((a * b) as f64 / (a + b - 2) as f64).powi(3)))
+        }),
 
         _ => None,
     }
@@ -552,6 +468,8 @@ pub fn eval_spectral_chem_bool<B: Bits>(g: &Graph<B>, name: &str) -> Option<bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bits::Wide;
+    use crate::builders::Rng;
     use crate::graph::BitGraph;
     use std::collections::HashSet;
 
@@ -644,5 +562,83 @@ mod tests {
         // Non-edges of C_4: (0,2) and (1,3), each with deg sum 2+2 = 4 -> coindex = 8
         let co_c4 = eval_spectral_chem_num(&c4_g, "zagreb_coindex_m1").unwrap();
         assert!((co_c4 - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn edge_sums_stay_accurate_on_a_large_complete_graph() {
+        let n = 500;
+        let mut g = Graph::<Wide<8>>::empty(n);
+        for u in 0..n {
+            for v in 0..u {
+                g.add_edge(u, v);
+            }
+        }
+        let (m, d) = ((n * (n - 1) / 2) as f64, (n - 1) as f64);
+        for (name, want) in [
+            ("randic_index", m / d),
+            ("harmonic_index", m / d),
+            ("sombor_index", m * d * 2f64.sqrt()),
+            ("sum_connectivity_index", m / (2.0 * d).sqrt()),
+            ("augmented_zagreb_index", m * (d * d / (2.0 * d - 2.0)).powi(3)),
+        ] {
+            let got = eval_spectral_chem_num(&g, name).unwrap();
+            assert!((got / want - 1.0).abs() < 2e-15, "{name}: {got} != {want}");
+        }
+    }
+
+    #[test]
+    fn edge_degree_indices_of_known_graphs() {
+        let names = ["sum_connectivity_index", "albertson_index", "augmented_zagreb_index"];
+        let check = |g: &BitGraph, expected: [Option<f64>; 3]| {
+            for (name, want) in names.into_iter().zip(expected) {
+                let got = eval_spectral_chem_num(g, name);
+                match (got, want) {
+                    (Some(a), Some(b)) => assert!((a - b).abs() < 1e-12, "{name}: {a} != {b}"),
+                    _ => assert_eq!(got, want, "{name}"),
+                }
+            }
+        };
+        check(&BitGraph::empty(0), [Some(0.0); 3]);
+        check(&BitGraph::empty(3), [Some(0.0); 3]);
+        // Six edges with both degrees 3: 6 / sqrt(6), 0 and 6 * (9 / 4)^3.
+        check(&k4(), [Some(6f64.sqrt()), Some(0.0), Some(68.34375)]);
+        // Four edges with both degrees 2: 4 / sqrt(4), 0 and 4 * (4 / 2)^3.
+        check(&c4(), [Some(2.0), Some(0.0), Some(32.0)]);
+        // Star with three leaves: 3 / sqrt(4), 3 * 2 and 3 * (3 / 2)^3.
+        let mut star = BitGraph::empty(5);
+        for leaf in 1..4 {
+            star.add_edge(0, leaf);
+        }
+        check(&star, [Some(1.5), Some(6.0), Some(10.125)]);
+        // One more edge apart from the star has both degrees 1.
+        let mut g = BitGraph::empty(6);
+        for (u, v) in star.edge_list() {
+            g.add_edge(u, v);
+        }
+        g.add_edge(4, 5);
+        check(&g, [Some(1.5 + 0.5f64.sqrt()), Some(6.0), None]);
+    }
+
+    #[test]
+    fn edge_degrees_match_the_edge_list_at_every_width() {
+        fn check<B: Bits>(n: usize, rng: &mut Rng) {
+            let mut g = Graph::<B>::empty(n);
+            for _ in 0..2 * n {
+                g.add_edge(rng.next_usize(n), rng.next_usize(n));
+            }
+            let sorted = |mut pairs: Vec<(usize, usize)>| {
+                pairs.iter_mut().for_each(|p| *p = (p.0.min(p.1), p.0.max(p.1)));
+                pairs.sort_unstable();
+                pairs
+            };
+            let from_list = g.edge_list().into_iter().map(|(u, v)| (g.degree(u), g.degree(v)));
+            assert_eq!(sorted(edge_degrees(&g).collect()), sorted(from_list.collect()));
+        }
+        let mut rng = Rng::new(3);
+        for n in [1, 2, 9, 64, 128] {
+            check::<u128>(n, &mut rng);
+        }
+        check::<Wide<4>>(256, &mut rng);
+        check::<Wide<16>>(700, &mut rng);
     }
 }

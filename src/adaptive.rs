@@ -71,18 +71,18 @@ fn count_components<B: Bits>(g: &Graph<B>) -> usize {
 }
 
 #[inline]
-pub(crate) fn fast_total_triangles<B: Bits>(g: &Graph<B>) -> usize {
+pub(crate) fn fast_total_triangles<B: Bits>(g: &Graph<B>) -> u64 {
     let n = g.n();
     if n < 3 {
         return 0;
     }
-    let mut sum = 0usize;
+    let mut sum = 0u64;
     for u in 0..(n - 1) {
         let row_u = g.row(u);
         let mut mask = row_u & B::at_least(u + 1);
         while mask != B::ZERO {
             let v = mask.trailing_zeros() as usize;
-            sum += (row_u & g.row(v)).count_ones() as usize;
+            sum += (row_u & g.row(v)).count_ones() as u64;
             mask.clear_lowest();
         }
     }

@@ -305,21 +305,19 @@ srg(n, k, a, c) denotes a k-regular graph on n vertices in which adjacent vertic
 
 ## What this means for findagraph
 
-The solver uses 154 of the 199 rows. Before a search, the command line and the web app check the query against them and refuse an impossible one, with the row, the theorem and the steps. The check combines rows: a connected 4-regular graph on 20 vertices with χ = 5 is refused by rows 24 and 74 together.
+The solver uses 167 of the 199 rows. Before a search, the command line and the web app check the query against them and refuse an impossible one, with the row, the theorem and the steps. The check combines rows: a connected 4-regular graph on 20 vertices with χ = 5 is refused by rows 24 and 74 together.
 
-How it works (`src/theory.rs`): every property starts with the range of values it could have. The requirements, the rows and about 250 definitions that link the properties, such as "bipartite graphs have even girth", then remove values until nothing changes. If some property has no value left, no graph matches. The check takes about 10 milliseconds. It is not complete: when it finds no contradiction, a search starts, and the graph may still not exist.
+How it works (`src/theory.rs`): every property starts with the range of values it could have. The requirements, the rows and about 350 definitions that link the properties, such as "bipartite graphs have even girth", then remove values until nothing changes. If some property has no value left, no graph matches. The check takes about 10 milliseconds. It is not complete: when it finds no contradiction, a search starts, and the graph may still not exist.
 
 A comparison is taken as exact, so "spectral radius > maximum degree" is refused even though rounding can make a computed spectral radius exceed the degree. A number with more than six decimals is taken as rounded, to within 10⁻⁹.
 
-If a formula in Appendix A tests only part of its row, the solver uses that part. The other 45 rows are about parameters that the query language has no name for, so no query can break them yet:
+If a formula in Appendix A tests only part of its row, the solver uses that part. The other 32 rows are about parameters that the query language has no name for, so no query can break them yet:
 
 | Rows | Missing parameter |
 |---|---|
-| 5, 166 | Number of spanning trees |
 | 15 | Shannon capacity, Lovász theta |
 | 16 | Fractional and circular chromatic number |
 | 17 | Flow number |
-| 28 | Arboricity |
 | 46, 48 | Circumference |
 | 47 | Length of a longest path |
 | 61 | Toughness |
@@ -336,9 +334,6 @@ If a formula in Appendix A tests only part of its row, the solver uses that part
 | 134, 135, 137, 138, 139 | Treewidth, pathwidth, bandwidth, branchwidth, rank-width, clique-width |
 | 140, 141 | Zero forcing number, minimum rank |
 | 160 | Cheeger constant |
-| 167 | Common neighbors of every pair of vertices |
-| 179, 180, 181, 182, 183, 184, 185, 186 | Automorphism group; vertex-, edge- and arc-transitivity |
-| 196 | Interval graph, line graph |
 
 [VISION.md](../VISION.md) asks for impossibility claims backed by Lean. Eleven rows have a Lean proof of the row or a special case in `lean/Findagraph`, named in Appendix A; the two planar ones take Euler's formula as a hypothesis. The rows marked `short` are the natural next ones to formalize.
 
@@ -346,8 +341,8 @@ If a formula in Appendix A tests only part of its row, the solver uses that part
 
 - **P**: the argument is in the row (102 rows).
 - **S**: the statement was read in the source linked in Appendix B, which is often a later paper, a survey or Wikipedia rather than the original. For the parameter sets 49 and 57 in row 174, only the titles of the papers were read.
-- **T8**: the row's test formula was evaluated on all 13,598 graphs with up to 8 vertices, without a counterexample (136 rows). The formulas were also run on 522 further graphs with up to 40 vertices, such as cages, snarks, Paley graphs and random planar and regular graphs.
-- **T7**: a separate computation on all 1,252 graphs with up to 7 vertices found no counterexample (19 rows).
+- **T8**: the row's test formula was evaluated on all 13,598 graphs with up to 8 vertices, without a counterexample (149 rows). The formulas were also run on 522 further graphs with up to 40 vertices, such as cages, snarks, Paley graphs and random planar and regular graphs. The formulas of rows 5, 28, 166, 167, 179 to 186 and 196, and the Albertson part of row 6, came later; they were run on 316 other graphs with up to 40 vertices instead.
+- **T7**: a separate computation on all 1,252 graphs with up to 7 vertices found no counterexample (10 rows).
 
 Testing on small graphs catches misquoted theorems; it does not prove them. Rows whose first possible cases are larger than 8 vertices carry no T mark. Some formulas test only part of their row.
 
@@ -373,8 +368,8 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 2 | 22 | short | P, T7 | - | - | yes |
 | 3 | 22 | theorem | S | - | - | yes |
 | 4 | 39 | short | P, T8 | - | `girth < 3` | yes |
-| 5 | 13 | short | P, T7 | - | - | - |
-| 6 | 186, 188, 190, 197 | short | P, T8 | - | `first_zagreb_index % 2 == 1 or forgotten_index % 2 == 1 or hyper_zagreb_index % 2 == 1` | yes |
+| 5 | 13 | short | P, T8 | - | `num_spanning_trees == 2` | yes |
+| 6 | 186, 188, 190, 197 | short | P, T8 | - | `first_zagreb_index % 2 == 1 or forgotten_index % 2 == 1 or hyper_zagreb_index % 2 == 1 or albertson_index % 2 == 1` | yes |
 | 7 | 185 | theorem | S, T8 | - | `is_connected and (wiener_index == 2 or wiener_index == 5)` | yes |
 | 8 | 142, 143, 144, 145, 146, 154, 155 | short | P | - | - | yes |
 | 9 | 144 | theorem | S, T8 | - | `(spectral_radius > 1e-6 and spectral_radius < 1 - 1e-6) or (spectral_radius > 1 + 1e-6 and spectral_radius < sqrt(2) - 1e-6) or (spectral_radius > sqrt(2) + 1e-6 and spectral_radius < (1 + sqrt(5))/2 - 1e-6)` | yes |
@@ -396,7 +391,7 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 25 | 1, 18, 19, 23, 26, 27 | short | P, T8 | - | `order >= 2 and degree_span > order - 2` | yes |
 | 26 | 1, 27 | short | P, T8 | - | `order >= 2 and num_universal == order - 1` | yes |
 | 27 | 1, 2, 28 | short | P, T8 | - | `size > degeneracy*order - degeneracy*(degeneracy+1)/2` | yes |
-| 28 | 1, 2, 29 | theorem | S | - | - | - |
+| 28 | 1, 2, 29 | theorem | S, T8 | - | `order >= 1 and size > arboricity*(order-1)` | yes |
 | 29 | 19, 25, 210 | short | P, T8 | - | `is_tree and num_leaves < max_degree` | yes |
 | 30 | 1, 2, 186 | short | P, T8 | - | `order >= 1 and first_zagreb_index < 4*size^2/order - 1e-6` | yes |
 | 31 | 1, 2, 186 | theorem | S, T8 | - | `order >= 2 and first_zagreb_index > size*(2*size/(order-1) + order - 2) + 1e-6` | yes |
@@ -534,8 +529,8 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 163 | 1, 2, 157 | theorem | S, T8 | - | `estrada_index < sqrt(order^2 + 4*size) - 1e-6` | yes |
 | 164 | 1, 32, 50, 160 | deep | S, T8 | - | `is_connected and is_cubic and is_integral_spectrum and order != 4 and order != 6 and order != 8 and order != 10 and order != 12 and order != 20 and order != 24 and order != 30` | yes |
 | 165 | 1, 158, 185 | short | P, T8 | - | `is_connected and (kirchhoff_index > wiener_index + 1e-6 or kirchhoff_index < order - 1 - 1e-6)` | yes |
-| 166 | 1, 2, 13, 143 | short | P, T7 | - | - | - |
-| 167 | 27, 31 | theorem | S, T7 | - | - | - |
+| 166 | 1, 2, 13, 143 | short | P, T8 | - | `order >= 2 and (num_spanning_trees > order^(order-2)*(1 + 1e-9) or num_spanning_trees > (2*size/(order-1))^(order-1)/order*(1 + 1e-9))` | yes |
+| 167 | 27, 31 | theorem | S, T8 | - | `order >= 2 and is_c4_free and first_zagreb_index - 2*size == order*(order-1) and num_universal == 0` | yes |
 | 168 | 1, 54, 154 | theorem | S, T8 | - | `order >= 2 and algebraic_connectivity < 2*edge_connectivity*(9.8696/(2*order^2) - 97.4092/(24*order^4)) - 1e-6` | yes |
 | 169 | 1, 31, 182 | short | P | - | - | yes |
 | 170 | 142, 182 | short | P | - | - | yes |
@@ -547,14 +542,14 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 176 | 1, 2, 181 | short | P, T8 | - | `is_self_complementary and (order % 4 == 2 or order % 4 == 3 or size != order*(order-1)/4)` | yes |
 | 177 | 35, 50, 181 | short | P, T8 | - | `is_self_complementary and order >= 2 and (not is_connected or diameter < 2 or diameter > 3)` | yes |
 | 178 | 1, 31, 181 | short | P, T8 | - | `is_self_complementary and is_regular and order % 4 != 1` | yes |
-| 179 | 1, 31, 32, 176 | theorem | S, T7 | - | - | - |
-| 180 | 153, 171, 177 | short | P, T7 | - | - | - |
-| 181 | 31, 177 | short | P, T7 | - | - | - |
-| 182 | 31, 53, 54, 177 | theorem | S, T7 | - | - | - |
-| 183 | 50, 70, 177 | theorem | S, T7 | - | - | - |
-| 184 | 26, 177, 178, 212 | short | P, T7 | - | - | - |
-| 185 | 1, 31, 177, 178 | deep | S | - | - | - |
-| 186 | 1, 32, 171, 179 | deep | S | - | - | - |
+| 179 | 1, 31, 32, 176 | theorem | S, T8 | - | `is_asymmetric and order >= 2 and (order <= 5 or (is_regular and order <= 9) or (is_cubic and order <= 10))` | yes |
+| 180 | 153, 171, 177 | short | P, T8 | - | `order >= 3 and num_distinct_eigenvalues == order and (is_vertex_transitive or automorphism_group_order % 3 == 0 or automorphism_group_order % 5 == 0 or automorphism_group_order % 7 == 0)` | yes |
+| 181 | 31, 177 | short | P, T8 | - | `is_vertex_transitive and not is_regular` | yes |
+| 182 | 31, 53, 54, 177 | theorem | S, T8 | - | `is_vertex_transitive and is_connected and max_degree >= 2 and (edge_connectivity < max_degree or 3*vertex_connectivity < 2*(max_degree+1))` | yes |
+| 183 | 50, 70, 177 | theorem | S, T8 | - | `is_vertex_transitive and is_connected and matching_deficiency >= 2` | yes |
+| 184 | 26, 177, 178, 212 | short | P, T8 | - | `is_edge_transitive and min_degree >= 1 and not is_vertex_transitive and not is_bipartite` | yes |
+| 185 | 1, 31, 177, 178 | deep | S, T8 | - | `is_regular and is_edge_transitive and not is_vertex_transitive and (order < 20 or order == 22 or order == 26 or order == 34 or order == 38 or order == 46 or order == 50 or order == 58 or order == 62 or order == 74 or order == 82 or order == 86 or order == 94 or order == 98)` | yes |
+| 186 | 1, 32, 171, 179 | deep | S, T8 | - | `is_connected and is_cubic and is_arc_transitive and automorphism_group_order > 48*order` | yes |
 | 187 | 1, 2, 186, 187, 188, 189, 190 | short | P, T8 | - | `hyper_zagreb_index != forgotten_index + 2*second_zagreb_index or zagreb_coindex_m1 != 2*size*(order-1) - first_zagreb_index` | yes |
 | 188 | 1, 26, 191 | theorem | S, T8 | - | `randic_index > order/2 + 1e-9 or (min_degree >= 1 and randic_index < sqrt(order-1) - 1e-9)` | yes |
 | 189 | 2, 186, 191, 193, 195, 196 | short | P, T8 | - | `harmonic_index > randic_index + 1e-9 or ga_index > size + 1e-9 or sombor_index < first_zagreb_index/sqrt(2) - 1e-6 or (size >= 1 and sombor_index >= first_zagreb_index)` | yes |
@@ -564,7 +559,7 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 193 | 226, 227, 228 | theorem | S, T8 | - | `is_threshold != (is_split and is_cograph)` | yes |
 | 194 | 224, 226 | theorem | S, T8 | - | `is_split and not is_chordal` | yes |
 | 195 | 212, 223, 224, 228 | short | P, T8 | - | `(is_bipartite or is_chordal or is_cograph) and not is_perfect_small` | yes |
-| 196 | 224, 225, 230, 236 | short | P | - | - | - |
+| 196 | 224, 225, 230, 236 | short | P, T8 | - | `(is_interval and not is_chordal) or (is_line_graph and not is_claw_free)` | yes |
 | 197 | 19, 214, 233, 236 | short | P, T8 | - | `(is_triangle_free and is_claw_free and max_degree >= 3) or (is_co_bipartite and not is_claw_free)` | yes |
 | 198 | 50, 228, 233, 238 | theorem | S, T8 | - | `is_connected and is_paw_free and not is_triangle_free and not is_cograph` | yes |
 | 199 | 31, 182, 183, 184 | short | P, T8 | - | `(is_connected and is_strongly_regular and not is_distance_regular) or (is_distance_regular and not is_walk_regular_small) or (is_walk_regular_small and not is_regular)` | yes |

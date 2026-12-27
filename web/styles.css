@@ -792,14 +792,6 @@ body[data-view="inspect"] #left-rail {
   margin-block-start: 6px;
 }
 
-.move-weights {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--border);
-}
-
 /* Synth status readout */
 .synth-status {
   margin-block-start: 10px;
@@ -1081,6 +1073,7 @@ body[data-view="inspect"] #left-rail {
 /* Accessible tabs */
 .inspector-tabs {
   display: flex;
+  flex-shrink: 0;
   overflow-x: auto;
   border-block-end: 1px solid var(--border);
   background: var(--bg);
@@ -1978,6 +1971,31 @@ dialog::backdrop {
   border-color: rgba(29, 78, 216, 0.35);
   background: rgba(29, 78, 216, 0.06);
   color: var(--accent);
+}
+
+.engine-badge[data-engine="failed"] {
+  border-color: var(--fail-border);
+  background: var(--fail-soft);
+  color: var(--fail);
+}
+
+/* Shown over the canvas, below the top bar, when nothing can be computed */
+.engine-error {
+  position: fixed;
+  inset-block-start: calc(var(--topbar-h) + 10px);
+  inset-inline: 0;
+  z-index: 15;
+  inline-size: min(560px, calc(100% - 28px));
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid var(--fail-border);
+  border-radius: var(--radius-md);
+  background: var(--fail-soft);
+  color: var(--fail);
+}
+
+.engine-error[hidden] {
+  display: none;
 }
 
 .field-row-stepper {

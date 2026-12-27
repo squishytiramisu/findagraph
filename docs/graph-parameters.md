@@ -20,21 +20,21 @@ The fourth answer matters most to a generator: it says which moves keep a constr
 
 | Family | Measures | Examples | In the app |
 |---|---|---|---|
-| [A1 Size and counts](#a1-size-and-counts) | How much there is | order, size, triangles, spanning trees | 10 of 17 |
-| [A2 Degree](#a2-degree) | How edges spread over vertices | maximum degree, degree sequence, degeneracy | 14 of 16 |
-| [A3 Distance and cycles](#a3-distance-and-cycles) | How far apart, how long | diameter, girth, circumference, metric dimension | 6 of 16 |
-| [A4 Connectivity and cuts](#a4-connectivity-and-cuts) | How hard to break apart | vertex connectivity, toughness, Cheeger constant | 7 of 14 |
+| [A1 Size and counts](#a1-size-and-counts) | How much there is | order, size, triangles, spanning trees | 12 of 17 |
+| [A2 Degree](#a2-degree) | How edges spread over vertices | maximum degree, degree sequence, degeneracy | 16 of 16 |
+| [A3 Distance and cycles](#a3-distance-and-cycles) | How far apart, how long | diameter, girth, circumference, metric dimension | 7 of 16 |
+| [A4 Connectivity and cuts](#a4-connectivity-and-cuts) | How hard to break apart | vertex connectivity, toughness, Cheeger constant | 8 of 14 |
 | [A5 Cliques, matchings and covers](#a5-cliques-matchings-and-covers) | Largest or smallest vertex and edge sets | clique, independence and matching numbers | 10 of 18 |
 | [A6 Domination and processes](#a6-domination-and-processes) | How few vertices control the rest | domination, zero forcing, cop number | 1 of 12 |
-| [A7 Coloring, flows and labelings](#a7-coloring-flows-and-labelings) | How few labels avoid conflict | chromatic number, chromatic index, flow number | 6 of 21 |
-| [A8 Width and decomposition](#a8-width-and-decomposition) | How close to a tree, path or other simple shape | treewidth, clique-width, twin-width | 0 of 16 |
+| [A7 Coloring, flows and labelings](#a7-coloring-flows-and-labelings) | How few labels avoid conflict | chromatic number, chromatic index, flow number | 8 of 21 |
+| [A8 Width and decomposition](#a8-width-and-decomposition) | How close to a tree, path or other simple shape | treewidth, clique-width, twin-width | 2 of 16 |
 | [A9 Topology and geometry](#a9-topology-and-geometry) | How it can be drawn or represented | genus, crossing number, boxicity | 0 of 11 |
 | [A10 Spectral](#a10-spectral) | Eigenvalues of its matrices | spectral gap, algebraic connectivity, energy | 20 of 21 |
 | [A11 Polynomials](#a11-polynomials) | Many counts in one function | Tutte, chromatic, characteristic | 0 of 8 |
-| [A12 Symmetry](#a12-symmetry) | How many ways it maps to itself | automorphism group order, vertex-transitive | 4 of 14 |
-| [A13 Chemical indices](#a13-chemical-indices) | Molecule-inspired sums over edges or distances | Wiener, Randić, Zagreb | 12 of 15 |
-| [A14 Network statistics](#a14-network-statistics) | Typical structure of real networks | clustering, assortativity, modularity | 0 of 8 |
-| [A15 Classes and forbidden patterns](#a15-classes-and-forbidden-patterns) | Yes/no membership | bipartite, planar, chordal, claw-free | 30 of 35 |
+| [A12 Symmetry](#a12-symmetry) | How many ways it maps to itself | automorphism group order, vertex-transitive | 13 of 14 |
+| [A13 Chemical indices](#a13-chemical-indices) | Molecule-inspired sums over edges or distances | Wiener, Randić, Zagreb | 15 of 15 |
+| [A14 Network statistics](#a14-network-statistics) | Typical structure of real networks | clustering, assortativity, modularity | 6 of 8 |
+| [A15 Classes and forbidden patterns](#a15-classes-and-forbidden-patterns) | Yes/no membership | bipartite, planar, chordal, claw-free | 33 of 35 |
 | [A16 Richer graphs](#a16-richer-graphs) | Parameters that need directions, weights, signs, colors, hyperedges or time | dichromatic number, frustration index, transversal number | 0 of 35 |
 
 ## 3. Ways to make more
@@ -55,11 +55,11 @@ Many parameters outside these lists come from applying one of these recipes to a
 
 ## 4. What this means for findagraph
 
-The catalog has 277 parameters: 242 for simple graphs and 35 for richer ones. The web app supports 120 of them, all for simple graphs: 116 can be searched for and are shown for any graph, through 121 registered names (a few names are the same parameter), and 4 more are only shown. The command line supports the same 116. Degree, spectral, chemical and class parameters are covered best. Width, topology and polynomial parameters, network statistics and all richer graphs have none.
+The catalog has 277 parameters: 242 for simple graphs and 35 for richer ones. The web app supports 151 of them, all for simple graphs: 148 can be searched for and are shown for any graph, through 153 registered names (a few names are the same parameter), and 3 more are only shown. The command line supports the same 148. Degree, spectral, chemical, symmetry and class parameters are covered best. Topology and polynomial parameters and all richer graphs have none, and widths have only modular-width and neighborhood diversity.
 
 `is_walk_regular_small` checks less than the catalog definition: it only compares closed walks of length up to 6.
 
-Good candidates to add, because they are widely used and fast to compute exactly: number of spanning trees, circuit rank, odd girth, arboricity, clustering coefficient, assortativity, global efficiency, Lovász theta, and the line-graph, interval and distance-hereditary classes. The clearest gap against [VISION.md](../VISION.md) is widths: treewidth and pathwidth are NP-hard, but searches can carry a decomposition as a checkable witness. House of Graphs also offers circumference, longest induced path and cycle, genus, treewidth, automorphism group size, vertex orbits, and hypohamiltonian and hypotraceable [HoG], none of which `findagraph` has.
+Good candidates to add next, because they are widely used and exact in reasonable time: treewidth and pathwidth, circumference, longest induced path and cycle, maximum cut, metric dimension, flow number and Lovász theta. The clearest gap against [VISION.md](../VISION.md) is widths: treewidth and pathwidth are NP-hard, but searches can carry a decomposition as a checkable witness. House of Graphs also offers genus, hypohamiltonian and hypotraceable [HoG], none of which `findagraph` has.
 
 Values and combinations of these parameters that no graph can have are listed in [impossible-graphs.md](impossible-graphs.md).
 
@@ -90,14 +90,14 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 3 | density | Density | 2m / (n(n−1)) | real | P | query | density | HoG |
 | 4 | num_components | Components c | Number of connected components | int | P | query | num_components | Diestel |
 | 5 | largest_component | Largest component | Most vertices in one component | int | P | query | largest_component | Costa |
-| 6 | circuit_rank | Circuit rank | m − n + c; edges to remove to leave a forest | int | P | - | - | GP |
+| 6 | circuit_rank | Circuit rank | m − n + c; edges to remove to leave a forest | int | P | query | circuit_rank | GP |
 | 7 | num_triangles | Triangles | Number of K3 subgraphs | int | P | query | num_triangles | HoG |
 | 8 | num_c4 | 4-cycles | Number of C4 subgraphs, induced or not | int | P | query | num_c4 | Costa |
 | 9 | num_k4 | K4 count | Number of K4 subgraphs | int | P | query | num_k4 | Costa |
 | 10 | num_claws | Claws | Number of induced K1,3 | int | P | query | num_claws | Costa |
 | 11 | num_p3_induced | Open triples | Number of induced 3-vertex paths | int | P | query | num_p3_induced | Costa |
 | 12 | hom_density | Homomorphism density t(F, G) | Chance that a random map from a fixed F to G keeps every edge | real | P | - | - | Limits |
-| 13 | num_spanning_trees | Spanning trees τ | Number of spanning trees | int | P | - | - | Tutte1, HoG |
+| 13 | num_spanning_trees | Spanning trees τ | Number of spanning trees | int | P | query | num_spanning_trees | Tutte1, HoG |
 | 14 | num_perfect_matchings | Perfect matchings | Number of perfect matchings | int | #P-hard | - | - | Tutte2 |
 | 15 | num_independent_sets | Independent sets (Merrifield–Simmons index) | Number of independent sets, the empty set included | int | #P-hard | - | - | Handbook |
 | 16 | num_matchings | Matchings (Hosoya index) | Number of matchings, the empty one included | int | #P-hard | - | - | GP |
@@ -109,7 +109,7 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 |---|---|---|---|---|---|---|---|---|
 | 18 | min_degree | Minimum degree δ | Smallest vertex degree | int | P | query | min_degree | Diestel |
 | 19 | max_degree | Maximum degree Δ | Largest vertex degree | int | P | query | max_degree | Diestel |
-| 20 | average_degree | Average degree | 2m / n | real | P | view | - | Diestel |
+| 20 | average_degree | Average degree | 2m / n | real | P | query | average_degree | Diestel |
 | 21 | degree_sum | Degree sum | Sum of degrees, always 2m; equals the sum of squared adjacency eigenvalues and the Laplacian trace | int | P | query | degree_sum, adjacency_sum_sq, laplacian_trace | Diestel, Spectra |
 | 22 | degree_sequence | Degree sequence | All degrees, sorted | seq | P | view | - | GP |
 | 23 | degree_span | Degree span | Δ − δ | int | P | query | degree_span | Handbook |
@@ -118,8 +118,8 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 26 | num_isolated | Isolated vertices | Vertices of degree 0 | int | P | query | num_isolated | Diestel |
 | 27 | num_universal | Universal vertices | Vertices adjacent to all others | int | P | query | num_universal | Handbook |
 | 28 | degeneracy | Degeneracy | Largest minimum degree over all subgraphs | int | P | query | degeneracy | HOPS |
-| 29 | arboricity | Arboricity | Fewest forests that cover the edges | int | P | - | - | HOPS |
-| 30 | h_index | h-index | Largest h such that h vertices have degree at least h | int | P | - | - | HOPS |
+| 29 | arboricity | Arboricity | Fewest forests that cover the edges | int | P | query | arboricity | HOPS |
+| 30 | h_index | h-index | Largest h such that h vertices have degree at least h | int | P | query | h_index | HOPS |
 | 31 | is_regular | Regular | All degrees are equal | bool | P | query | is_regular | Diestel |
 | 32 | is_cubic | Cubic | All degrees are 3 | bool | P | query | is_cubic | Diestel |
 | 33 | is_quartic | Quartic | All degrees are 4 | bool | P | query | is_quartic | Diestel |
@@ -134,7 +134,7 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 37 | avg_eccentricity | Average eccentricity | Mean eccentricity | real | P | query | avg_eccentricity | Handbook |
 | 38 | total_eccentricity | Total eccentricity | Sum of eccentricities | int | P | query | total_eccentricity | Handbook |
 | 39 | girth | Girth | Length of a shortest cycle | int | P | query | girth | Diestel |
-| 40 | odd_girth | Odd girth | Length of a shortest odd cycle | int | P | - | - | Handbook |
+| 40 | odd_girth | Odd girth | Length of a shortest odd cycle; infinite if bipartite | int | P | query | odd_girth | Handbook |
 | 41 | circumference | Circumference | Length of a longest cycle | int | NP-hard | - | - | Diestel, HoG |
 | 42 | longest_path | Longest path | Edges in a longest path | int | NP-hard | - | - | Handbook, NPC |
 | 43 | longest_induced_path | Longest induced path | Size of a largest path without chords | int | NP-hard | - | - | HoG, NPC |
@@ -159,7 +159,7 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 57 | num_articulation_points | Cut vertices | Vertices whose removal disconnects their component | int | P | query | num_articulation_points | Diestel |
 | 58 | toughness | Toughness | Minimum of abs(S) / c(G − S) over separating sets S | real | NP-hard | - | - | Tough |
 | 59 | vertex_integrity | Vertex integrity | Minimum of abs(S) + largest component of G − S | int | NP-hard | - | - | HOPS |
-| 60 | binding_number | Binding number | Minimum of abs(N(S)) / abs(S) over nonempty S with N(S) not all of V | real | P | - | - | Tough |
+| 60 | binding_number | Binding number | Minimum of abs(N(S)) / abs(S) over nonempty S with N(S) not all of V | real | P | query | binding_number | Tough |
 | 61 | cheeger_constant | Cheeger constant (isoperimetric number) | Minimum of boundary edges / abs(S) over nonempty S with at most n/2 vertices | real | NP-hard | - | - | Expander |
 | 62 | max_cut | Maximum cut | Most edges between two sides of a vertex split | int | NP-hard | - | - | NPC |
 | 63 | bisection_width | Bisection width | Fewest edges between two equal halves | int | NP-hard | - | - | HOPS, NPC |
@@ -217,9 +217,9 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 100 | total_chromatic_number | Total chromatic number χ″ | Fewest colors for vertices and edges together | int | NP-hard | - | - | Total |
 | 101 | list_chromatic_number | List chromatic number (choosability) | Smallest k such that any lists of k colors allow a proper coloring | int | NP-hard | - | - | Squares |
 | 102 | paint_number | Paint number | List chromatic number when the lists are revealed step by step | int | ? | - | - | Squares |
-| 103 | coloring_number | Coloring number | Degeneracy + 1 | int | P | - | - | Squares |
+| 103 | coloring_number | Coloring number | Degeneracy + 1 | int | P | query | coloring_number | Squares |
 | 104 | fractional_chromatic_number | Fractional chromatic number | Least total weight on independent sets that covers each vertex with weight 1 | real | NP-hard | - | - | Fractional |
-| 105 | fractional_chromatic_index | Fractional chromatic index | Least total weight on matchings that covers each edge with weight 1 | real | P | - | - | Fractional |
+| 105 | fractional_chromatic_index | Fractional chromatic index | Least total weight on matchings that covers each edge with weight 1 | real | P | query | fractional_chromatic_index | Fractional |
 | 106 | circular_chromatic_number | Circular chromatic number | Smallest circle on which adjacent vertices can stay at distance 1 or more | real | NP-hard | - | - | Circular |
 | 107 | acyclic_chromatic_number | Acyclic chromatic number | Fewest colors in a proper coloring where every cycle has 3 or more | int | NP-hard | - | - | HOPS |
 | 108 | strong_chromatic_index | Strong chromatic index | Fewest edge colors such that each color is an induced matching | int | NP-hard | - | - | Squares |
@@ -248,8 +248,8 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 126 | mim_width | Mim-width | Least induced matching across cuts of a tree-like split | int | NP-hard | - | - | MimWidth, HOPS |
 | 127 | tree_length | Tree-length | Least bag diameter over tree decompositions | int | NP-hard | - | - | HOPS |
 | 128 | tree_independence_number | Tree-independence number | Least bag independence number over tree decompositions | int | NP-hard | - | - | HOPS |
-| 129 | modular_width | Modular-width | Largest prime piece in the modular decomposition | int | P | - | - | HOPS |
-| 130 | neighborhood_diversity | Neighborhood diversity | Number of classes of twin vertices | int | P | - | - | HOPS |
+| 129 | modular_width | Modular-width | Largest prime piece in the modular decomposition; 0 for a cograph, which has none | int | P | query | modular_width | HOPS |
+| 130 | neighborhood_diversity | Neighborhood diversity | Number of classes of twin vertices | int | P | query | neighborhood_diversity | HOPS |
 
 ### A9 Topology and geometry
 
@@ -310,16 +310,16 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 
 | # | id | name | definition | value | cost | app | engine | refs |
 |---|---|---|---|---|---|---|---|---|
-| 171 | automorphism_group_order | Automorphism group order | Number of relabelings that keep every edge | int | GI | - | - | Automorphism, HoG |
-| 172 | num_vertex_orbits | Vertex orbits | Classes of vertices that symmetry can exchange | int | GI | - | - | HoG |
-| 173 | num_edge_orbits | Edge orbits | Classes of edges that symmetry can exchange | int | GI | - | - | Automorphism |
+| 171 | automorphism_group_order | Automorphism group order | Number of relabelings that keep every edge | int | GI | query | automorphism_group_order | Automorphism, HoG |
+| 172 | num_vertex_orbits | Vertex orbits | Classes of vertices that symmetry can exchange | int | GI | query | num_vertex_orbits | HoG |
+| 173 | num_edge_orbits | Edge orbits | Classes of edges that symmetry can exchange | int | GI | query | num_edge_orbits | Automorphism |
 | 174 | distinguishing_number | Distinguishing number | Fewest vertex labels that break all symmetry | int | ? | - | - | Distinguishing |
-| 175 | fixing_number | Fixing number (determining number) | Fewest vertices that, held still, leave no symmetry | int | ? | - | - | Fixing |
-| 176 | is_asymmetric | Asymmetric | Only the trivial symmetry | bool | GI | - | - | Automorphism |
-| 177 | is_vertex_transitive | Vertex-transitive | Any vertex can map to any other | bool | GI | - | - | Automorphism |
-| 178 | is_edge_transitive | Edge-transitive | Any edge can map to any other | bool | GI | - | - | Automorphism |
-| 179 | is_arc_transitive | Arc-transitive (symmetric) | Any directed edge can map to any other | bool | GI | - | - | Automorphism |
-| 180 | is_distance_transitive | Distance-transitive | Any pair can map to any pair at the same distance | bool | GI | - | - | Automorphism |
+| 175 | fixing_number | Fixing number (determining number) | Fewest vertices that, held still, leave no symmetry | int | ? | query | fixing_number | Fixing |
+| 176 | is_asymmetric | Asymmetric | Only the trivial symmetry | bool | GI | query | is_asymmetric | Automorphism |
+| 177 | is_vertex_transitive | Vertex-transitive | Any vertex can map to any other | bool | GI | query | is_vertex_transitive | Automorphism |
+| 178 | is_edge_transitive | Edge-transitive | Any edge can map to any other; true without edges | bool | GI | query | is_edge_transitive | Automorphism |
+| 179 | is_arc_transitive | Arc-transitive (symmetric) | Any directed edge can map to any other; true without edges | bool | GI | query | is_arc_transitive | Automorphism |
+| 180 | is_distance_transitive | Distance-transitive | Connected, and any pair can map to any pair at the same distance | bool | GI | query | is_distance_transitive | Automorphism |
 | 181 | is_self_complementary | Self-complementary | Isomorphic to its complement | bool | GI | query | is_self_complementary | ISGCI |
 | 182 | is_strongly_regular | Strongly regular | Regular, with fixed common-neighbor counts for adjacent and for non-adjacent pairs | bool | P | query | is_strongly_regular | Spectra |
 | 183 | is_distance_regular | Distance-regular | Neighbor counts between distance layers depend only on the distance | bool | P | query | is_distance_regular | Spectra |
@@ -338,25 +338,25 @@ Here *d* is a vertex degree and sums over *uv* run over edges.
 | 189 | zagreb_coindex_m1 | First Zagreb coindex | Sum of du + dv over non-adjacent pairs | int | P | query | zagreb_coindex_m1 | Handbook |
 | 190 | forgotten_index | Forgotten index F | Sum of d³ over vertices | int | P | query | forgotten_index | Chemical |
 | 191 | randic_index | Randić index | Sum of 1/√(du·dv) | real | P | query | randic_index | Chemical |
-| 192 | sum_connectivity_index | Sum-connectivity index | Sum of 1/√(du + dv) | real | P | - | - | Chemical |
+| 192 | sum_connectivity_index | Sum-connectivity index | Sum of 1/√(du + dv) | real | P | query | sum_connectivity_index | Chemical |
 | 193 | harmonic_index | Harmonic index | Sum of 2/(du + dv) | real | P | query | harmonic_index | Chemical |
 | 194 | abc_index | Atom-bond connectivity index | Sum of √((du + dv − 2)/(du·dv)) | real | P | query | abc_index | Chemical |
 | 195 | ga_index | Geometric-arithmetic index | Sum of 2√(du·dv)/(du + dv) | real | P | query | ga_index | Chemical |
 | 196 | sombor_index | Sombor index | Sum of √(du² + dv²) | real | P | query | sombor_index | Chemical |
-| 197 | albertson_index | Albertson index (irregularity) | Sum of abs(du − dv) | int | P | - | - | Chemical |
-| 198 | augmented_zagreb_index | Augmented Zagreb index | Sum of (du·dv/(du + dv − 2))³ | real | P | - | - | Chemical |
+| 197 | albertson_index | Albertson index (irregularity) | Sum of abs(du − dv) | int | P | query | albertson_index | Chemical |
+| 198 | augmented_zagreb_index | Augmented Zagreb index | Sum of (du·dv/(du + dv − 2))³; undefined if a component is a single edge | real | P | query | augmented_zagreb_index | Chemical |
 | 199 | eccentric_connectivity_index | Eccentric connectivity index | Sum of d · eccentricity over vertices | int | P | query | eccentric_connectivity_index | Handbook |
 
 ### A14 Network statistics
 
 | # | id | name | definition | value | cost | app | engine | refs |
 |---|---|---|---|---|---|---|---|---|
-| 200 | transitivity | Global clustering coefficient | 3 · triangles / connected triples | real | P | - | - | Costa |
-| 201 | avg_clustering | Average local clustering | Mean share of each vertex's neighbor pairs that are adjacent | real | P | - | - | Costa |
-| 202 | assortativity | Degree assortativity | Correlation of the degrees at the two ends of an edge | real | P | - | - | Costa |
-| 203 | global_efficiency | Global efficiency | Mean of 1/distance over vertex pairs | real | P | - | - | Costa |
-| 204 | central_point_dominance | Central point dominance | Mean gap between the highest betweenness and each vertex's | real | P | - | - | Costa |
-| 205 | degree_entropy | Degree entropy | Entropy of the degree distribution | real | P | - | - | Costa |
+| 200 | transitivity | Global clustering coefficient | 3 · triangles / connected triples; 0 without triples | real | P | query | transitivity | Costa |
+| 201 | avg_clustering | Average local clustering | Mean share of each vertex's neighbor pairs that are adjacent; 0 for a vertex of degree below 2 | real | P | query | avg_clustering | Costa |
+| 202 | assortativity | Degree assortativity | Correlation of the degrees at the two ends of an edge; undefined if every edge end has the same degree | real | P | query | assortativity | Costa |
+| 203 | global_efficiency | Global efficiency | Mean of 1/distance over vertex pairs | real | P | query | global_efficiency | Costa |
+| 204 | central_point_dominance | Central point dominance | Mean gap between the highest betweenness and each vertex's | real | P | query | central_point_dominance | Costa |
+| 205 | degree_entropy | Degree entropy | Entropy of the degree distribution, with natural logarithms | real | P | query | degree_entropy | Costa |
 | 206 | rich_club | Rich-club coefficients | Density among vertices of degree above k, for each k | seq | P | - | - | Costa |
 | 207 | max_modularity | Maximum modularity | Best excess of within-group edges over chance, over all groupings | real | NP-hard | - | - | Modularity |
 
@@ -383,12 +383,12 @@ A class is a yes/no parameter. [ISGCI] lists many more, with their inclusions an
 | 222 | is_series_parallel | Series-parallel | No K4 minor; treewidth at most 2 | bool | P | query | is_series_parallel | HOPS |
 | 223 | is_perfect | Perfect | χ = ω in every induced subgraph; no odd hole or antihole | bool | P | query | is_perfect_small | Perfect |
 | 224 | is_chordal | Chordal | No induced cycle longer than 3 | bool | P | query | is_chordal | Diestel, ISGCI |
-| 225 | is_interval | Interval | Intersection graph of intervals on a line | bool | P | - | - | HOPS, ISGCI |
+| 225 | is_interval | Interval | Intersection graph of intervals on a line | bool | P | query | is_interval | HOPS, ISGCI |
 | 226 | is_split | Split | A clique plus an independent set | bool | P | query | is_split | ISGCI |
 | 227 | is_threshold | Threshold | Built by adding isolated or universal vertices | bool | P | query | is_threshold | ISGCI |
 | 228 | is_cograph | Cograph | No induced 4-vertex path | bool | P | query | is_cograph, is_p4_free | ISGCI |
-| 229 | is_distance_hereditary | Distance-hereditary | Connected induced subgraphs keep all distances | bool | P | - | - | ISGCI |
-| 230 | is_line_graph | Line graph | Adjacency graph of some graph's edges | bool | P | - | - | ISGCI |
+| 229 | is_distance_hereditary | Distance-hereditary | Connected induced subgraphs keep all distances | bool | P | query | is_distance_hereditary | ISGCI |
+| 230 | is_line_graph | Line graph | Adjacency graph of some graph's edges | bool | P | query | is_line_graph | ISGCI |
 | 231 | is_unit_disk | Unit disk | Intersection graph of equal disks in the plane | bool | NP-hard | - | - | ISGCI |
 | 232 | is_snark | Snark | Bridgeless cubic with chromatic index 4; many authors also ask for girth 5 and cyclic connectivity 4 | bool | NP-hard | query | is_snark | Handbook |
 | 233 | is_triangle_free | Triangle-free | No K3 | bool | P | query | is_triangle_free | Diestel |

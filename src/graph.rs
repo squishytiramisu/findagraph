@@ -138,16 +138,16 @@ impl<B: Bits> Graph<B> {
         out
     }
 
-    pub fn total_triangles(&self) -> usize {
-        let mut sum = 0usize;
+    pub fn total_triangles(&self) -> u64 {
+        let mut sum = 0u64;
         for (u, v) in self.edge_list() {
-            sum += self.common_neighbors(u, v);
+            sum += self.common_neighbors(u, v) as u64;
         }
         sum / 3
     }
 
     /// Number of 4-cycles: every pair of vertices with `c` common neighbors closes `c(c-1)/2`.
-    pub fn total_c4(&self) -> usize {
+    pub fn total_c4(&self) -> u64 {
         // Paths of length two to walk in the sparse count, against row pairs in the dense one.
         let two_paths: usize = (0..self.n).map(|u| self.degree(u).pow(2)).sum();
         if two_paths < self.n * self.n / 4 {
@@ -157,15 +157,15 @@ impl<B: Bits> Graph<B> {
         }
     }
 
-    fn total_c4_dense(&self) -> usize {
-        let mut sum = 0usize;
+    fn total_c4_dense(&self) -> u64 {
+        let mut sum = 0u64;
         for u in 0..self.n {
             let row_u = self.adj[u];
             if row_u == B::ZERO {
                 continue;
             }
             for v in (u + 1)..self.n {
-                let c = (row_u & self.adj[v]).count_ones() as usize;
+                let c = (row_u & self.adj[v]).count_ones() as u64;
                 sum += (c * c.saturating_sub(1)) / 2;
             }
         }
@@ -174,7 +174,7 @@ impl<B: Bits> Graph<B> {
 
     /// Counts common neighbors by walking `u - w - v` paths, so cost follows the edge count
     /// rather than `n^2`.
-    fn total_c4_sparse(&self) -> usize {
+    fn total_c4_sparse(&self) -> u64 {
         let mut starts = Vec::with_capacity(self.n + 1);
         let mut nbrs = Vec::with_capacity(2 * self.edges);
         for row in &self.adj {
@@ -187,9 +187,9 @@ impl<B: Bits> Graph<B> {
         }
         starts.push(nbrs.len());
 
-        let mut sum = 0usize;
+        let mut sum = 0u64;
         // `(last u that touched v, common neighbors of u and v found so far)`
-        let mut common = vec![(usize::MAX, 0usize); self.n];
+        let mut common = vec![(usize::MAX, 0u64); self.n];
         for u in 0..self.n {
             for &w in &nbrs[starts[u]..starts[u + 1]] {
                 for &v in &nbrs[starts[w]..starts[w + 1]] {

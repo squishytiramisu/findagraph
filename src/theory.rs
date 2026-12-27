@@ -41,8 +41,13 @@ const REAL: &[&str] = &[
     "smallest_eigenvalue", "spectral_gap", "graph_energy", "algebraic_connectivity",
     "laplacian_largest", "laplacian_energy", "estrada_index", "kirchhoff_index", "spectral_spread",
     "randic_index", "harmonic_index", "sombor_index", "abc_index", "ga_index", "avg_eccentricity",
-    "independence_ratio",
+    "independence_ratio", "average_degree", "sum_connectivity_index", "augmented_zagreb_index",
+    "transitivity", "avg_clustering", "assortativity", "global_efficiency", "central_point_dominance",
+    "degree_entropy", "binding_number", "fractional_chromatic_index",
 ];
+
+/// Whole numbers that are computed from eigenvalues, so that 6 can come out as 5.999999999.
+const COMPUTED_FROM_REALS: &[&str] = &["adjacency_sum_sq", "laplacian_trace"];
 
 /// Sums and differences of eigenvalues, which cannot be fractions (row 8).
 const ALGEBRAIC_INTEGERS: &[&str] = &[
@@ -52,8 +57,13 @@ const ALGEBRAIC_INTEGERS: &[&str] = &[
 
 /// Properties with no value on a disconnected graph.
 const NEEDS_CONNECTED: &[&str] = &["radius", "diameter", "wiener_index", "avg_distance"];
-/// Properties that can be infinite: the girth of a forest, the Kirchhoff index when disconnected.
-const CAN_BE_INFINITE: &[&str] = &["girth", "kirchhoff_index"];
+/// Properties that can be infinite: the girth of a forest, the odd girth of a bipartite graph, the
+/// Kirchhoff index when disconnected, and counts too large for an `f64`.
+const CAN_BE_INFINITE: &[&str] =
+    &["girth", "odd_girth", "kirchhoff_index", "num_spanning_trees", "automorphism_group_order"];
+
+/// Whole numbers from here on are rounded to an `f64`, and adding 1 may not change them.
+const EXACT_LIMIT: f64 = 9_007_199_254_740_992.0;
 
 const ROW_ALGEBRAIC: u16 = 8;
 const ROW_ENERGY: u16 = 13;
@@ -217,6 +227,9 @@ fn index_of(name: &str) -> usize {
 /// A decimal with more than six places is taken as an approximation, within the tolerance that
 /// formulas use on graphs. A shorter one is taken exactly.
 fn literal(x: f64) -> Range {
+    if x.fract() == 0.0 {
+        return Range::point(x);
+    }
     let scaled = x * 1e6;
     if (scaled - scaled.round()).abs() <= 1e-9 * scaled.abs().max(1.0) {
         Range::point(scaled.round() / 1e6)
@@ -358,7 +371,19 @@ fn rule(body: Body, origin: Origin) -> Rule {
     Rule { body, origin, vars: vars.into_iter().collect(), guards, familiar }
 }
 
-/// What must hold for the properties in `vars` to have a value.
+/// What holds on every graph where the properties in `vars` have a value. Unlike
+/// [`domain_conditions`], this need not be enough for them to have one: the assortativity is also
+/// undefined on some graphs that are not regular, such as a triangle with an isolated vertex.
+fn implied_conditions(vars: &BTreeSet<usize>) -> Vec<(usize, f64)> {
+    let mut out = domain_conditions(vars);
+    if vars.contains(&index_of("assortativity")) {
+        out.push((index_of("is_regular"), 0.0));
+    }
+    out
+}
+
+/// What must hold for the properties in `vars` to have a value. No single property decides it for
+/// the assortativity and the augmented Zagreb index, so relations state the condition themselves.
 fn domain_conditions(vars: &BTreeSet<usize>) -> Vec<(usize, f64)> {
     let uses = |list: &[&str]| vars.iter().any(|v| list.contains(&names()[*v]));
     let mut out = Vec::new();
@@ -377,6 +402,8 @@ struct Theory {
     by_var: Vec<Vec<usize>>,
     start: Vec<Range>,
     whole: Vec<bool>,
+    /// Properties whose computed value can miss the true one by a rounding error.
+    rounded: Vec<bool>,
     infinite: Vec<bool>,
     strongly_regular: [usize; 6],
 }
@@ -413,7 +440,7 @@ fn theory() -> &'static Theory {
             .iter()
             .map(|&name| match name {
                 _ if property_kind(name) == Some(PropertyKind::Boolean) => Range { lo: 0.0, hi: 1.0 },
-                "second_eigenvalue" | "smallest_eigenvalue" => Range::ALL,
+                "second_eigenvalue" | "smallest_eigenvalue" | "assortativity" => Range::ALL,
                 _ => Range { lo: 0.0, hi: f64::INFINITY },
             })
             .collect();
@@ -422,6 +449,7 @@ fn theory() -> &'static Theory {
             by_var,
             start,
             whole: names().iter().map(|n| !REAL.contains(n)).collect(),
+            rounded: names().iter().map(|n| REAL.contains(n) || COMPUTED_FROM_REALS.contains(n)).collect(),
             infinite: names().iter().map(|n| CAN_BE_INFINITE.contains(n)).collect(),
             strongly_regular: STRONGLY_REGULAR_INPUTS.map(index_of),
         }
@@ -614,7 +642,7 @@ impl<'a> Solver<'a> {
             }
             // A comparison is only satisfied on graphs where its properties have a value.
             if let Body::Formula(Cond::Cmp(..)) = &r.body {
-                for (v, x) in domain_conditions(&r.vars.iter().copied().collect()) {
+                for (v, x) in implied_conditions(&r.vars.iter().copied().collect()) {
                     self.narrow_var(rule, v, Range::point(x))?;
                 }
             }
@@ -760,13 +788,14 @@ impl<'a> Solver<'a> {
                     Op::Mul => corners(x, y, mul_exact)?,
                     Op::Div if y.has_zero() => return None,
                     Op::Div => corners(x, y, div_exact)?,
-                    Op::Mod => modulo(x, y)?,
+                    Op::Mod => modulo(self.as_computed(a, x), self.as_computed(b, y))?,
                     Op::Pow => power(x, y)?,
                 }
             }
             Num::Call(f, args) => {
-                let args = args.iter().map(|a| self.eval(a)).collect::<Option<Vec<Range>>>()?;
-                call(*f, &args)?
+                let steps = matches!(f, Func::Floor | Func::Ceil | Func::Round);
+                let arg = |a| self.eval(a).map(|r| if steps { self.as_computed(a, r) } else { r });
+                call(*f, &args.iter().map(arg).collect::<Option<Vec<Range>>>()?)?
             }
         };
         if let Some((_, x)) = self.fixed.iter().find(|(known, _)| known == e) {
@@ -775,6 +804,26 @@ impl<'a> Solver<'a> {
             }
         }
         Some(r)
+    }
+
+    /// The range `r` of `e`, with room for rounding in the engine's own value of `e`. Remainders and
+    /// rounding functions jump, so a true 6 and a computed 5.999999999 give different results.
+    fn as_computed(&self, e: &Num, r: Range) -> Range {
+        if !self.is_rounded(e) {
+            return r;
+        }
+        let slack = |x: f64| if x.is_finite() { 1e-9 * x.abs().max(1.0) } else { 0.0 };
+        Range { lo: r.lo - slack(r.lo), hi: r.hi + slack(r.hi) }
+    }
+
+    fn is_rounded(&self, e: &Num) -> bool {
+        match e {
+            Num::Lit(_) | Num::Call(Func::Floor | Func::Ceil | Func::Round, _) => false,
+            Num::Var(v) => self.theory.rounded[*v],
+            Num::Neg(a) => self.is_rounded(a),
+            Num::Bin(_, a, b) => self.is_rounded(a) || self.is_rounded(b),
+            Num::Call(_, args) => args.iter().any(|a| self.is_rounded(a)),
+        }
     }
 
     fn may_be_infinite(&self, e: &Num) -> bool {
@@ -993,7 +1042,7 @@ impl<'a> Solver<'a> {
                     while self.work <= self.work_limit && tested[v][usize::from(low)] != self.steps.len() {
                         let now = self.range[v];
                         let value = if low { now.lo } else { now.hi };
-                        if now.is_point() || !value.is_finite() {
+                        if now.is_point() || value.abs() >= EXACT_LIMIT {
                             break;
                         }
                         let Err(conflict) = self.suppose(v, value) else {
@@ -1101,6 +1150,11 @@ fn modulo(x: Range, y: Range) -> Option<Range> {
         return Some(Range::point(x.lo % y.lo));
     }
     let m = y.lo.abs();
+    // Without a multiple of `m` in between, remainders keep their order.
+    let ends = Range { lo: x.lo % m, hi: x.hi % m };
+    if !x.has_zero() && x.hi - x.lo <= m / 2.0 && ends.lo <= ends.hi {
+        return Some(ends);
+    }
     Some(Range { lo: if x.lo < 0.0 { -m } else { 0.0 }, hi: if x.hi > 0.0 { m } else { 0.0 } })
 }
 
@@ -1751,10 +1805,91 @@ mod tests {
             (12, "is_planar and (chromatic_number == 5 or chromatic_number == 6)", 118),
             (21, "is_strongly_regular and max_degree == 8", 174),
             (100, "is_cubic and girth == 12", 44),
+            (9, "num_spanning_trees == 2", 5),
+            (9, "albertson_index == 7", 6),
+            (10, "size == 28 and arboricity == 3", 28),
+            (6, "is_connected and size == 7 and num_spanning_trees > 100", 166),
+            (12, "num_c4 == 0 and first_zagreb_index == 176 and size == 22 and max_degree < 11", 167),
+            (8, "is_regular and is_asymmetric", 179),
+            (12, "is_cubic and num_distinct_eigenvalues == 12 and automorphism_group_order == 6", 180),
+            (10, "num_vertex_orbits == 1 and degree_span == 1", 181),
+            (12, "is_vertex_transitive and is_connected and max_degree == 5 and vertex_connectivity == 3", 182),
+            (10, "is_vertex_transitive and is_connected and max_matching_size == 4", 183),
+            (10, "num_edge_orbits == 1 and num_vertex_orbits == 2 and chromatic_number == 3 and min_degree == 2", 184),
+            (18, "is_cubic and is_edge_transitive and not is_vertex_transitive", 185),
+            (20, "is_distance_transitive and is_cubic and automorphism_group_order == 1200", 186),
+            (9, "is_interval and girth == 4", 196),
+            (9, "is_line_graph and num_claws == 2", 196),
         ] {
             let found = refute(n, &query(src)).unwrap_or_else(|| panic!("{src} on {n} vertices was not refused"));
             assert!(found.rows.contains(&row), "{src}: {found:?}");
             assert_eq!(found.conflicting[0], format!("n={n}"));
+        }
+    }
+
+    /// Values outside the range of a real, infinite, undefined or very large property are refused, and
+    /// the values that some graph has are not.
+    #[test]
+    fn ranges_of_special_properties_are_right() {
+        for (n, src) in [
+            (6, "assortativity < -1.5"),
+            (6, "is_regular and assortativity <= 1"),
+            (6, "is_bipartite and odd_girth <= 5"),
+            (6, "odd_girth == 4"),
+            (6, "transitivity > 1"),
+            (6, "average_degree == 2.5"),
+            (6, "coloring_number == 4 and degeneracy == 2"),
+            (6, "is_asymmetric and automorphism_group_order == 2"),
+            (6, "is_tree and num_spanning_trees == 3"),
+            (30, "is_complete and num_spanning_trees < 1e41"),
+        ] {
+            assert!(refute(n, &query(src)).is_some(), "{src} on {n} vertices was not refused");
+        }
+        for (n, src) in [
+            (6, "assortativity < -0.99 and is_tree"),
+            (6, "odd_girth > 100 and girth == 4"),
+            (6, "odd_girth - girth > 0"),
+            (7, "average_degree == 2.857142857142857"),
+            (6, "augmented_zagreb_index < 20 and num_components == 2"),
+            (6, "is_asymmetric and num_spanning_trees == 11"),
+            (30, "is_complete and num_spanning_trees > 1e41 and automorphism_group_order > 1e32"),
+            (30, "is_complete and automorphism_group_order % 7 == 1"),
+            (200, "is_complete and num_spanning_trees > 1e300 and automorphism_group_order > 1e300"),
+            (9, "is_vertex_transitive and is_edge_transitive and binding_number > 1"),
+        ] {
+            assert_eq!(refute(n, &query(src)), None, "{src}");
+        }
+    }
+
+    /// A computed 6 may be 5.999999999, whose remainder modulo 3 is near 3 instead of 0.
+    #[test]
+    fn remainders_of_rounded_values_are_not_trusted_at_a_jump() {
+        for src in ["adjacency_sum_sq % 3 > 2", "floor(spectral_radius) == 1", "laplacian_trace % 2 > 1"] {
+            assert_eq!(refute(6, &query(&format!("is_connected and is_regular and size == 6 and {src}"))), None, "{src}");
+        }
+        assert!(refute(6, &query("size == 6 and degree_sum % 3 > 0")).is_some());
+        assert!(refute(6, &query("size == 7 and adjacency_sum_sq % 3 > 2.1")).is_some());
+    }
+
+    /// Where a property has no value, a relation that uses it must be settled by the others, or it
+    /// could rule out values that the graph has.
+    #[test]
+    fn relations_ignore_undefined_properties() {
+        let active = vec![true; theory().rules.len()];
+        for g in graphs() {
+            let mut solver = Solver::new(g.n(), &[], &active, 0);
+            let values: Vec<Option<f64>> = (0..names().len()).map(|v| value(&g, v)).collect();
+            for (v, x) in values.iter().enumerate() {
+                solver.range[v] = x.map_or(Range::ALL, Range::point);
+            }
+            for r in &theory().rules {
+                let guarded = r.guards.iter().any(|(v, x)| values[*v] != Some(*x));
+                let undefined = r.vars.iter().filter(|v| values[**v].is_none()).count();
+                let Body::Formula(c) = &r.body else { continue };
+                if !guarded && undefined > 0 && undefined < r.vars.len() {
+                    assert_eq!(solver.truth(c), Some(true), "{:?} on {}", r.origin, crate::graph6::encode_graph6(&g));
+                }
+            }
         }
     }
 

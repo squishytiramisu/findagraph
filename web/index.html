@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Interactive graph synthesis, 121-property inspection, 69 graph families, and Lean 4 verified bounds for findagraph.">
+  <meta name="description" content="Interactive graph synthesis, property inspection, 69 graph families, and Lean 4 verified bounds for findagraph.">
   <title>findagraph</title>
   <link rel="stylesheet" href="./styles.css?v=2">
 </head>
@@ -60,6 +60,8 @@
       </button>
     </div>
   </header>
+
+  <p id="engine-error" class="engine-error" role="alert" hidden>The findagraph engine (<code>findagraph.wasm</code>) did not load, so properties and searches are not available. Reload the page to try again.</p>
 
   <main id="main-workbench" class="app-main">
     <!-- 3-Pane Workbench (shared by Synthesize & Inspect views) -->
@@ -163,19 +165,16 @@
               <ul id="active-formulas-list" class="pill-list" aria-label="Active formula constraints"></ul>
             </div>
 
-            <!-- Searchable 121-Property Constraint Builder -->
+            <!-- Searchable Property Constraint Builder -->
             <div class="sub-box prop-constraint-box">
               <div class="sub-box-head">
                 <span class="sub-box-title">Property Constraint</span>
                 <select id="prop-constraint-cat" class="select-micro" aria-label="Filter properties by category">
-                  <option value="all">All 121</option>
-                  <option value="structural">Structural (51)</option>
-                  <option value="spectral_chem">Spectral &amp; Chem (36)</option>
-                  <option value="hard">Hard (34)</option>
+                  <option value="all">All</option>
                 </select>
               </div>
               <label class="sr-only" for="prop-constraint-search">Search properties</label>
-              <input id="prop-constraint-search" type="search" class="input-compact" placeholder="Search 121 properties…">
+              <input id="prop-constraint-search" type="search" class="input-compact" placeholder="Search properties…">
               <label class="sr-only" for="prop-constraint-picker">Select property</label>
               <select id="prop-constraint-picker" class="select-field"></select>
               <div class="constraint-add-row">
@@ -211,41 +210,8 @@
                     <input id="solver-restarts" type="number" min="1" max="50" step="1" value="3" class="input-num">
                   </div>
                   <div class="field-stack">
-                    <label for="solver-temp-start" class="field-label">Temp start</label>
-                    <input id="solver-temp-start" type="number" min="0.01" max="50" step="any" value="2.0" class="input-num">
-                  </div>
-                  <div class="field-stack">
-                    <label for="solver-temp-end" class="field-label">Temp end</label>
-                    <input id="solver-temp-end" type="number" min="0.0001" max="10" step="any" value="0.02" class="input-num">
-                  </div>
-                  <div class="field-stack">
-                    <label for="solver-cooling" class="field-label">Cooling</label>
-                    <input id="solver-cooling" type="number" min="0.8" max="0.99999" step="any" value="0.998" class="input-num">
-                  </div>
-                  <div class="field-stack">
-                    <label for="solver-target-energy" class="field-label">Target E</label>
-                    <input id="solver-target-energy" type="number" min="0" max="100" step="0.01" value="0" class="input-num">
-                  </div>
-                  <div class="field-stack">
                     <label for="solver-seed" class="field-label">Seed</label>
                     <input id="solver-seed" type="number" min="0" max="999999" step="1" value="42" class="input-num">
-                  </div>
-                </div>
-                <div class="move-weights">
-                  <span class="sub-box-title">Move weights</span>
-                  <div class="field-grid-3">
-                    <div class="field-stack">
-                      <label for="solver-move-2switch" class="field-label">2-sw</label>
-                      <input id="solver-move-2switch" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
-                    </div>
-                    <div class="field-stack">
-                      <label for="solver-move-flip" class="field-label">flip</label>
-                      <input id="solver-move-flip" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
-                    </div>
-                    <div class="field-stack">
-                      <label for="solver-move-relocate" class="field-label">reloc</label>
-                      <input id="solver-move-relocate" type="number" min="0" max="10" step="0.5" value="1" class="input-num">
-                    </div>
                   </div>
                 </div>
               </div>
@@ -441,7 +407,7 @@
         </div>
 
         <div class="inspector-panels">
-          <!-- Tab 1: Properties (Summary + Certificate + Full 121-Property Registry) -->
+          <!-- Tab 1: Properties (Summary + Certificate + Full Property Registry) -->
           <div role="tabpanel" id="tabpanel-properties" aria-labelledby="tab-properties" class="tab-panel" tabindex="0">
             <div class="panel-inner">
               <div class="sub-section">
@@ -464,17 +430,14 @@
               <div class="sub-section">
                 <div class="section-head">
                   <h3 class="sub-title">All Properties</h3>
-                  <span id="props-count" class="mono tabular cert-summary">121 / 121</span>
+                  <span id="props-count" class="mono tabular cert-summary">—</span>
                 </div>
                 <div class="props-filter-bar">
-                  <label class="sr-only" for="props-search">Filter 121 properties</label>
-                  <input id="props-search" type="search" class="input-compact" placeholder="Filter 121 properties…">
+                  <label class="sr-only" for="props-search">Filter properties</label>
+                  <input id="props-search" type="search" class="input-compact" placeholder="Filter properties…">
                   <label class="sr-only" for="props-cat-filter">Category filter</label>
                   <select id="props-cat-filter" class="select-micro">
                     <option value="all">All</option>
-                    <option value="structural">Structural</option>
-                    <option value="spectral_chem">Spectral &amp; Chem</option>
-                    <option value="hard">Hard</option>
                     <option value="failing">Failing</option>
                   </select>
                 </div>

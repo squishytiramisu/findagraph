@@ -351,7 +351,7 @@ mod tests {
         bg127.add_edge(0, 64);
         bg127.add_edge(63, 64);
         let dg127 = DynGraph::from_bitgraph(&bg127);
-        assert_eq!(dg127.total_triangles(), bg127.total_triangles());
+        assert_eq!(dg127.total_triangles() as u64, bg127.total_triangles());
         assert_eq!(dg127.to_bitgraph().unwrap(), bg127);
 
         let empty_dg = DynGraph::empty(0);

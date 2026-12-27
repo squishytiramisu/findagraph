@@ -1,8 +1,10 @@
 /**
- * Page-side handle for `props_worker.js`. Spreads the properties of one graph over a few workers.
- * An evaluation cannot be interrupted from inside, so one that exceeds its time limit has its
- * worker terminated and replaced.
+ * Page-side handle for `props_worker.js`. Spreads the properties of one graph over a few workers,
+ * which stay alive between graphs. An evaluation cannot be interrupted from inside, so one that
+ * exceeds its time limit has its worker terminated and replaced.
  */
+
+import { getWasmModule } from './wasm_bridge.js';
 
 /** Jobs that return a list of eigenvalues instead of a property value. */
 export const SPECTRUM_JOBS = Object.freeze({
@@ -14,105 +16,181 @@ const POOL_SIZE = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) -
 const TIME_LIMIT_MS = 3000;
 const SPECTRUM_TIME_LIMIT_MS = 10000;
 
+/** How long a worker may take to finish its last evaluation once the page shows another graph. */
+const OUTDATED_LIMIT_MS = 50;
+
+/**
+ * Jobs sent to a worker at once. Most take microseconds on a small graph, much less than waiting
+ * for a reply to each.
+ */
+const BATCH_SIZE = 16;
+
+/** Once a worker has been silent for this long, the jobs behind its current one go elsewhere. */
+const BATCH_PATIENCE_MS = 25;
+
+/** Workers are not kept after graphs this large, because WASM memory never shrinks. */
+const MAX_KEPT_GRAPH6 = 100000;
+
 const timeLimit = (job) =>
   Object.values(SPECTRUM_JOBS).includes(job) ? SPECTRUM_TIME_LIMIT_MS : TIME_LIMIT_MS;
 
 /**
- * Evaluate `jobs` (property ids and `SPECTRUM_JOBS`) on a graph, in order.
+ * The workers. `run` is the evaluation whose graph the worker holds, `busy` is whether it still has
+ * to report that it is idle, `tasks` is what it has been asked and not yet answered (empty while
+ * loading) and `timer` limits how long it may stay silent.
+ */
+const slots = new Set();
+
+/** The evaluation in progress: `{ graph6, queue, onResult, onUnavailable }`. */
+let current = null;
+
+/**
+ * Evaluate `jobs` (property ids and `SPECTRUM_JOBS`) on a graph, in order, instead of whatever was
+ * being evaluated before. The engine must have started on the page.
  *
- * `onResult(job, status, value)` gets status 'done', 'slow' (time limit reached) or 'failed'.
- * `onUnavailable(error)` is called at most once, if the WASM engine cannot run in a worker; no
- * further results follow. Returns `{ cancel(), retry(job) }`, where `retry` has no time limit.
+ * `onResult(job, status, value)` gets status 'done', 'slow' (time limit reached) or 'failed'. It
+ * can be called twice for a job, with the same value.
+ * `onUnavailable(error)` is called at most once, if the engine cannot run in a worker; no further
+ * results follow. Returns `{ retry(job) }`, which evaluates a job without a time limit.
  */
 export function evaluateInBackground(graph6, jobs, { onResult, onUnavailable }) {
   const queue = jobs.map((job) => ({ job, limit: timeLimit(job) }));
-  const slots = new Set();
-  let cancelled = false;
-
-  function cancel() {
-    cancelled = true;
-    for (const slot of slots) release(slot);
+  const run = { graph6, queue, onResult, onUnavailable };
+  for (const slot of slots) {
+    // One that is already outdated keeps its deadline, so that quick edits do not postpone it.
+    // Loading a graph has no deadline, so that quick edits do not keep restarting new workers.
+    if (slot.tasks.length > 0 && slot.run === current) setLimit(slot, OUTDATED_LIMIT_MS);
   }
-
-  function release(slot) {
-    clearTimeout(slot.timer);
-    slot.worker.terminate();
-    slots.delete(slot);
-  }
-
-  function finish(slot, status, value) {
-    clearTimeout(slot.timer);
-    const { job } = slot.task;
-    slot.task = null;
-    onResult(job, status, value);
-  }
-
-  function runNext(slot) {
-    const task = queue.shift();
-    if (!task) {
-      release(slot);
-      return;
-    }
-    slot.task = task;
-    if (task.limit !== Infinity) {
-      slot.timer = setTimeout(() => {
-        release(slot);
-        finish(slot, 'slow');
-        fillPool();
-      }, task.limit);
-    }
-    slot.worker.postMessage({ type: 'eval', job: task.job });
-  }
-
-  function unavailable(error) {
-    if (cancelled) return;
-    cancel();
-    onUnavailable(error);
-  }
-
-  function addSlot() {
-    let worker;
-    try {
-      worker = new Worker(new URL('./props_worker.js', import.meta.url), { type: 'module' });
-    } catch (ex) {
-      unavailable(ex instanceof Error ? ex.message : String(ex));
-      return;
-    }
-    const slot = { worker, task: null, timer: 0 };
-    slots.add(slot);
-    worker.onmessage = ({ data }) => {
-      if (!slots.has(slot)) return;
-      if (data.type === 'value') {
-        finish(slot, 'done', data.value);
-        if (!cancelled) runNext(slot);
-      } else if (data.type === 'loaded') {
-        runNext(slot);
-      } else if (slot.task) {
-        // A trapped WASM instance is not safe to reuse.
-        release(slot);
-        finish(slot, 'failed');
-        fillPool();
-      } else {
-        unavailable(data.error);
-      }
-    };
-    worker.onerror = (e) => {
-      if (slots.has(slot)) unavailable(e.message || 'worker failed to load');
-    };
-    worker.postMessage({ type: 'load', graph6 });
-  }
-
-  function fillPool() {
-    const target = Math.min(POOL_SIZE, slots.size + queue.length);
-    while (!cancelled && slots.size < target) addSlot();
-  }
-
-  function retry(job) {
-    queue.unshift({ job, limit: Infinity });
-    // Retries wait for a free worker unless every worker is itself on an unlimited retry.
-    if (slots.size < POOL_SIZE || [...slots].every((slot) => slot.task?.limit === Infinity)) addSlot();
-  }
-
+  current = run;
   fillPool();
-  return { cancel, retry };
+
+  return {
+    retry(job) {
+      if (run !== current) return;
+      queue.unshift({ job, limit: Infinity });
+      fillPool();
+      // Retries wait for a free worker unless every worker is itself on an unlimited retry.
+      if (queue.length > 0 && [...slots].every((slot) => slot.tasks[0]?.limit === Infinity)) addSlot();
+    },
+  };
+}
+
+function release(slot) {
+  clearTimeout(slot.timer);
+  slot.worker.terminate();
+  slots.delete(slot);
+}
+
+/** Replace the worker if it stays silent for `ms`. */
+function setLimit(slot, ms) {
+  clearTimeout(slot.timer);
+  if (ms === Infinity) return;
+  slot.timer = setTimeout(() => {
+    release(slot);
+    settleFirst(slot, 'slow');
+    fillPool();
+  }, ms);
+}
+
+/** Give up on the task that the worker is at, and return those behind it to the queue. */
+function settleFirst(slot, status) {
+  if (slot.run !== current) return;
+  const [first, ...rest] = slot.tasks;
+  slot.tasks = [];
+  current.queue.unshift(...rest);
+  if (first) current.onResult(first.job, status);
+}
+
+/** Time the task that the worker is at. */
+function watch(slot) {
+  const limit = slot.tasks[0]?.limit ?? TIME_LIMIT_MS;
+  if (slot.tasks.length < 2) {
+    setLimit(slot, limit);
+    return;
+  }
+  clearTimeout(slot.timer);
+  slot.timer = setTimeout(() => {
+    current.queue.unshift(...slot.tasks.splice(1));
+    setLimit(slot, limit - BATCH_PATIENCE_MS);
+    fillPool();
+  }, BATCH_PATIENCE_MS);
+}
+
+function post(slot, message) {
+  slot.busy = true;
+  slot.worker.postMessage(message);
+}
+
+/** Give an idle worker its next piece of work, if there is any. */
+function runNext(slot) {
+  const { graph6, queue } = current;
+  if (queue.length === 0) {
+    if (slots.size > POOL_SIZE || graph6.length > MAX_KEPT_GRAPH6) release(slot);
+    return;
+  }
+  if (slot.run !== current) {
+    slot.run = current;
+    post(slot, { type: 'load', graph6 });
+    return;
+  }
+  // Only jobs with the usual limit share a request.
+  const others = queue.findIndex((task) => task.limit !== TIME_LIMIT_MS);
+  const usual = others === -1 ? queue.length : others;
+  slot.tasks = queue.splice(0, Math.max(1, Math.min(BATCH_SIZE, usual)));
+  post(slot, { type: 'eval', jobs: slot.tasks.map((task) => task.job) });
+  watch(slot);
+}
+
+function unavailable(error) {
+  for (const slot of slots) release(slot);
+  current.queue.length = 0;
+  current.onUnavailable(error);
+}
+
+function onReply(slot, data) {
+  if (!slots.has(slot)) return;
+  const upToDate = slot.run === current;
+  if (data.type === 'value') {
+    if (!upToDate) return;
+    slot.tasks = slot.tasks.filter((task) => task.job !== data.job);
+    // It may have been returned to the queue just before this reply arrived.
+    const queued = current.queue.findIndex((task) => task.job === data.job);
+    if (queued !== -1) current.queue.splice(queued, 1);
+    watch(slot);
+    current.onResult(data.job, 'done', data.value);
+    return;
+  }
+  clearTimeout(slot.timer);
+  slot.busy = false;
+  if (data.type === 'unavailable') {
+    unavailable(data.error);
+    return;
+  }
+  if (data.type === 'failed') {
+    // A trapped WASM instance is not safe to reuse.
+    release(slot);
+    settleFirst(slot, 'failed');
+  } else {
+    if (upToDate) current.queue.unshift(...slot.tasks);
+    slot.tasks = [];
+  }
+  fillPool();
+}
+
+function addSlot() {
+  const worker = new Worker(new URL('./props_worker.js', import.meta.url), { type: 'module' });
+  const slot = { worker, run: null, busy: false, tasks: [], timer: 0 };
+  slots.add(slot);
+  worker.onmessage = ({ data }) => onReply(slot, data);
+  worker.onerror = (e) => {
+    if (slots.has(slot)) unavailable(e.message || 'worker failed to load');
+  };
+  worker.postMessage({ type: 'init', module: getWasmModule() });
+  runNext(slot);
+}
+
+function fillPool() {
+  for (const slot of slots) if (!slot.busy) runNext(slot);
+  const target = Math.min(POOL_SIZE, slots.size + current.queue.length);
+  while (slots.size < target) addSlot();
 }

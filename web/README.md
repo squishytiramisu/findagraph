@@ -1,6 +1,8 @@
 # findagraph web workbench
 
-Zero-dependency, client-side graph workbench for GitHub Pages. Loads the Petersen graph by default and runs invariant computation, eigensolvers, `graph6` import/export, and constraint-driven synthesis directly in the browser.
+Zero-dependency, client-side graph workbench for GitHub Pages. Loads the Petersen graph by default.
+
+The page is a thin client of the Rust engine, compiled to `findagraph.wasm`: the list of properties with their descriptions, every property value and spectrum, the searches, and the impossibility proofs all come from it. JavaScript draws the graph, builds the example families, reads and writes `graph6`, and compares the engine's values with the constraints. Without the engine, the page says that it did not load and only draws. Add a property in Rust (`src/registry.rs`, `src/property_info.rs`) and it appears here after a rebuild.
 
 ## Local preview
 
@@ -22,15 +24,21 @@ npx serve web
 
 The WASM solver runs in a module worker (`synth_worker.js`, driven by `synth_client.js`), so the page stays responsive during long searches. **Stop** terminates the worker and keeps the graph already on the canvas, because the solver only returns a graph when it finishes. If the worker cannot start, the search falls back to the page's main thread.
 
+## Properties
+
+Whatever the size of the graph, properties are computed by up to three module workers (`props_worker.js`, driven by `props_client.js`), which stay alive between graphs. Values appear as they finish, and those that the certificate needs come first. A property that takes more than 3 seconds is stopped and marked **slow ↻**; click it to compute it without a time limit.
+
+While a graph is edited, the property list keeps the previous values until the new ones arrive, for a fraction of a second at most. The certificate never does: it shows **?** until a value for the current graph is known.
+
 ## Large graphs
 
-The page accepts graphs of up to 16,000 vertices, the limit of the Rust engine. Above 24 vertices, properties are computed by a few module workers (`props_worker.js`, driven by `props_client.js`) and appear as they finish. A property that takes more than 3 seconds is stopped and marked **slow ↻**; click it to compute it without a time limit.
-
-- Without the WASM engine, graphs are limited to 64 vertices.
+- The page accepts graphs of up to 16,000 vertices, the limit of the Rust engine.
 - At most 60,000 edges are drawn. The title shows how many when some are left out.
 - Permalinks work up to roughly 1,000 vertices. Copy the `graph6` text for larger graphs.
 
-After changing Rust code, rebuild the engine from the repository root:
+## Rebuilding the engine
+
+After changing Rust code, run this from the repository root:
 
 ```sh
 cargo build --release --lib --target wasm32-unknown-unknown
