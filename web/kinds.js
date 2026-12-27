@@ -33,7 +33,7 @@ const NEGATIVE = '#b42318';
 const PALETTE = ['#0072b2', '#d55e00', '#00805f', '#b0578f', '#3d3d3a', '#2f9bd6', '#a87900', '#7a4fb5'];
 
 /** More lines than this make the page slow and the drawing black. */
-const MAX_DRAWN = 5000;
+const MAX_DRAWN = 30000;
 
 /** Space around the drawing, and the longest that a line of length 1 is drawn. */
 const MARGIN = 52;

@@ -63,6 +63,7 @@ export function attachSuggestions(field, getWords, takesConstructions) {
   let shown = [];
   let active = -1;
   let word = '';
+  let caret = 0;
 
   const close = () => {
     list.hidden = true;
@@ -99,6 +100,7 @@ export function attachSuggestions(field, getWords, takesConstructions) {
     }
     const found = matches(field.value.slice(0, field.selectionStart), words, takesConstructions());
     word = found.word;
+    caret = field.selectionStart;
     shown = found.items.slice(0, MAX_SHOWN);
     list.replaceChildren(
       ...shown.map((item, i) => {
@@ -125,6 +127,12 @@ export function attachSuggestions(field, getWords, takesConstructions) {
 
   field.addEventListener('input', update);
   field.addEventListener('blur', close);
+  // The suggestions belong to the word before the caret.
+  for (const type of ['keyup', 'pointerup']) {
+    field.addEventListener(type, () => {
+      if (!list.hidden && field.selectionStart !== caret) close();
+    });
+  }
   field.addEventListener('keydown', (e) => {
     if (list.hidden) return;
     if (e.key === 'ArrowDown') setActive((active + 1) % shown.length);

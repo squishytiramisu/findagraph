@@ -7,13 +7,15 @@ use findagraph::cospectral::smallest_cospectral_connected_pair;
 use findagraph::bits::Bits;
 use findagraph::cat::kind_search::{find_structure, KindQuery};
 use findagraph::cat::structure::{Kind, Structure};
-use findagraph::cat::{listed_name, parameters, resolve_for};
+use findagraph::cat::functor::FUNCTORS;
+use findagraph::cat::parameter::{Applied, Value};
+use findagraph::cat::{evaluate, listed_name, parameters, resolve_for};
 use findagraph::formula::{parse_formula_for, FormulaConstraint, Subject};
 use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
 use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
 use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
-use findagraph::registry::{all_properties, eval_bool, eval_num, list_by_category, PropertyKind};
+use findagraph::registry::{all_properties, list_by_category, PropertyKind};
 use findagraph::schema::Spec;
 use findagraph::search::solve;
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
@@ -115,14 +117,22 @@ fn inject_n_if_missing(raw_query: &str, n: usize) -> String {
 fn run_eval<B: Bits>(graph6: &str, raw_props: &str) {
     let g: Graph<B> =
         decode_graph6(graph6).unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
-    for prop in raw_props.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(v) = eval_num(&g, prop) {
-            println!("{prop} = {v}");
-        } else if let Some(b) = eval_bool(&g, prop) {
-            println!("{prop} = {b}");
-        } else {
-            usage_error(&format!("unknown or unsupported property '{prop}'"));
-        }
+    print_values(&Structure::from_graph(&g), raw_props);
+}
+
+/// Print the value of every property in the list.
+fn print_values(s: &Structure, raw_props: &str) {
+    for prop in split_props(raw_props) {
+        let (name, kind) = resolve_for(s.kind, prop).unwrap_or_else(|e| usage_error(&e));
+        let value = match kind {
+            PropertyKind::Numeric => s.num(&name).map(|x| x.to_string()),
+            PropertyKind::Boolean => s.flag(&name).map(|b| b.to_string()),
+        };
+        let value = value.unwrap_or_else(|| {
+            let too_large = Applied::parse(&name).is_ok_and(|a| evaluate(s, &a) == Some(Value::TooLarge));
+            if too_large { "too large to compute" } else { "undefined" }.to_string()
+        });
+        println!("{prop} = {value}");
     }
 }
 
@@ -140,14 +150,7 @@ fn split_props(raw: &str) -> Vec<&str> {
 
 fn run_structure(text: &str, raw_props: &str) {
     let s = Structure::parse(text).unwrap_or_else(|e| usage_error(&format!("invalid structure: {e}")));
-    for prop in split_props(raw_props) {
-        let (name, kind) = resolve_for(s.kind, prop).unwrap_or_else(|e| usage_error(&e));
-        let value = match kind {
-            PropertyKind::Numeric => s.num(&name).map(|x| x.to_string()),
-            PropertyKind::Boolean => s.flag(&name).map(|b| b.to_string()),
-        };
-        println!("{prop} = {}", value.as_deref().unwrap_or("undefined"));
-    }
+    print_values(&s, raw_props);
 }
 
 fn run_find_kind(args: &[String]) {
@@ -272,6 +275,11 @@ fn run() {
             }
         }
         println!("Total: {} properties", all_properties().len());
+        println!();
+        println!("Constructions, for use inside a property, as in chromatic_number(line(G)):");
+        for (name, _, description) in FUNCTORS {
+            println!("  {name}(G): {description}");
+        }
         println!();
         println!("Other kinds of graphs (--structure, --find-kind). Properties above apply to their simple graph.");
         for kind in Kind::ALL.into_iter().filter(|&k| k != Kind::Simple) {

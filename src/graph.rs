@@ -36,6 +36,12 @@ impl<B: Bits> Graph<B> {
         }
     }
 
+    /// The graph with these neighbor bitsets, which must be symmetric and without loops.
+    pub fn from_rows(adj: Vec<B>) -> Self {
+        let ends: usize = adj.iter().map(|row| row.count_ones() as usize).sum();
+        Self { n: adj.len(), edges: ends / 2, adj }
+    }
+
     #[inline]
     pub fn n(&self) -> usize {
         self.n

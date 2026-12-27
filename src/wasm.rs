@@ -12,7 +12,7 @@ use crate::adaptive::{
     ExactDiameterConstraint, MaxDegreeConstraint, MinGirthConstraint, TriangleFreeConstraint,
 };
 use crate::builders::{regular_circulant, Rng};
-use crate::cat::functor::FUNCTORS;
+use crate::cat::functor::{complement, square, Functor, FUNCTORS};
 use crate::cat::parameter::{Accepts, Applied, Cost, Parameter, Value};
 use crate::cat::structure::{Kind, Structure};
 use crate::cat::{evaluate_graph, find, listed_name, parameters};
@@ -99,10 +99,6 @@ pub(crate) fn json_list(items: impl Iterator<Item = String>) -> String {
     format!("[{}]", items.collect::<Vec<_>>().join(","))
 }
 
-/// Properties whose value can be infinite by definition. Others that are infinite have a finite
-/// value past the range of an `f64`.
-const CAN_BE_INFINITE: [&str; 3] = ["girth", "odd_girth", "kirchhoff_index"];
-
 /// JSON for the value of a numeric property: a number, or one of the strings `infinity`,
 /// `overflow` and `-overflow`, which JSON numbers cannot express.
 fn json_property_num(name: &str, x: f64) -> String {
@@ -110,7 +106,7 @@ fn json_property_num(name: &str, x: f64) -> String {
     match x {
         _ if x.is_finite() => x.to_string(),
         _ if x.is_nan() => "null".to_string(),
-        _ if CAN_BE_INFINITE.contains(&base) => "\"infinity\"".to_string(),
+        _ if crate::formula::CAN_BE_INFINITE.contains(&base) => "\"infinity\"".to_string(),
         _ if x > 0.0 => "\"overflow\"".to_string(),
         _ => "\"-overflow\"".to_string(),
     }
@@ -628,6 +624,15 @@ pub unsafe extern "C" fn wasm_apply_construction(ptr: *const u8, len: usize) -> 
         let functor = FUNCTORS.iter().find(|f| f.0 == name).ok_or_else(|| format!("unknown construction '{name}'"))?.1;
         let n = graph6_vertex_count(g6)?;
         check_vertex_count(n)?;
+        // These two keep the vertices, and rows of bits hold any number of edges.
+        let same_vertices = with_row_type!(n, B => match functor {
+            Functor::Complement => Some(encode_graph6(&complement(&decode_graph6::<B>(g6)?))),
+            Functor::Square => Some(encode_graph6(&square(&decode_graph6::<B>(g6)?))),
+            _ => None,
+        });
+        if let Some(g6) = same_vertices {
+            return Ok(format!("{{\"ok\":true,\"graph6\":{}}}", json_str(&g6)));
+        }
         let g = with_row_type!(n, B => Structure::from_graph(&decode_graph6::<B>(g6)?));
         let h = functor.apply(&g).ok_or_else(|| format!("{name}(G) has too many edges to build"))?;
         check_vertex_count(h.n).map_err(|e| format!("{name}(G): {e}"))?;
@@ -644,7 +649,7 @@ pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
         return 0;
     };
     with_loaded(|g| {
-        let (name, _) = crate::formula::resolve_for(g.kind(), name)?;
+        let (name, _) = crate::cat::resolve_for(g.kind(), name)?;
         Ok(format!("{{\"ok\":true,\"value\":{}}}", g.property_json(&name)))
     })
 }
@@ -1223,7 +1228,7 @@ mod tests {
         assert_eq!(eval("signed\nis_balanced\nis_balanced=true"), yes);
         assert!(eval("simple\nsize >= 9\nsize=7").ends_with("\"value\":false,\"penalty\":2}"));
         assert!(eval("simple\nsize / 2\nsize=7").contains("\"type\":\"num\",\"value\":3.5"));
-        assert!(eval("simple\nnum_cycles(5)\nnum_cycles(5)=overflow").contains("\"value\":\"infinity\""));
+        assert!(eval("simple\nnum_cycles(5) == size\nnum_cycles(5)=overflow\nsize=3").contains("too large to compare"));
         assert!(eval("simple\ndiameter < 3\ndiameter=null").contains("\"unknown\":false,\"error\":\"property 'diameter' is undefined"));
         for (value, text) in [("pending", "Waiting"), ("slow", "time limit"), ("too large", "too large to compute")] {
             let json = eval(&format!("simple\ntreewidth < 3\ntreewidth={value}"));
@@ -1241,12 +1246,15 @@ mod tests {
         assert!(call(wasm_apply_construction, &format!("root\n{c5}")).1.contains("unknown construction"));
         let big = encode_graph6(&regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap());
         assert!(call(wasm_apply_construction, &format!("total\n{big}")).1.contains("total(G)"));
+        // The complement of a large sparse graph has many edges, but it is only a matrix of bits.
+        assert!(call(wasm_apply_construction, &format!("complement\n{big}")).1.starts_with("{\"ok\":true"));
     }
 
     #[test]
     fn values_that_are_too_large_are_not_undefined() {
         let g = regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap();
         assert_eq!(g.property_json("size(total(G))"), "\"too large\"");
+        let g = regular_circulant::<u128>(60, 2).unwrap();
         assert_eq!(g.property_json("diameter(cone(G))"), "2");
         assert_eq!(crate::graph::BitGraph::empty(3).property_json("diameter(prism(G))"), "null");
         assert_eq!(crate::graph::BitGraph::empty(3).property_json("girth"), "\"infinity\"");

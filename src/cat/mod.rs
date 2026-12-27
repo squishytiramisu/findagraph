@@ -94,9 +94,12 @@ pub fn is_name(kind: Kind, name: &str) -> bool {
     find(kind, name).is_some() || find(Kind::Simple, name).is_some() || module_properties().any(|p| p == name)
 }
 
-/// Look up a property of a kind of graph other than simple: one of its own, or any property of
-/// simple graphs, which then applies to the underlying simple graph.
+/// Look up a property of a kind of graph: one of its own, or any property of simple graphs, which
+/// then applies to the underlying simple graph.
 pub fn resolve_for(kind: Kind, name: &str) -> Result<(String, PropertyKind), String> {
+    if kind == Kind::Simple {
+        return resolve(name);
+    }
     let applied = Applied::parse(name)?;
     let Some(p) = find(kind, &applied.base) else {
         return resolve(name).map_err(|e| format!("{e} for {} graphs", kind.name()));

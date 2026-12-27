@@ -1,5 +1,7 @@
 //! Keeps `docs/graph-parameters.md` parseable and in step with the property registry.
 
+use findagraph::cat::structure::Kind;
+use findagraph::cat::{self, listed_name};
 use findagraph::registry::{all_properties, property_kind, PropertyKind};
 use std::collections::HashSet;
 
@@ -56,7 +58,7 @@ fn rows_are_well_formed() {
         assert!(ids.insert(row[1]), "duplicate id: {}", row[1]);
         assert!(["bool", "int", "real", "seq", "poly"].contains(&row[4]), "value: {row:?}");
         assert!(["P", "GI", "NP-hard", "#P-hard", "?"].contains(&row[5]), "cost: {row:?}");
-        assert!(["query", "view", "-"].contains(&row[6]), "app: {row:?}");
+        assert!(["query", "-"].contains(&row[6]), "app: {row:?}");
         assert_eq!(row[6] == "query", row[7] != "-", "app and engine disagree: {row:?}");
         for key in row[8].split(", ") {
             assert!(keys.contains(key), "{} cites unknown reference '{key}'", row[1]);
@@ -68,37 +70,67 @@ fn rows_are_well_formed() {
     }
 }
 
+/// The kind of graph that a row is about.
+fn kind_of(row: &[&str]) -> Kind {
+    let first = row[1].split('_').next().unwrap();
+    [Kind::Directed, Kind::Weighted, Kind::Signed, Kind::Colored, Kind::Multi, Kind::Hyper, Kind::Temporal]
+        .into_iter()
+        .find(|k| k.name().replace('-', "") == first && row[0].parse::<usize>().unwrap() > 242)
+        .unwrap_or(Kind::Simple)
+}
+
 #[test]
 fn every_registered_property_is_listed_once_with_the_right_type() {
     let mut listed = HashSet::new();
     for row in catalog() {
+        let kind = kind_of(&row);
         for name in engine_names(&row) {
-            let kind = property_kind(name)
-                .unwrap_or_else(|| panic!("{} names unregistered property '{name}'", row[1]));
-            assert_eq!(kind == PropertyKind::Boolean, row[4] == "bool", "type of '{name}'");
-            assert!(listed.insert(name), "'{name}' is listed twice");
+            let boolean = if kind == Kind::Simple {
+                property_kind(name).map(|k| k == PropertyKind::Boolean)
+            } else {
+                cat::find(kind, name).map(|p| p.boolean)
+            };
+            let boolean = boolean.unwrap_or_else(|| panic!("{} names unregistered property '{name}'", row[1]));
+            // Sequences and polynomials are read through several properties, and a yes-or-no
+            // question may accompany a number, but a class is never a number.
+            assert!(boolean || row[4] != "bool", "type of '{name}'");
+            assert!(listed.insert((kind, name.to_string())), "'{name}' is listed twice");
         }
     }
     for name in all_properties() {
-        assert!(listed.contains(name), "'{name}' is missing from docs/graph-parameters.md");
+        assert!(listed.contains(&(Kind::Simple, name.to_string())), "'{name}' is missing from docs/graph-parameters.md");
+    }
+    for p in cat::parameters().filter(|p| p.kind != Kind::Simple && p.name != "size") {
+        assert!(listed.contains(&(p.kind, listed_name(p))), "'{}' is missing from docs/graph-parameters.md", p.name);
+    }
+}
+
+#[test]
+fn numbers_in_the_engine_match_the_catalog() {
+    let rows = catalog();
+    for p in cat::parameters().filter(|p| p.name != "size") {
+        let row = rows.iter().find(|r| r[0] == p.number.to_string()).unwrap_or_else(|| panic!("no row {}", p.number));
+        assert!(engine_names(row).contains(&listed_name(p).as_str()), "{} is not in row {}", p.name, p.number);
+        assert_eq!(kind_of(row), p.kind, "kind of {}", p.name);
     }
 }
 
 #[test]
 fn stated_totals_match_the_tables() {
     let all = catalog();
-    let richer = rows(section("### A16", Some("## Appendix B")), "| # |").len();
-    let computed = all.iter().filter(|r| !engine_names(r).is_empty()).count();
-    let shown = all.iter().filter(|r| r[6] == "view").count();
+    let (richer, simple): (Vec<_>, Vec<_>) = all.iter().partition(|r| kind_of(r) != Kind::Simple);
+    let computed = |rows: &[&Vec<&str>]| rows.iter().filter(|r| r[6] == "query").count();
     let totals = format!(
-        "The catalog has {} parameters: {} for simple graphs and {richer} for richer ones. \
-         The web app supports {} of them, all for simple graphs: {computed} can be searched for and \
-         are shown for any graph, through {} registered names (a few names are the same parameter), \
-         and {shown} more are only shown. The command line supports the same {computed}.",
+        "The catalog has {} parameters. The engine computes {} of them, and all of these work in \
+         formulas, searches, the command line and the web app: {} of {} for simple graphs, through {} \
+         registered names, and {} of {} for richer ones.",
         all.len(),
-        all.len() - richer,
-        computed + shown,
+        computed(&simple) + computed(&richer),
+        computed(&simple),
+        simple.len(),
         all_properties().len(),
+        computed(&richer),
+        richer.len(),
     );
     assert!(DOC.contains(&totals), "section 4 should say: {totals}");
 }

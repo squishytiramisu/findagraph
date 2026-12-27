@@ -559,3 +559,21 @@ fn command_line_evaluates_and_searches() {
     let (ok, out, _) = run(&["--list-props"]);
     assert!(ok && out.contains("[hypergraph] (7)\n") && out.contains("  frustration_index\n"), "{out}");
 }
+
+#[test]
+fn command_line_splits_properties_with_arguments() {
+    let out = Command::new(env!("CARGO_BIN_EXE_findagraph"))
+        .args(["--eval", "Dhc", "tutte(1,1),num_colorings(line(G),3),assortativity"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text, "tutte(1,1) = 5\nnum_colorings(line(G),3) = 30\nassortativity = undefined\n");
+}
+
+#[test]
+fn search_approaches_large_weights() {
+    let formula = parse_formula_for(Kind::Weighted, "min_spanning_tree_weight == 300000000").unwrap();
+    let mut query = KindQuery::new(Kind::Weighted, 6, formula);
+    query.labels = (1, 100_000_000);
+    assert!(find_structure(&query).found);
+}

@@ -10,7 +10,7 @@ use super::parameter::Cost;
 use super::structure::{Cell, Kind, Structure};
 use super::{find, is_costly};
 use crate::builders::Rng;
-use crate::formula::{eval_formula, format_bool_expr, penalty_formula, BoolExpr, CmpOp, NumExpr, Subject};
+use crate::formula::{eval_formula, format_bool_expr, penalty_formula, BoolExpr, CmpOp, NumExpr, Subject, FAR};
 use crate::schema::Certificate;
 
 /// What to look for.
@@ -118,9 +118,10 @@ const TOWARDS_DEFINED: &[(Kind, &str, Distance)] = &[
 /// Up to this many vertices, NP-hard parameters are quick enough for every step of a search.
 const GUIDE_EXACTLY: usize = 12;
 /// Most cells that a query can require.
-const MAX_CELLS: usize = 20_000;
-/// Added to the penalty of a condition that uses an undefined value.
-const UNDEFINED: f64 = 50.0;
+const MAX_CELLS: usize = 1_000_000;
+/// Added to the penalty of a condition that uses an undefined value. It is more than the distance
+/// from any target, so that a value is always better than none.
+const UNDEFINED: f64 = 500.0;
 
 fn parts(s: &Structure) -> f64 {
     s.components().len().saturating_sub(1) as f64
@@ -152,9 +153,12 @@ fn penalty(s: &Structure, e: &BoolExpr) -> f64 {
 
 fn number_penalty(s: &Structure, e: &BoolExpr) -> f64 {
     let p = penalty_formula(s, e);
-    if p < 1e6 {
-        // Weights can be far off, and only the order of such penalties matters.
+    // Weights can be far off, and only the order of such penalties matters.
+    if p < FAR {
         return if p <= 10.0 { p } else { 10.0 + 10.0 * (p / 10.0).ln() };
+    }
+    if eval_formula(s, e).is_ok() {
+        return 10.0 + 10.0 * ((FAR / 10.0).ln() + p - FAR);
     }
     let mut distance = 0.0;
     e.visit_properties(&mut |name| {

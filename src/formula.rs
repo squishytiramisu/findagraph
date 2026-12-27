@@ -7,7 +7,8 @@ use crate::adaptive::Constraint;
 use crate::bits::Bits;
 use crate::cat::structure::{Kind, Structure};
 use crate::graph::Graph;
-use crate::registry::{eval_bool, eval_num, resolve, PropertyKind};
+use crate::cat::resolve_for;
+use crate::registry::{eval_bool, eval_num, PropertyKind};
 use crate::schema::Certificate;
 
 /// Numeric expression AST over float/int literals and numeric property names.
@@ -465,6 +466,8 @@ struct Parser {
     pos: usize,
     /// What the formula is about, which decides the properties it can use.
     kind: Kind,
+    /// How deeply nested the current token is.
+    depth: usize,
 }
 
 impl Parser {
@@ -511,9 +514,22 @@ impl Parser {
         Ok(lhs)
     }
 
+    /// Run `parse` one level deeper. Every nesting goes through here, so that no formula can
+    /// overflow the stack.
+    fn nested(&mut self, parse: fn(&mut Self) -> Result<Expr, String>) -> Result<Expr, String> {
+        const DEEPEST: usize = 64;
+        if self.depth == DEEPEST {
+            return Err("the formula is nested too deeply".to_string());
+        }
+        self.depth += 1;
+        let out = parse(self);
+        self.depth -= 1;
+        out
+    }
+
     fn parse_not(&mut self) -> Result<Expr, String> {
         if self.eat(&Token::Not) {
-            let inner = self.parse_not()?.into_bool()?;
+            let inner = self.nested(Self::parse_not)?.into_bool()?;
             return Ok(Expr::Bool(BoolExpr::Not(Box::new(inner))));
         }
         self.parse_cmp()
@@ -582,11 +598,11 @@ impl Parser {
 
     fn parse_unary(&mut self) -> Result<Expr, String> {
         if self.eat(&Token::Minus) {
-            let inner = self.parse_unary()?.into_num()?;
+            let inner = self.nested(Self::parse_unary)?.into_num()?;
             return Ok(Expr::Num(NumExpr::Neg(Box::new(inner))));
         }
         if self.eat(&Token::Plus) {
-            return Ok(Expr::Num(self.parse_unary()?.into_num()?));
+            return Ok(Expr::Num(self.nested(Self::parse_unary)?.into_num()?));
         }
         self.parse_power()
     }
@@ -595,7 +611,7 @@ impl Parser {
     fn parse_power(&mut self) -> Result<Expr, String> {
         let base = self.parse_primary()?;
         if self.eat(&Token::Caret) {
-            let exp = self.parse_unary()?.into_num()?;
+            let exp = self.nested(Self::parse_unary)?.into_num()?;
             return Ok(Expr::Num(NumExpr::Pow(Box::new(base.into_num()?), Box::new(exp))));
         }
         Ok(base)
@@ -613,7 +629,7 @@ impl Parser {
                 }
             }
             Some(Token::LParen) => {
-                let inner = self.parse_or()?;
+                let inner = self.nested(Self::parse_or)?;
                 self.expect_rparen()?;
                 Ok(inner)
             }
@@ -644,9 +660,9 @@ impl Parser {
         };
         let mut args = Vec::new();
         if self.peek() != Some(&Token::RParen) {
-            args.push(self.parse_or()?.into_num()?);
+            args.push(self.nested(Self::parse_or)?.into_num()?);
             while self.eat(&Token::Comma) {
-                args.push(self.parse_or()?.into_num()?);
+                args.push(self.nested(Self::parse_or)?.into_num()?);
             }
         }
         self.expect_rparen()?;
@@ -677,11 +693,6 @@ fn property_expr(kind: Kind, name: &str) -> Result<Expr, String> {
         PropertyKind::Numeric => Expr::Num(NumExpr::Prop(canonical)),
         PropertyKind::Boolean => Expr::Bool(BoolExpr::BoolProp(canonical)),
     })
-}
-
-/// [`resolve`] for structures of any kind.
-pub(crate) fn resolve_for(kind: Kind, name: &str) -> Result<(String, PropertyKind), String> {
-    if kind == Kind::Simple { resolve(name) } else { crate::cat::resolve_for(kind, name) }
 }
 
 /// What formulas are evaluated on.
@@ -761,7 +772,11 @@ pub fn parse_expression(kind: Kind, input: &str) -> Result<Expr, String> {
     if tokens.is_empty() {
         return Err("empty formula".to_string());
     }
-    let mut parser = Parser { tokens, pos: 0, kind };
+    // A long chain of operators is a deep tree as well.
+    if tokens.len() > 4000 {
+        return Err("the formula is too long".to_string());
+    }
+    let mut parser = Parser { tokens, pos: 0, kind, depth: 0 };
     let expr = parser.parse_or()?;
     if let Some(tok) = parser.peek() {
         return Err(format!("unexpected '{tok}' after the end of the formula"));
@@ -791,11 +806,16 @@ fn eval_num_expr<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, Stri
     match expr {
         NumExpr::Lit(x) => Ok(*x),
         NumExpr::Prop(name) => {
-            g.num(name).ok_or_else(|| missing_value(g, name, PropertyKind::Numeric))
+            let x = g.num(name).ok_or_else(|| missing_value(g, name, PropertyKind::Numeric))?;
+            let base = name.split('(').next().unwrap_or(name);
+            if x.is_infinite() && !CAN_BE_INFINITE.contains(&base) {
+                return Err(format!("'{name}' is too large to compare"));
+            }
+            Ok(x)
         }
         NumExpr::Neg(inner) => Ok(-eval_num_expr(g, inner)?),
-        NumExpr::Add(a, b) => Ok(eval_num_expr(g, a)? + eval_num_expr(g, b)?),
-        NumExpr::Sub(a, b) => Ok(eval_num_expr(g, a)? - eval_num_expr(g, b)?),
+        NumExpr::Add(a, b) => sum(eval_num_expr(g, a)?, eval_num_expr(g, b)?),
+        NumExpr::Sub(a, b) => sum(eval_num_expr(g, a)?, -eval_num_expr(g, b)?),
         NumExpr::Mul(a, b) => Ok(eval_num_expr(g, a)? * eval_num_expr(g, b)?),
         NumExpr::Div(a, b) => {
             let denom = eval_num_expr(g, b)?;
@@ -810,7 +830,8 @@ fn eval_num_expr<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, Stri
             if denom.abs() <= 1e-12 {
                 Err("modulo by zero in formula".to_string())
             } else {
-                Ok(eval_num_expr(g, a)? % denom)
+                let x = eval_num_expr(g, a)?;
+                if x.is_finite() && x.abs() > MAX_EXACT { Err(inexact()) } else { Ok(x % denom) }
             }
         }
         NumExpr::Pow(a, b) => Ok(eval_num_expr(g, a)?.powf(eval_num_expr(g, b)?)),
@@ -825,11 +846,35 @@ fn eval_num_expr<S: Subject + ?Sized>(g: &S, expr: &NumExpr) -> Result<f64, Stri
     }
 }
 
-fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
-    if l.is_nan() || r.is_nan() {
-        return false;
+/// Properties whose value can be infinite by definition. Others that are infinite have a finite
+/// value past the range of an `f64`.
+pub(crate) const CAN_BE_INFINITE: [&str; 3] = ["girth", "odd_girth", "kirchhoff_index"];
+
+/// Largest number up to which an `f64` holds every whole number.
+const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
+
+fn inexact() -> String {
+    "numbers above 2^53 are rounded, and these are too close to tell apart".to_string()
+}
+
+/// Whether two numbers are so large and so close that rounding may have made them equal or
+/// changed their order.
+fn too_close(l: f64, r: f64) -> bool {
+    let size = l.abs().max(r.abs());
+    size > MAX_EXACT && size.is_finite() && (l - r).abs() <= 1e-12 * size
+}
+
+/// `a + b`, unless almost nothing but the rounding of large numbers would be left.
+fn sum(a: f64, b: f64) -> Result<f64, String> {
+    if too_close(a, -b) { Err(inexact()) } else { Ok(a + b) }
+}
+
+/// Compare two numbers, neither of which is NaN. Fails if they are too large to tell.
+fn eval_cmp(op: CmpOp, l: f64, r: f64) -> Result<bool, String> {
+    if too_close(l, r) {
+        return Err(inexact());
     }
-    match op {
+    Ok(match op {
         // `l == r` covers two infinite values, whose difference is NaN.
         CmpOp::Eq => l == r || (l - r).abs() <= 1e-9,
         CmpOp::Ne => (l - r).abs() > 1e-9,
@@ -837,7 +882,7 @@ fn eval_cmp(op: CmpOp, l: f64, r: f64) -> bool {
         CmpOp::Le => l <= r + 1e-9,
         CmpOp::Gt => l > r,
         CmpOp::Ge => l + 1e-9 >= r,
-    }
+    })
 }
 
 /// Evaluate a parsed [`BoolExpr`] on `g`.
@@ -852,7 +897,7 @@ pub fn eval_formula<S: Subject + ?Sized>(g: &S, expr: &BoolExpr) -> Result<bool,
             g.flag(name).ok_or_else(|| missing_value(g, name, PropertyKind::Boolean))
         }
         BoolExpr::Cmp { op, lhs, rhs } => {
-            Ok(eval_cmp(*op, eval_number(g, lhs)?, eval_number(g, rhs)?))
+            eval_cmp(*op, eval_number(g, lhs)?, eval_number(g, rhs)?)
         }
         BoolExpr::Not(inner) => Ok(!eval_formula(g, inner)?),
         BoolExpr::And(a, b) => match eval_formula(g, a) {
@@ -881,8 +926,10 @@ fn penalty_cmp<S: Subject + ?Sized>(g: &S, op: CmpOp, lhs: &NumExpr, rhs: &NumEx
     if l.is_nan() || r.is_nan() {
         return 1e6;
     }
-    if eval_cmp(op, l, r) {
-        return 0.0;
+    match eval_cmp(op, l, r) {
+        Ok(true) => return 0.0,
+        Ok(false) => {}
+        Err(_) => return 1e6,
     }
     let penalty = match op {
         CmpOp::Le => (l - r).max(0.0),
@@ -892,9 +939,17 @@ fn penalty_cmp<S: Subject + ?Sized>(g: &S, op: CmpOp, lhs: &NumExpr, rhs: &NumEx
         CmpOp::Lt => (l - r + 0.01).max(0.01),
         CmpOp::Gt => (r - l + 0.01).max(0.01),
     };
-    // An infinite value, such as the girth of a forest, must not make the energy infinite.
-    penalty.min(1e6)
+    // An infinite value, such as the girth of a forest, must not make the energy infinite. Large
+    // finite distances still keep their order.
+    match penalty {
+        f64::INFINITY => FAR,
+        p if p > FAR => FAR + (p / FAR).ln(),
+        p => p,
+    }
 }
+
+/// Penalties grow only logarithmically from here on, and an undefined value counts as this far.
+pub(crate) const FAR: f64 = 1e6;
 
 /// Smooth non-negative penalty for `expr` on `g`. Guaranteed `0.0` iff
 /// `eval_formula(g, expr) == Ok(true)`.
@@ -1188,10 +1243,10 @@ mod tests {
     #[test]
     fn aliases_mean_registered_properties() {
         for (alias, target) in ALIASES {
-            assert!(resolve(target).is_ok(), "{alias} -> {target}");
+            assert!(resolve_for(Kind::Simple, target).is_ok(), "{alias} -> {target}");
         }
         for (name, ..) in Func::TABLE {
-            assert!(resolve(name).is_err(), "{name} is a function and a property");
+            assert!(resolve_for(Kind::Simple, name).is_err(), "{name} is a function and a property");
         }
     }
 
@@ -1235,6 +1290,38 @@ mod tests {
         let res = solve_adaptive(init, &constraints, false, 150_000, 42);
         assert!(res.found, "expected adaptive solver to satisfy formula constraint (certs={:?})", res.certificates);
         assert!(res.certificates.iter().all(|cert| cert.satisfied));
+    }
+
+    #[test]
+    fn rounded_and_overflowing_numbers_are_never_certified() {
+        let g = BitGraph::empty(60);
+        let holds = |src: &str| eval_formula(&g, &parse_formula(src).unwrap());
+        for src in [
+            "num_independent_sets == 2^60 + 1",
+            "num_independent_sets - 2^60 == 0",
+            "num_independent_sets % 2 == 0",
+            "num_colorings(1000000000) == 5 * num_colorings(999999999)",
+            "num_colorings(1000000000) > num_colorings(999999999)",
+        ] {
+            assert!(holds(src).is_err(), "{src}");
+            assert!(penalty_formula(&g, &parse_formula(src).unwrap()) > 0.0, "{src}");
+        }
+        assert_eq!(holds("num_independent_sets > 2^59"), Ok(true));
+        assert_eq!(holds("num_independent_sets == 2^59"), Ok(false));
+        assert_eq!(holds("girth == girth"), Ok(true));
+    }
+
+    #[test]
+    fn deep_and_long_formulas_are_errors() {
+        for src in [
+            format!("{}1{} == 1", "(".repeat(20_000), ")".repeat(20_000)),
+            format!("{} is_connected", "not ".repeat(3_000)),
+            format!("1{} == 1", "^1".repeat(1_500)),
+            format!("1{} > 1", "+1".repeat(50_000)),
+        ] {
+            assert!(parse_formula(&src).is_err());
+        }
+        assert!(parse_formula(&format!("{}1{} == 1", "(".repeat(60), ")".repeat(60))).is_ok());
     }
 
     #[test]

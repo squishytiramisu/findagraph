@@ -6,6 +6,9 @@
 //! chromatic number of the square of the line graph.
 
 use super::structure::{Kind, Structure};
+use crate::bits::Bits;
+use crate::graph::Graph;
+use crate::with_row_type;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Functor {
@@ -34,7 +37,7 @@ pub const FUNCTORS: [(&str, Functor, &str); 9] = [
 ];
 
 /// Most edges a construction may produce.
-const MAX_EDGES: usize = 20_000_000;
+const MAX_EDGES: u64 = 20_000_000;
 
 impl Functor {
     pub fn from_name(name: &str) -> Option<Functor> {
@@ -54,13 +57,13 @@ impl Functor {
         let m = edges.len();
         let nbrs = g.neighbors();
         // Pairs of edges that share an end, which is also a bound for the paths of length 2.
-        let wedges: usize = nbrs.iter().map(|row| row.len() * row.len().saturating_sub(1) / 2).sum();
+        let wedges: u64 = nbrs.iter().map(|row| (row.len() * row.len().saturating_sub(1) / 2) as u64).sum();
         let predicted = match self {
-            Functor::Complement => n * n.saturating_sub(1) / 2 - m,
+            Functor::Complement => (n * n.saturating_sub(1) / 2 - m) as u64,
             Functor::Line => wedges,
-            Functor::Square => m + wedges.min(n * n / 2),
-            Functor::Total => wedges + 3 * m,
-            _ => 4 * m + n,
+            Functor::Square => m as u64 + wedges.min((n * n / 2) as u64),
+            Functor::Total => wedges + 3 * m as u64,
+            _ => (4 * m + n) as u64,
         };
         if predicted > MAX_EDGES {
             return None;
@@ -71,7 +74,7 @@ impl Functor {
                 at[u].push(i + shift);
                 at[v].push(i + shift);
             }
-            let mut out = Vec::with_capacity(wedges);
+            let mut out = Vec::with_capacity(wedges as usize);
             for list in at {
                 for (i, &e) in list.iter().enumerate() {
                     out.extend(list[i + 1..].iter().map(|&f| (e, f)));
@@ -97,18 +100,7 @@ impl Functor {
                 m
             }
             Functor::Square => {
-                out.clear();
-                let mut last = vec![usize::MAX; n];
-                for u in 0..n {
-                    for &w in &nbrs[u] {
-                        for &v in nbrs[w].iter().chain([&w]) {
-                            if v > u && last[v] != u {
-                                last[v] = u;
-                                out.push((u, v));
-                            }
-                        }
-                    }
-                }
+                out = with_row_type!(n, B => square(&g.to_graph::<B>()).edge_list());
                 n
             }
             Functor::Total => {
@@ -141,6 +133,25 @@ impl Functor {
         };
         Some(Structure::simple(order, out))
     }
+}
+
+/// Joins exactly the pairs that are not joined in `g`.
+pub fn complement<B: Bits>(g: &Graph<B>) -> Graph<B> {
+    let all = B::first(g.n());
+    Graph::from_rows(g.rows().iter().enumerate().map(|(v, &row)| all & !row & !B::bit(v)).collect())
+}
+
+/// Joins the vertices at distance 1 or 2 in `g`.
+pub fn square<B: Bits>(g: &Graph<B>) -> Graph<B> {
+    let two_steps = |(v, &row): (usize, &B)| {
+        let (mut out, mut rest) = (row, row);
+        while rest != B::ZERO {
+            out |= g.row(rest.trailing_zeros() as usize);
+            rest.clear_lowest();
+        }
+        out & !B::bit(v)
+    };
+    Graph::from_rows(g.rows().iter().enumerate().map(two_steps).collect())
 }
 
 /// Graphs that formulas can name, such as `C5` in `homs_to(C5)`: `K4`, `C5`, `P4` (4 vertices),

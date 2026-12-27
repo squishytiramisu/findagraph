@@ -2,6 +2,7 @@
 //! graph properties on `BitGraph` in pure Rust `std`.
 
 use crate::bits::Bits;
+use crate::cat::functor::complement;
 use crate::graph::Graph;
 use crate::invariants::{
     domination_number, feedback_vertex_set_size, max_matching_size, min_vertex_cover_size,
@@ -49,19 +50,6 @@ pub const HARD_PROPERTIES: &[&str] = &[
     "is_co_bipartite",
     "is_perfect_small",
 ];
-
-fn complement<B: Bits>(g: &Graph<B>) -> Graph<B> {
-    let n = g.n();
-    let mut c = Graph::empty(n);
-    for u in 0..n {
-        for v in (u + 1)..n {
-            if !g.has_edge(u, v) {
-                c.add_edge(u, v);
-            }
-        }
-    }
-    c
-}
 
 /// Exact vertex connectivity `κ(G)` (using `is_k_vertex_connected` up to `δ(G)`).
 fn vertex_connectivity<B: Bits>(g: &Graph<B>) -> usize {

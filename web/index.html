@@ -686,9 +686,9 @@
       <div class="atlas-container atlas-container-narrow">
         <header class="atlas-header">
           <div>
-            <h1 id="proofs-title" class="atlas-title">Verified Lean 4 Bounds</h1>
+            <h1 id="proofs-title" class="atlas-title">Verified Lean 4 Theorems</h1>
             <p class="atlas-subtitle">
-              Self-contained formalization in <code>lean/Findagraph/</code> checking feasibility rules and degree-sequence invariance.
+              Self-contained formalization in <code>lean/Findagraph/</code> checking feasibility rules, degree-sequence invariance and the engine that computes the parameters.
             </p>
           </div>
           <dl class="atlas-meta mono tabular">
@@ -706,16 +706,17 @@
             </div>
             <div>
               <dt>Listed</dt>
-              <dd id="proofs-count">32 theorems</dd>
+              <dd id="proofs-count">40 theorems</dd>
             </div>
           </dl>
         </header>
 
         <div class="atlas-toolbar">
           <div class="filter-pills" role="group" aria-label="Filter by module">
-            <button type="button" class="pill-btn" data-proof-module="all" aria-pressed="true">All (32)</button>
+            <button type="button" class="pill-btn" data-proof-module="all" aria-pressed="true">All (40)</button>
             <button type="button" class="pill-btn" data-proof-module="SimpleGraph.lean" aria-pressed="false">SimpleGraph.lean (16)</button>
             <button type="button" class="pill-btn" data-proof-module="Bounds.lean" aria-pressed="false">Bounds.lean (16)</button>
+            <button type="button" class="pill-btn" data-proof-module="Fold.lean" aria-pressed="false">Fold.lean (8)</button>
           </div>
           <label class="sr-only" for="proofs-filter">Filter theorems</label>
           <input id="proofs-filter" type="search" class="input-search" placeholder="Filter by theorem name or statement...">
@@ -723,7 +724,7 @@
 
         <div tabindex="0" role="region" aria-labelledby="proofs-table-caption" class="table-wrapper">
           <table class="proofs-table" id="proofs-table">
-            <caption id="proofs-table-caption" class="sr-only">Lean 4 theorems verified in lean/Findagraph/SimpleGraph.lean and lean/Findagraph/Bounds.lean</caption>
+            <caption id="proofs-table-caption" class="sr-only">Lean 4 theorems verified in the modules of lean/Findagraph</caption>
             <thead>
               <tr>
                 <th scope="col">Theorem</th>
@@ -924,6 +925,54 @@
                 <td><code>Bounds.lean</code></td>
                 <td><code>G.IsRegular k ∧ TF ∧ C4-free → 1 + k * k ≤ n</code></td>
                 <td>Propagator rule 10</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>value_eq_sum_solutions</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>value os s = Σ over solutions of Π of choices</code></td>
+                <td>The fold is the sum over all solutions</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>fold_counts</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>value ℕ os s = (solutions os s).length</code></td>
+                <td>In the natural numbers it counts them</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>fold_decides</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>value Bool os s = true ↔ solutions os s ≠ []</code></td>
+                <td>In the Booleans it says whether there is one</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>value_change</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>h (value K os s) = value L os s</code></td>
+                <td>Homomorphisms of semirings commute with the fold</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>total_advance</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>total os (advance o t) = total (o :: os) t</code></td>
+                <td>The table of states can be computed forwards</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>total_merge</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>total ((s,a) :: (s,b) :: t) = total ((s,a+b) :: t)</code></td>
+                <td>Equal states can be merged</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>value_reorder</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>Reorder x y → value x = value y</code></td>
+                <td>The order of the vertices does not matter</td>
+              </tr>
+              <tr data-module="Fold.lean">
+                <th scope="row"><code>value_symmetry</code></th>
+                <td><code>Fold.lean</code></td>
+                <td><code>value os (r s) = value os s</code></td>
+                <td>Symmetric states can be merged</td>
               </tr>
             </tbody>
           </table>

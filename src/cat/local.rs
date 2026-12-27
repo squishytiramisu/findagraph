@@ -113,6 +113,10 @@ fn total_domination(s: &Structure, _: &[Arg]) -> Value {
     smallest_set(SetRule { inside: 0b10, outside: 0b10, cap: 1 }, s)
 }
 
+fn independent_domination(s: &Structure, _: &[Arg]) -> Value {
+    smallest_set(SetRule { inside: 1, outside: 0b10, cap: 1 }, s)
+}
+
 fn k_domination(s: &Structure, args: &[Arg]) -> Value {
     let k = whole(args);
     let max_degree = s.neighbors().iter().map(Vec::len).max().unwrap_or(0);
@@ -393,6 +397,16 @@ pub const PARAMETERS: &[Parameter] = &[
         description: "Fewest vertices such that every vertex has a neighbor among them; undefined with an isolated vertex.",
         cost: Cost::High,
         eval: total_domination,
+        ..BASE
+    },
+    Parameter {
+        name: "independent_domination_number",
+        number: 85,
+        label: "Independent Domination Number",
+        group: "Domination",
+        description: "Fewest vertices of a maximal independent set, which are the independent sets that dominate.",
+        cost: Cost::High,
+        eval: independent_domination,
         ..BASE
     },
     Parameter {

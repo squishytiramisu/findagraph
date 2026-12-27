@@ -96,7 +96,6 @@ fn check(rows: &[&str], header: &[&str]) {
     let columns: Vec<(usize, Applied)> = COLUMNS
         .iter()
         .map(|(column, name)| (at(column), Applied::parse(name).unwrap()))
-        .filter(|(_, a)| find(Kind::Simple, &a.base).is_some())
         .collect();
     let lengths = Applied::parse("num_cycle_lengths").unwrap();
     let circumference = Applied::parse("circumference").unwrap();
