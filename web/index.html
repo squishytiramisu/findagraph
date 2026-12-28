@@ -34,6 +34,7 @@
       <button type="button" class="nav-btn" id="nav-inspect" data-view-btn="inspect">Inspect</button>
       <button type="button" class="nav-btn" id="nav-kinds" data-view-btn="kinds">Kinds</button>
       <button type="button" class="nav-btn" id="nav-families" data-view-btn="families">Families</button>
+      <button type="button" class="nav-btn" id="nav-combinations" data-view-btn="combinations">Combinations</button>
       <button type="button" class="nav-btn" id="nav-proofs" data-view-btn="proofs">Proofs</button>
     </nav>
 
@@ -687,6 +688,48 @@
 
         <div id="families-grid" class="families-grid" aria-live="polite">
           <!-- Populated by app.js from families.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Combinations View: which parameter values occur together -->
+    <section id="view-combinations" class="atlas-view" aria-labelledby="combinations-title" hidden>
+      <div class="atlas-container">
+        <header class="atlas-header">
+          <div>
+            <h1 id="combinations-title" class="atlas-title">Combinations of parameters</h1>
+            <p class="atlas-subtitle">
+              Which values can a graph have together? Two parameters run along the sides of the table. Fix the others, or leave them free. <a href="https://github.com/squishytiramisu/findagraph/blob/main/docs/parameter-combinations.md">Rules and proofs</a>
+            </p>
+          </div>
+        </header>
+        <div class="comb-fields">
+          <div>
+            <label for="comb-row" class="field-label">Rows</label>
+            <select id="comb-row" class="select-field"></select>
+          </div>
+          <div>
+            <label for="comb-column" class="field-label">Columns</label>
+            <select id="comb-column" class="select-field"></select>
+          </div>
+        </div>
+        <div id="comb-values" class="comb-fields" role="group" aria-label="Values of the other parameters"></div>
+        <p id="comb-about" class="comb-about" role="status" aria-live="polite">The engine is loading.</p>
+        <div class="comb-main">
+          <div>
+            <div class="comb-scroll"><table id="comb-table" class="comb-table mono tabular" aria-label="Which values occur together"></table></div>
+            <ul class="comb-legend">
+              <li><span data-cell="o"></span> possible</li>
+              <li><span data-cell="x">×</span> impossible</li>
+              <li><span data-cell="?">?</span> not decided</li>
+            </ul>
+          </div>
+          <section id="comb-detail" class="comb-detail" aria-live="polite" hidden>
+            <h2 id="comb-chosen" class="mono"></h2>
+            <p id="comb-text"></p>
+            <button type="button" id="comb-open" class="btn-secondary" hidden>Open this graph</button>
+            <button type="button" id="comb-search" class="btn-secondary" hidden>Search for a graph</button>
+          </section>
         </div>
       </div>
     </section>

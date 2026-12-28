@@ -65,7 +65,7 @@ The catalog has 278 parameters. The engine computes 245 of them, and all of thes
 
 `is_walk_regular_small` checks less than the catalog definition: it only compares closed walks of length up to 6.
 
-Values and combinations of these parameters that no graph can have are listed in [impossible-graphs.md](impossible-graphs.md).
+Values and combinations of these parameters that no graph can have are listed in [impossible-graphs.md](impossible-graphs.md). For nine of them, [parameter-combinations.md](parameter-combinations.md) says for every choice which values can occur together, as far as it is known.
 
 ## Reading this file by machine
 

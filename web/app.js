@@ -40,6 +40,7 @@ import {
 } from './wasm_bridge.js';
 import { fmtMs, fmtNum, valueText } from './format.js';
 import { attachSuggestions, formulaWords } from './formula_input.js';
+import { createCombinationsView } from './combinations.js';
 import { createKindsView } from './kinds.js';
 import { SPECTRUM_JOBS, createEvaluator } from './props_client.js';
 import {
@@ -119,6 +120,7 @@ const state = {
 
 let canvasCtrl = null;
 let kindsView = null;
+let combinationsView = null;
 
 /** Value cells of the rendered property rows, by property. */
 let propCells = new Map();
@@ -487,7 +489,7 @@ function handleGraph6Load() {
 }
 
 function setView(view) {
-  const valid = ['synthesize', 'inspect', 'kinds', 'families', 'proofs'].includes(view) ? view : 'synthesize';
+  const valid = ['synthesize', 'inspect', 'kinds', 'families', 'combinations', 'proofs'].includes(view) ? view : 'synthesize';
   state.activeView = valid;
   document.body.dataset.view = valid;
 
@@ -506,6 +508,8 @@ function setView(view) {
   if (workbench) workbench.hidden = valid !== 'synthesize' && valid !== 'inspect';
   $('view-kinds').hidden = valid !== 'kinds';
   if (valid === 'kinds') kindsView.show();
+  $('view-combinations').hidden = valid !== 'combinations';
+  if (valid === 'combinations') combinationsView.show();
   if (families) families.hidden = valid !== 'families';
   if (proofs) proofs.hidden = valid !== 'proofs';
 
@@ -1214,6 +1218,7 @@ async function startEngine() {
   populatePropGroups();
   populatePropConstraintPicker();
   kindsView.start();
+  if (state.activeView === 'combinations') combinationsView.show();
   updateFormulaStatus();
   analyzeGraph();
   renderPropsRegistry();
@@ -2664,6 +2669,19 @@ function init() {
   });
 
   kindsView = createKindsView({ copyText, downloadBlob, showToast });
+  combinationsView = createCombinationsView({
+    openGraph6(graph6) {
+      const g = decodeGraph6(graph6);
+      stopSynthesizer();
+      setView('inspect');
+      setGraph(g, { name: `graph6 (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
+    },
+    openQuery(query) {
+      setView('synthesize');
+      $('query-input').value = query;
+      readQuery();
+    },
+  });
   setupDialogs();
   bindEvents();
   updateBaseConstraintHint();

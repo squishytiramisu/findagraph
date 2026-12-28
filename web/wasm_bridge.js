@@ -8,6 +8,9 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8');
 
 const REQUIRED_EXPORTS = [
+  'wasm_list_parameters',
+  'wasm_combination_table',
+  'wasm_explain_combination',
   'wasm_alloc',
   'wasm_dealloc',
   'wasm_synthesize',
@@ -289,3 +292,19 @@ export function wasmSynthesize(req) {
 
 /** The searches that `synth_worker.js` can run. */
 export const SEARCHES = Object.freeze({ simple: wasmSynthesize, kinds: wasmFindStructure });
+
+/** The parameters of the Combinations view as `{ symbol, label }`. */
+export function wasmListParameters() {
+  wasmExports.wasm_list_parameters();
+  return readResultJson(wasmExports).value;
+}
+
+/** Decide each cell of a table: `{ ok, about, rows }`, with `x`, `o` or `?` for each cell. */
+export function wasmCombinationTable({ row, column, largest, fixed }) {
+  return callWithUtf8(wasmExports, 'wasm_combination_table', [row, column, largest, fixed].join('\n'));
+}
+
+/** Explain the decision for values such as `n=9, ω=3`: `{ ok, text, graph6, query }`. */
+export function wasmExplainCombination(values) {
+  return callWithUtf8(wasmExports, 'wasm_explain_combination', values);
+}

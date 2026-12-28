@@ -20,6 +20,7 @@ const LEAN: &str = concat!(
     include_str!("../lean/mathlib/Impossible/Feedback.lean"),
     include_str!("../lean/mathlib/Impossible/TotalDomination.lean"),
     include_str!("../lean/mathlib/Impossible/ConnectedMatching.lean"),
+    include_str!("../lean/mathlib/Impossible/Joint/MoreFacts.lean"),
 );
 
 /// One graph per isomorphism class, 1 to 7 vertices.

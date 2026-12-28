@@ -12,6 +12,7 @@ use findagraph::cat::{evaluate, listed_name, parameters, resolve_for};
 use findagraph::formula::{parse_formula_for, FormulaConstraint, Subject};
 use findagraph::graph::{check_vertex_count, BitGraph, Graph, MAX_VERTICES};
 use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use findagraph::joint;
 use findagraph::portfolio::{find, Answer, Query};
 use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
@@ -94,7 +95,7 @@ fn run_bench() {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Query error: {}", msg);
-    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
+    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
     std::process::exit(1);
 }
 
@@ -301,6 +302,15 @@ fn run() {
             .unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
         require_vertex_count(n);
         with_row_type!(n, B => run_eval::<B>(&args[1], &args[2..].join(",")));
+        return;
+    }
+
+    if args[0] == "--combination" {
+        if args.len() < 2 {
+            usage_error("--combination requires <name=value,...>");
+        }
+        let answer = joint::parse_values(&args[1..].join(",")).and_then(|values| joint::explain(&values));
+        println!("{}", answer.unwrap_or_else(|e| usage_error(&e)));
         return;
     }
 
