@@ -14,6 +14,12 @@ const CATALOG: &str = include_str!("../docs/graph-parameters.md");
 const LEAN: &str = concat!(
     include_str!("../lean/Findagraph/Bounds.lean"),
     include_str!("../lean/Findagraph/SimpleGraph.lean"),
+    include_str!("../lean/mathlib/Impossible/PowerRoman.lean"),
+    include_str!("../lean/mathlib/Impossible/ConnectedRoman.lean"),
+    include_str!("../lean/mathlib/Impossible/IndependentRoman.lean"),
+    include_str!("../lean/mathlib/Impossible/Feedback.lean"),
+    include_str!("../lean/mathlib/Impossible/TotalDomination.lean"),
+    include_str!("../lean/mathlib/Impossible/ConnectedMatching.lean"),
 );
 
 /// One graph per isomorphism class, 1 to 7 vertices.

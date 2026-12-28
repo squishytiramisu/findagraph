@@ -41,9 +41,24 @@ jobs:
           lake-package-directory: lean
           build-args: --wfail
 
+  lean-mathlib:
+    name: Lean proofs with Mathlib
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build proofs
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean/mathlib
+          use-mathlib-cache: true
+          build-args: --wfail
+
   deploy:
     name: Deploy GitHub Pages
-    needs: [rust, lean]
+    needs: [rust, lean, lean-mathlib]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,6 +1,6 @@
 # Impossible graphs: parameter values that no graph has
 
-This page lists 199 facts of the form "no graph has these parameter values", each with the theorem or argument behind it. Part 1 covers single parameters; Part 2 covers combinations. It is the companion of the [parameter catalog](graph-parameters.md), whose permanent numbers identify the parameters in Appendix A.
+This page lists 206 facts of the form "no graph has these parameter values", each with the theorem or argument behind it. Part 1 covers single parameters; Part 2 covers combinations. It is the companion of the [parameter catalog](graph-parameters.md), whose permanent numbers identify the parameters in Appendix A.
 
 All graphs here are finite and simple: undirected, without loops or parallel edges. The list is a selection of well-known results, not a complete one, and it cannot be: deciding which combinations of parameters are possible contains open problems such as the existence of a 57-regular graph with diameter 2 and girth 5.
 
@@ -160,6 +160,13 @@ For these, every value in the stated range occurs, so a value alone is never imp
 | 97 | Connected with γ < (D+1)/3, where D is the diameter | A dominating vertex covers at most 3 vertices of a shortest path. | Proof given |
 | 98 | γ > α, or γ > ν with no isolated vertex | A maximal independent set dominates. For ν, take from each edge of a maximum matching an end that has an unmatched neighbor, or either end if neither has one. Both ends cannot have different unmatched neighbors, or the matching could grow, so the chosen ends dominate. | Proof given |
 | 99 | Δ ≥ 2 and a feedback vertex set of fewer than (m − n + 1)/(Δ − 1) vertices | Removing S deletes at most Δ\|S\| edges and leaves a forest, with at most n − \|S\| − 1 edges. | Proof given |
+| 200 | No isolated vertex and γ_R < γ + γ_P, where γ_R is the Roman and γ_P the power domination number | Among the Roman dominating functions of least weight take one with the fewest 1s (Cockayne and others). The vertices of value 1 and 2 dominate. Those of value 2 alone observe everything: a vertex of value 1 has a neighbor of value 0, whose other neighbors all have value 0 or 2, so it is forced. | Proof given |
+| 201 | Connected with n ≥ 2 and 2γ_R < γ + γ_c + 2, where γ_c is the connected domination number | With a vertices of value 1 and b of value 2 as in row 200, γ_R = a + 2b and γ ≤ a + b. Joining the b vertices of value 2 costs at most 2 vertices per step, plus a vertex of value 1 when a step passes through it; one more vertex for each remaining vertex of value 1 gives γ_c ≤ a + 3b − 2. | Proof given |
+| 202 | γ_R > i + γ′, where i is the independent and γ′ the edge domination number | Take a smallest independent dominating set I and a smallest maximal matching M. Give 2 to the vertices of I on M and 1 to the others. Only edges of M without an end in I can still have undefended ends. By Kőnig's argument each of them can be repaired at a cost of 1: raise a vertex of I to 2, or give 2 to an end and 0 to a neighbor of it in I. | Proof given |
+| 203 | im > γ′, or γ′ > im + f, where im is the induced matching number and f the feedback vertex number | One edge cannot meet two edges of an induced matching. In a forest, take the edge from the second to the third vertex of a longest path into the dominating set and the first edge into the induced matching, delete both of its ends' edges and repeat: so γ′ = im. Each vertex of a feedback vertex set adds at most one edge. | Proof given |
+| 204 | No isolated vertex and γ_t > γ + im, where γ_t is the total domination number | Let D be a smallest dominating set. Match as many vertices s of D without a neighbor in D as possible to neighbors w, so that no s or w is adjacent to the w of another pair. These edges form an induced matching. Add the vertices w, and replace every unmatched s that has no neighbor among them by one of its neighbors. | Proof given |
+| 205 | Connected with n ≥ 2 and γ_c > γ_R + im − 2 | Merge the vertices of value 2 into clusters with disjoint closed neighborhoods and join the clusters one at a time. A step that costs 2 vertices instead of 1 adds an edge to an induced matching, and a well-chosen first cluster gives one more edge or can be dropped. The details are in the Lean proof. | Proof given |
+| 206 | γ_R < γ or γ_R > 2γ | The vertices of value 1 and 2 dominate. Conversely, give 2 to a smallest dominating set. | Proof given |
 
 ### 2.6 Hamiltonicity and snarks
 
@@ -305,7 +312,7 @@ srg(n, k, a, c) denotes a k-regular graph on n vertices in which adjacent vertic
 
 ## What this means for findagraph
 
-The solver uses 167 of the 199 rows. Before a search, the command line and the web app check the query against them and refuse an impossible one, with the row, the theorem and the steps. The check combines rows: a connected 4-regular graph on 20 vertices with χ = 5 is refused by rows 24 and 74 together.
+The solver uses 174 of the 206 rows. Before a search, the command line and the web app check the query against them and refuse an impossible one, with the row, the theorem and the steps. The check combines rows: a connected 4-regular graph on 20 vertices with χ = 5 is refused by rows 24 and 74 together.
 
 How it works (`src/theory.rs`): every property starts with the range of values it could have. The requirements, the rows and about 350 definitions that link the properties, such as "bipartite graphs have even girth", then remove values until nothing changes. If some property has no value left, no graph matches. The check takes about 10 milliseconds. It is not complete: when it finds no contradiction, a search starts, and the graph may still not exist.
 
@@ -335,13 +342,13 @@ If a formula in Appendix A tests only part of its row, the solver uses that part
 | 140, 141 | Zero forcing number, minimum rank |
 | 160 | Cheeger constant |
 
-[VISION.md](../VISION.md) asks for impossibility claims backed by Lean. Eleven rows have a Lean proof of the row or a special case in `lean/Findagraph`, named in Appendix A; the two planar ones take Euler's formula as a hypothesis. The rows marked `short` are the natural next ones to formalize.
+[VISION.md](../VISION.md) asks for impossibility claims backed by Lean. Eighteen rows have a Lean proof of the row or a special case, named in Appendix A. The proofs of rows 200 to 206 use Mathlib and are in `lean/mathlib/Impossible` and described in a [case study](domination-case-study.md); the others are in `lean/Findagraph`, where the two planar ones take Euler's formula as a hypothesis. The rows marked `short` are the natural next ones to formalize.
 
 ## How the rows were checked
 
-- **P**: the argument is in the row (102 rows).
+- **P**: the argument is in the row (109 rows).
 - **S**: the statement was read in the source linked in Appendix B, which is often a later paper, a survey or Wikipedia rather than the original. For the parameter sets 49 and 57 in row 174, only the titles of the papers were read.
-- **T8**: the row's test formula was evaluated on all 13,598 graphs with up to 8 vertices, without a counterexample (149 rows). The formulas were also run on 522 further graphs with up to 40 vertices, such as cages, snarks, Paley graphs and random planar and regular graphs. The formulas of rows 5, 28, 166, 167, 179 to 186 and 196, and the Albertson part of row 6, came later; they were run on 316 other graphs with up to 40 vertices instead.
+- **T8**: the row's test formula was evaluated on all 13,598 graphs with up to 8 vertices, without a counterexample (156 rows). The formulas were also run on 522 further graphs with up to 40 vertices, such as cages, snarks, Paley graphs and random planar and regular graphs. The formulas of rows 5, 28, 166, 167, 179 to 186 and 196, and the Albertson part of row 6, came later; they were run on 316 other graphs with up to 40 vertices instead.
 - **T7**: a separate computation on all 1,252 graphs with up to 7 vertices found no counterexample (10 rows).
 
 Testing on small graphs catches misquoted theorems; it does not prove them. Rows whose first possible cases are larger than 8 vertices carry no T mark. Some formulas test only part of their row.
@@ -356,7 +363,7 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | `parameters` | Comma-separated numbers from the [parameter catalog](graph-parameters.md). |
 | `depth` | `short` (elementary argument, given in the row), `theorem` (a published theorem), or `deep` (a long or computer-assisted proof). |
 | `checked` | Comma-separated marks from the previous section. |
-| `lean` | Theorems in `lean/Findagraph` that prove the row or a special case, or `-`. |
+| `lean` | Theorems in `lean/Findagraph` or `lean/mathlib/Impossible` that prove the row or a special case, or `-`. |
 | `test` | A formula in the query language that is true only for a counterexample, or `-` if the engine lacks a parameter it needs. Small constants such as 1e-6 absorb rounding; the solver uses the exact formula in `src/theory_data.rs`. |
 | `solver` | `yes` if the solver uses the row to refuse queries, or `-`. |
 
@@ -563,6 +570,13 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | 197 | 19, 214, 233, 236 | short | P, T8 | - | `(is_triangle_free and is_claw_free and max_degree >= 3) or (is_co_bipartite and not is_claw_free)` | yes |
 | 198 | 50, 228, 233, 238 | theorem | S, T8 | - | `is_connected and is_paw_free and not is_triangle_free and not is_cograph` | yes |
 | 199 | 31, 182, 183, 184 | short | P, T8 | - | `(is_connected and is_strongly_regular and not is_distance_regular) or (is_distance_regular and not is_walk_regular_small) or (is_walk_regular_small and not is_regular)` | yes |
+| 200 | 26, 82, 87, 278 | short | P, T8 | domNum_add_powerDomNum_le_romanNum | `min_degree >= 1 and roman_domination_number < domination_number + power_domination_number` | yes |
+| 201 | 1, 27, 82, 84, 87 | short | P, T8 | domNum_add_connDomNum_add_two_le | `is_connected and order >= 2 and 2*roman_domination_number < domination_number + connected_domination_number + 2` | yes |
+| 202 | 85, 86, 87 | short | P, T8 | romanNum_le_indepDomNum_add_edgeDomNum | `roman_domination_number > independent_domination_number + edge_domination_number` | yes |
+| 203 | 72, 77, 86 | short | P, T8 | inducedMatchingNum_le_edgeDomNum, edgeDomNum_le_inducedMatchingNum_add_feedbackNum | `induced_matching_number > edge_domination_number or edge_domination_number > induced_matching_number + feedback_vertex_set_size` | yes |
+| 204 | 26, 72, 82, 83 | short | P, T8 | totalDomNum_le_domNum_add_inducedMatchingNum | `min_degree >= 1 and total_domination_number > domination_number + induced_matching_number` | yes |
+| 205 | 1, 27, 72, 84, 87 | deep | P, T8 | connDomNum_add_two_le_romanNum_add | `is_connected and order >= 2 and connected_domination_number > roman_domination_number + induced_matching_number - 2` | yes |
+| 206 | 82, 87 | short | P, T8 | domNum_le_romanNum, romanNum_le_two_mul_domNum | `roman_domination_number < domination_number or roman_domination_number > 2*domination_number` | yes |
 
 ## Appendix B: references
 

@@ -3,6 +3,7 @@
 
 # Lean 4 Lake build cache
 /lean/.lake/
+/lean/mathlib/.lake/
 
 # OS / editor artifacts
 .DS_Store

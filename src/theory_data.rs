@@ -179,6 +179,13 @@ pub const ROWS: &[Row] = &[
     row(197, "Triangle-free and claw-free with Δ ≥ 3; or co-bipartite with an induced claw", "Three neighbors contain an edge or are independent. A co-bipartite graph has α ≤ 2.", "(is_triangle_free and is_claw_free and max_degree >= 3) or (is_co_bipartite and not is_claw_free)"),
     row(198, "Connected and paw-free with a triangle, but not complete multipartite", "Olariu's theorem. So it is a cograph.", "is_connected and is_paw_free and not is_triangle_free and not is_cograph"),
     row(199, "Connected and strongly regular but not distance-regular; or distance-regular but not walk-regular; or walk-regular but not regular", "Each definition fixes the counts that the next one needs.", "(is_connected and is_strongly_regular and not is_distance_regular) or (is_distance_regular and not is_walk_regular_small) or (is_walk_regular_small and not is_regular)"),
+    row(200, "No isolated vertex and γ_R < γ + γ_P, where γ_R is the Roman and γ_P the power domination number", "Among the Roman dominating functions of least weight take one with the fewest 1s (Cockayne and others). The vertices of value 1 and 2 dominate. Those of value 2 alone observe everything: a vertex of value 1 has a neighbor of value 0, whose other neighbors all have value 0 or 2, so it is forced.", "min_degree >= 1 and roman_domination_number < domination_number + power_domination_number"),
+    row(201, "Connected with n ≥ 2 and 2γ_R < γ + γ_c + 2, where γ_c is the connected domination number", "With a vertices of value 1 and b of value 2 as in row 200, γ_R = a + 2b and γ ≤ a + b. Joining the b vertices of value 2 costs at most 2 vertices per step, plus a vertex of value 1 when a step passes through it; one more vertex for each remaining vertex of value 1 gives γ_c ≤ a + 3b − 2.", "is_connected and order >= 2 and 2*roman_domination_number < domination_number + connected_domination_number + 2"),
+    row(202, "γ_R > i + γ′, where i is the independent and γ′ the edge domination number", "Take a smallest independent dominating set I and a smallest maximal matching M. Give 2 to the vertices of I on M and 1 to the others. Only edges of M without an end in I can still have undefended ends. By Kőnig's argument each of them can be repaired at a cost of 1: raise a vertex of I to 2, or give 2 to an end and 0 to a neighbor of it in I.", "roman_domination_number > independent_domination_number + edge_domination_number"),
+    row(203, "im > γ′, or γ′ > im + f, where im is the induced matching number and f the feedback vertex number", "One edge cannot meet two edges of an induced matching. In a forest, take the edge from the second to the third vertex of a longest path into the dominating set and the first edge into the induced matching, delete both of its ends' edges and repeat: so γ′ = im. Each vertex of a feedback vertex set adds at most one edge.", "induced_matching_number > edge_domination_number or edge_domination_number > induced_matching_number + feedback_vertex_set_size"),
+    row(204, "No isolated vertex and γ_t > γ + im, where γ_t is the total domination number", "Let D be a smallest dominating set. Match as many vertices s of D without a neighbor in D as possible to neighbors w, so that no s or w is adjacent to the w of another pair. These edges form an induced matching. Add the vertices w, and replace every unmatched s that has no neighbor among them by one of its neighbors.", "min_degree >= 1 and total_domination_number > domination_number + induced_matching_number"),
+    row(205, "Connected with n ≥ 2 and γ_c > γ_R + im − 2", "Merge the vertices of value 2 into clusters with disjoint closed neighborhoods and join the clusters one at a time. A step that costs 2 vertices instead of 1 adds an edge to an induced matching, and a well-chosen first cluster gives one more edge or can be dropped. The details are in the Lean proof.", "is_connected and order >= 2 and connected_domination_number > roman_domination_number + induced_matching_number - 2"),
+    row(206, "γ_R < γ or γ_R > 2γ", "The vertices of value 1 and 2 dominate. Conversely, give 2 to a smallest dominating set.", "roman_domination_number < domination_number or roman_domination_number > 2*domination_number"),
 ];
 
 /// Definitions and elementary relations between registered properties, true for every graph with
@@ -549,4 +556,18 @@ pub const RELATIONS: &[&str] = &[
     "not is_cograph or is_distance_hereditary",
     "not is_forest or is_distance_hereditary",
     "not (is_chordal and is_gem_free) or is_distance_hereditary",
+    "domination_number <= independent_domination_number",
+    "independent_domination_number <= independence_number",
+    "domination_number <= total_domination_number",
+    "total_domination_number <= 2*domination_number",
+    "domination_number <= connected_domination_number",
+    "connected_domination_number <= 1 or total_domination_number <= connected_domination_number",
+    "domination_number != 1 or connected_domination_number == 1",
+    "diameter <= connected_domination_number + 1",
+    "power_domination_number <= domination_number",
+    "power_domination_number >= num_components",
+    "edge_domination_number <= max_matching_size",
+    "max_matching_size <= 2*edge_domination_number",
+    "min_vertex_cover_size <= 2*edge_domination_number",
+    "(size == 0) == (induced_matching_number == 0)",
 ];

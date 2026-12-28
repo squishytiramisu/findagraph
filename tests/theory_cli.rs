@@ -42,3 +42,30 @@ fn formulas_about_symmetry_and_spanning_trees_are_refused() {
     let text = output(&["--formula", "7", "num_spanning_trees == 2"]);
     assert!(text.contains("Status: Unsat") && text.contains("(result 5)"), "{text}");
 }
+
+#[test]
+fn combinations_of_domination_parameters_are_refused() {
+    let refused = [
+        ("domination_number == 4 and power_domination_number == 2 and roman_domination_number == 5 and min_degree >= 1", 200),
+        ("domination_number == 4 and connected_domination_number == 9 and roman_domination_number == 7", 201),
+        ("independent_domination_number == 5 and edge_domination_number == 3 and roman_domination_number == 9", 202),
+        ("induced_matching_number == 2 and feedback_vertex_set_size == 1 and edge_domination_number == 4", 203),
+        ("domination_number == 4 and induced_matching_number == 2 and total_domination_number == 7", 204),
+        ("roman_domination_number == 8 and induced_matching_number == 3 and connected_domination_number == 10", 205),
+        ("domination_number == 3 and roman_domination_number == 7", 206),
+        // Rows 205 and 206 together improve the bound of Duchet and Meyniel.
+        ("domination_number == 6 and induced_matching_number == 3 and connected_domination_number == 14", 205),
+    ];
+    for (formula, row) in refused {
+        let text = output(&["--formula", "40", formula]);
+        assert!(text.contains("Status: Unsat"), "{formula}: {text}");
+        assert!(text.contains(&format!("result {row}")), "{formula}: {text}");
+    }
+}
+
+#[test]
+fn values_that_reach_the_domination_bounds_are_found() {
+    // The path on 6 vertices reaches rows 201 and 205.
+    let text = output(&["--formula", "6", "roman_domination_number == 4 and connected_domination_number == 4 and induced_matching_number == 2"]);
+    assert!(text.contains("Status: Found"), "{text}");
+}

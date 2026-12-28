@@ -58,7 +58,8 @@ const ALGEBRAIC_INTEGERS: &[&str] = &[
 ];
 
 /// Properties with no value on a disconnected graph.
-const NEEDS_CONNECTED: &[&str] = &["radius", "diameter", "wiener_index", "avg_distance"];
+const NEEDS_CONNECTED: &[&str] =
+    &["radius", "diameter", "wiener_index", "avg_distance", "connected_domination_number"];
 /// Properties that can be infinite: the girth of a forest, the odd girth of a bipartite graph, the
 /// Kirchhoff index when disconnected, and counts too large for an `f64`.
 const CAN_BE_INFINITE: &[&str] =
@@ -228,7 +229,11 @@ enum Cond {
 
 /// Parameters of the compositional engine that theorems or relations mention. The others cannot
 /// contribute to a contradiction, so requirements about them are left out.
-const TRACKED: &[&str] = &[];
+const TRACKED: &[&str] = &[
+    "total_domination_number", "connected_domination_number", "independent_domination_number",
+    "roman_domination_number", "edge_domination_number", "induced_matching_number",
+    "power_domination_number",
+];
 
 fn names() -> &'static [&'static str] {
     static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -448,7 +453,7 @@ fn domain_conditions(vars: &BTreeSet<usize>) -> Vec<(usize, f64)> {
     if uses(NEEDS_CONNECTED) {
         out.push((index_of("is_connected"), 1.0));
     }
-    if uses(&["min_edge_cover_size"]) {
+    if uses(&["min_edge_cover_size", "total_domination_number"]) {
         out.push((index_of("num_isolated"), 0.0));
     }
     out
