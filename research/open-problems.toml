@@ -1,0 +1,1612 @@
+# The open problems, and their status. Everything that lists them is generated from this file:
+#   research/OPEN_PROBLEMS.md    cargo run --release -p findagraph-site -- lists
+#   the Problems page            cargo run --release -p findagraph-site -- pages FOLDER
+#
+# When a problem is solved, keep its number and its entry, set `status`, and add `answer` and a
+# source. `results` names the results of results/catalog.toml that are about it.
+#
+# status   open      not settled. Partial results and better bounds do not change this.
+#          claimed   a solution was announced, but it is not refereed or otherwise checked.
+#          solved    settled by a checked proof or graph. Only this is shown in green.
+
+checked = "2026-12-29"
+
+[[section]]
+name = "Physics and quantum information"
+
+[[section.problem]]
+number = 1
+title = "Smallest Kochen–Specker set in three dimensions"
+question = "What is the smallest set of measurement directions in 3D that proves quantum outcomes cannot be fixed in advance?"
+find = "an orthogonality graph on 25–30 rays in 3D with no valid 0/1 assignment, or a proof that 31 is the minimum."
+known = "At least 25 rays are needed; 31 are enough."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Kochen-SpeckerTheorem.html" },
+]
+
+[[section.problem]]
+number = 2
+title = "The [[24,0,10]] quantum code"
+question = "Can 24 qubits be put in a stabilizer state in which every error on fewer than 10 qubits is detectable?"
+find = "a 24-vertex graph whose graph state has distance 9 or 10, or a proof that none exists."
+known = "The best known distance is 8; the upper bound is 10."
+status = "open"
+sources = [
+  { text = "codetables.de", url = "http://www.codetables.de/QECC.php?q=4&n=24&k=0" },
+]
+
+[[section]]
+name = "Chemistry"
+
+[[section.problem]]
+number = 3
+title = "Šoltés’s problem"
+question = "The Wiener index (sum of all distances) is used to predict properties of molecules. Which graphs keep the same Wiener index whichever vertex is removed?"
+find = "a second graph with this property."
+known = "The 11-vertex cycle is the only known example."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/SoltesProblem.html" },
+]
+
+[[section]]
+name = "Coding, information and cryptography"
+
+[[section.problem]]
+number = 4
+title = "Shannon capacity of the 7-cycle"
+question = "How much can be sent without error over a channel with seven symbols, where neighbouring symbols can be confused?"
+find = "larger independent sets in strong powers of C₇. The first unknown case is the fifth power."
+known = "The largest independent set in the fifth power has between 367 and 401 vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ShannonCapacity.html" },
+  { text = "arXiv 1808.07438", url = "https://arxiv.org/abs/1808.07438" },
+  { text = "arXiv 2607.29681", url = "https://arxiv.org/abs/2607.29681" },
+]
+
+[[section.problem]]
+number = 5
+title = "Snake in the box, dimension 9"
+question = "What is the longest path in the 9-dimensional hypercube that never touches itself? Such paths give error-detecting codes."
+find = "an induced path with 192 or more edges in Q₉."
+known = "The record is 191 edges. The maximum is known only up to dimension 8."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Snake.html" },
+  { text = "arXiv 2607.15270", url = "https://arxiv.org/abs/2607.15270" },
+]
+
+[[section.problem]]
+number = 6
+title = "Extremal self-dual code of length 72"
+question = "Is there a binary self-dual [72,36,16] code?"
+find = "a bipartite graph on 36 + 36 vertices that generates the code, or a proof that none exists."
+known = "Any symmetry group must be very small. The latest source found is from 2013."
+status = "open"
+sources = [
+  { text = "arXiv 1303.4899", url = "https://arxiv.org/abs/1303.4899" },
+]
+
+[[section]]
+name = "Networks and computing"
+
+[[section.problem]]
+number = 7
+title = "Degree–diameter problem, degree 4 and diameter 3"
+question = "How many computers can be networked with at most 4 links each and at most 3 hops between any two?"
+find = "a graph on 42 or more vertices with these limits."
+known = "The largest known has 41 vertices. Most other table entries are also open."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Table_of_the_largest_known_graphs_of_a_given_diameter_and_maximal_degree" },
+]
+
+[[section.problem]]
+number = 8
+title = "Szymanski’s conjecture"
+question = "In a hypercube network with two-way links, can every permutation of messages be routed along paths that share no directed link?"
+find = "a permutation of the 5-dimensional hypercube that cannot be routed."
+known = "True up to dimension 4."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Szymanski%27s_conjecture" },
+]
+
+[[section.problem]]
+number = 9
+title = "Černý’s conjecture"
+question = "If some sequence of commands always brings an n-state machine to the same state, is there one of length at most (n − 1)²?"
+find = "an arc-coloured digraph (automaton) whose shortest reset word is longer."
+known = "Only cubic upper bounds are known in general."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/CernyConjecture.html" },
+]
+
+[[section.problem]]
+number = 10
+title = "Woodall’s conjecture"
+question = "In a directed graph, does the smallest directed cut have as many arcs as the largest collection of disjoint arc sets that each hit every directed cut?"
+find = "a digraph where the two numbers differ. The first open case is a smallest cut of size 3."
+known = "True for cuts of size 2."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Dijoin.html" },
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Dijoin" },
+]
+
+[[section.problem]]
+number = 11
+title = "Burning number conjecture"
+question = "If one new fire (or rumour) starts each round and spreads one step per round, can every connected n-vertex network be covered in ⌈√n⌉ rounds?"
+find = "a connected graph that needs more rounds."
+known = "Reported true for n above (10⁸⁷ − 1)²; open below that."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/BurningNumberConjecture.html" },
+]
+
+[[section]]
+name = "Scheduling and experiment design"
+
+[[section.problem]]
+number = 12
+title = "Perfect round-robin for 66 teams"
+question = "Can a round-robin tournament be scheduled so that any two rounds together form one single cycle through all teams (Kotzig’s conjecture)?"
+find = "a perfect 1-factorisation of K₆₆."
+known = "66 is the smallest open even size. An explicit schedule for 64 teams was reported in December 2026, and its construction checks by computer. K₅₆ was solved in 2019."
+status = "open"
+sources = [
+  { text = "Hexagon 2612.05220", url = "https://hexagonmath.org/2612.05220" },
+  { text = "arXiv 2607.09459", url = "https://arxiv.org/abs/2607.09459" },
+  { text = "arXiv 1810.08734", url = "https://arxiv.org/abs/1810.08734" },
+]
+
+[[section.problem]]
+number = 13
+title = "Social golfer problem"
+question = "For how many weeks can golfers play in groups of fixed size without any two meeting twice?"
+find = "longer schedules, or proofs that known ones are optimal: edge-disjoint clique factors in Kₙ."
+known = "Best-known schedules up to 150 players were tabulated in 2026; the general problem is open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/SocialGolferProblem.html" },
+]
+
+[[section.problem]]
+number = 14
+title = "Oberwolfach problem"
+question = "With round tables of given sizes, can n guests (n odd) be seated on successive evenings so that everyone sits next to everyone else exactly once?"
+find = "a list of table sizes with more than 60 guests that has no solution."
+known = "Solved up to 60 guests (a few small exceptions) and for all sufficiently large numbers."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Oberwolfach_problem" },
+]
+
+[[section.problem]]
+number = 15
+title = "Three orthogonal Latin squares of order 10"
+question = "Are there three 10 × 10 Latin squares, each pair orthogonal?"
+find = "a decomposition of the complete 5-partite graph with parts of size 10 into 100 copies of K₅."
+known = "Pairs exist; seven squares are impossible."
+status = "open"
+sources = [
+  { text = "arXiv 2503.10504", url = "https://arxiv.org/abs/2503.10504" },
+]
+
+[[section.problem]]
+number = 16
+title = "Transversals in Latin squares of odd order"
+question = "Does every Latin square of odd order contain n cells with no repeated row, column or symbol?"
+find = "an odd-order Latin square without one: a proper n-colouring of Kₙ,ₙ with no rainbow perfect matching."
+known = "A partial transversal of n − 1 cells is known to exist for all large n."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Problems_in_Latin_squares" },
+  { text = "arXiv 2310.19779", url = "https://arxiv.org/abs/2310.19779" },
+]
+
+[[section.problem]]
+number = 17
+title = "Projective plane of order 12"
+question = "Is there a finite projective plane whose order is not a prime power?"
+find = "a bipartite incidence graph on 157 + 157 vertices, 13-regular, with girth 6."
+known = "Orders 6 and 10 are impossible. 12 is the first open order."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ProjectivePlane.html" },
+  { text = "Erdős Problem 723", url = "https://www.erdosproblems.com/723" },
+]
+
+[[section.problem]]
+number = 18
+title = "Steiner systems S(2,6,51) and S(2,6,61)"
+question = "Can 51 (or 61) points be grouped into blocks of 6 so that every pair of points is in exactly one block?"
+find = "a decomposition of K₅₁ or K₆₁ into copies of K₆."
+known = "Existence is marked unknown for both."
+status = "open"
+sources = [
+  { text = "Brouwer, SRG tables", url = "https://aeb.win.tue.nl/graphs/srg/srgtab51-100.html" },
+  { text = "Brouwer, v = 101–150", url = "https://aeb.win.tue.nl/graphs/srg/srgtab101-150.html" },
+]
+
+[[section.problem]]
+number = 19
+title = "Ryser design conjecture"
+question = "If n sets on n points pairwise meet in the same number of points but have different sizes, must the family come from a symmetric design in the one known way?"
+find = "a bipartite incidence graph of a design not of that type."
+known = "Open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/RyserDesign.html" },
+]
+
+[[section]]
+name = "Social choice"
+
+[[section.problem]]
+number = 20
+title = "Smallest counterexample to Schwartz’s conjecture"
+question = "The tournament equilibrium set is a rule for picking winners from pairwise majority votes. How few candidates are needed for it to break down?"
+find = "a tournament on 15–23 vertices with two disjoint retentive sets."
+known = "No counterexample has 14 or fewer candidates; one with 24 is known. The latest source found is from 2016."
+status = "open"
+sources = [
+  { text = "arXiv 1302.5592", url = "https://arxiv.org/abs/1302.5592" },
+  { text = "arXiv 1611.03991", url = "https://arxiv.org/abs/1611.03991" },
+]
+
+[[section]]
+name = "Games and puzzles"
+
+[[section.problem]]
+number = 21
+title = "No three in line"
+question = "Can 2n points be placed on an n × n grid with no three on a line?"
+find = "a placement of 150 points on the 75 × 75 grid."
+known = "Solved for every n up to 80 except 75, 77 and 79."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/No-Three-in-a-LineProblem.html" },
+]
+
+[[section.problem]]
+number = 22
+title = "Peaceable queens"
+question = "How many white and how many black queens (equal numbers) fit on an n × n board with no attacks between colours?"
+find = "the exact value for n = 21 and beyond."
+known = "Values are reported up to n = 20, where the answer is 58 of each."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/PeaceableQueensProblem.html" },
+]
+
+[[section.problem]]
+number = 23
+title = "Shortest superpermutation"
+question = "What is the shortest string that contains every ordering of n symbols?"
+find = "a string shorter than 872 for n = 6: a short tour of a weighted digraph on the 720 permutations."
+known = "Known for n ≤ 5. The best for n = 7 is 5905."
+status = "open"
+sources = [
+  { text = "OEIS A180632", url = "https://oeis.org/A180632" },
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Superpermutation" },
+]
+
+[[section.problem]]
+number = 24
+title = "Does an extra colour ever hurt?"
+question = "Two players take turns colouring a graph; Alice wants it finished, Bob wants to block it. If Alice wins with k colours, does she win with k + 1?"
+find = "a graph on which Alice wins with k colours but loses with k + 1."
+known = "Open since 1999."
+status = "open"
+sources = [
+  { text = "arXiv 2308.03528", url = "https://arxiv.org/abs/2308.03528" },
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Graph_coloring_game" },
+]
+
+[[section.problem]]
+number = 25
+title = "Graph grabbing game"
+question = "Two players alternately take weighted vertices, never disconnecting what remains. On a connected bipartite graph with an even number of vertices, can the first player always get at least half?"
+find = "a weighted bipartite graph where the first player cannot."
+known = "Open in general; proved for special classes."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/GraphGrabbingGame.html" },
+]
+
+[[section]]
+name = "Geometry"
+
+[[section.problem]]
+number = 26
+title = "A plane graph that needs six colours"
+question = "The plane is reported to need at least 6 colours if points at distance 1 must differ. What is a specific finite graph showing it?"
+find = "an explicit unit-distance graph with chromatic number 6."
+known = "A 2026 proof says one exists but gives no example."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Hadwiger-NelsonProblem.html" },
+]
+
+[[section.problem]]
+number = 27
+title = "Smallest 5-chromatic unit-distance graph"
+question = "How small can a unit-distance graph in the plane be if it needs 5 colours?"
+find = "one with fewer than 439 vertices."
+known = "Reported record of 439 vertices (December 2026, unrefereed claim; previously 440)."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Hadwiger-NelsonProblem.html" },
+  { text = "Hexagon 2612.09079v1", url = "https://hexagonmath.org/2612.09079v1" },
+]
+
+[[section.problem]]
+number = 28
+title = "Small 4-regular matchstick graphs"
+question = "Can matches be laid flat without crossing, four meeting at every end, using fewer than 52 junctions?"
+find = "a 4-regular planar unit-distance graph on fewer than 52 vertices."
+known = "The Harborth graph has 52."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Matchstick_graph" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/HarborthGraph.html" },
+]
+
+[[section.problem]]
+number = 29
+title = "Conway’s thrackle conjecture"
+question = "If a graph is drawn so that every two edges meet exactly once, can it have more edges than vertices?"
+find = "such a drawing with more edges than vertices."
+known = "Impossible with at most 16 vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ConwayThrackleConjecture.html" },
+  { text = "arXiv 2612.01414", url = "https://arxiv.org/abs/2612.01414" },
+]
+
+[[section.problem]]
+number = 30
+title = "Universal point sets"
+question = "Is there a set of 12 points on which every 12-vertex planar graph can be drawn with straight edges?"
+find = "such a set for n = 12, 13 or 14, or a proof that none exists."
+known = "They exist up to n = 10, do not exist for n = 11 (JGAA 2020), and do not exist from 15 on."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Universal_point_set" },
+  { text = "arXiv 1811.06482", url = "https://arxiv.org/abs/1811.06482" },
+]
+
+[[section.problem]]
+number = 31
+title = "Equiangular lines in 42 dimensions"
+question = "How many lines through a point in 42-dimensional space can all meet at the same angle?"
+find = "277 or more such lines, equivalently a graph with the right smallest eigenvalue."
+known = "Between 276 and 288."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/EquiangularLines.html" },
+]
+
+[[section]]
+name = "Number theory and set systems"
+
+[[section.problem]]
+number = 32
+title = "Schur number S(6)"
+question = "How far can 1, 2, 3, … be split into six classes with no x + y = z inside a class?"
+find = "a valid 6-colouring of 1 … 538."
+known = "S(5) = 160 and S(6) ≥ 537."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/SchurNumber.html" },
+]
+
+[[section.problem]]
+number = 33
+title = "Van der Waerden numbers"
+question = "How far can 1, 2, 3, … be 2-coloured with no 7 equally spaced numbers of one colour?"
+find = "longer colourings, or the exact value of W(2,7)."
+known = "W(2,6) = 1132 is the last known 2-colour value; W(2,7) ≥ 3704."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Van_der_Waerden_number" },
+]
+
+[[section.problem]]
+number = 34
+title = "Sets without property B"
+question = "How few 5-element sets can be chosen so that every 2-colouring of the points leaves some set in one colour?"
+find = "a 5-uniform hypergraph with fewer than 51 edges that is not 2-colourable."
+known = "The answer is between 32 and 51."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Property_B" },
+]
+
+[[section.problem]]
+number = 35
+title = "Small sunflower number"
+question = "How many 4-element sets can be chosen with no three forming a sunflower (all pairwise intersections equal)?"
+find = "55 or more such sets."
+known = "Between 54 and 68."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Sunflower.html" },
+]
+
+[[section.problem]]
+number = 36
+title = "Union-closed sets conjecture"
+question = "If a family of sets contains the union of any two members, is some element in at least half of the sets?"
+find = "a finite family where no element is."
+known = "The best general guarantee is about 38%. Proof claims posted on arXiv in 2017 and 2024 remain unvetted, and MathWorld still treats it as open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Union-ClosedSetsConjecture.html" },
+  { text = "arXiv 1711.02665", url = "https://arxiv.org/abs/1711.02665" },
+  { text = "arXiv 2405.03731", url = "https://arxiv.org/abs/2405.03731" },
+]
+
+[[section.problem]]
+number = 37
+title = "Colouring the middle layer"
+question = "Is there a k > 2 for which the k-subsets of {1,…,2k} can be coloured with k + 1 colours so that every (k + 1)-subset contains all k + 1 colours?"
+find = "such a colouring, that is, a (k + 1)-colouring of the Johnson graph J(2k,k)."
+known = "An unrefereed claim rules out every k except those where k + 1 is prime."
+status = "open"
+sources = [
+  { text = "Erdős Problem 835", url = "https://www.erdosproblems.com/835" },
+]
+
+[[section.problem]]
+number = 38
+title = "Sequencing subsets of abelian groups"
+question = "Can the elements of any set of nonzero elements of a finite abelian group be ordered so that all partial sums differ?"
+find = "a set with no such ordering."
+known = "Proved for all sufficiently large sets; some small sizes are open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Alspach-LiversidgeConjecture.html" },
+]
+
+[[section.problem]]
+number = 39
+title = "The 1/3–2/3 conjecture"
+question = "When sorting from partial information, is there always a comparison whose outcome has probability between 1/3 and 2/3?"
+find = "a partial order, not a chain, with no such pair."
+known = "True for all orders on up to 14 elements."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/1/3%E2%80%932/3_conjecture" },
+  { text = "arXiv 2607.23926", url = "https://arxiv.org/abs/2607.23926" },
+]
+
+[[section]]
+name = "Existence of highly symmetric graphs"
+
+[[section.problem]]
+number = 40
+title = "Conway’s 99-graph"
+question = "Is there a graph on 99 vertices where every edge is in exactly one triangle and every non-adjacent pair is in exactly one 4-cycle?"
+find = "a strongly regular graph (99,14,1,2), or a proof that none exists."
+known = "Open; Conway offered $1,000."
+status = "open"
+sources = [
+  { text = "Brouwer, SRG tables", url = "https://aeb.win.tue.nl/graphs/srg/srgtab51-100.html" },
+  { text = "arXiv 2608.11211", url = "https://arxiv.org/abs/2608.11211" },
+]
+
+[[section.problem]]
+number = 41
+title = "The missing Moore graph"
+question = "Is there a graph with 3250 vertices, degree 57, diameter 2 and girth 5?"
+find = "the graph, or a proof that none exists."
+known = "Any example has a symmetry group of odd order. A 2020 nonexistence proof was found to be wrong."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/MooreGraph.html" },
+  { text = "arXiv 2606.29183", url = "https://arxiv.org/abs/2606.29183" },
+]
+
+[[section.problem]]
+number = 42
+title = "An eighth triangle-free strongly regular graph"
+question = "Are there more than the seven known (non-trivial) triangle-free strongly regular graphs?"
+find = "an example. The smallest open parameters are (162,21,0,3)."
+known = "Seven are known, the largest on 100 vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/StronglyRegularGraph.html" },
+  { text = "Brouwer, v = 151–200", url = "https://aeb.win.tue.nl/graphs/srg/srgtab151-200.html" },
+]
+
+[[section.problem]]
+number = 43
+title = "Other small strongly regular graphs"
+question = "Which feasible parameter sets are realised?"
+find = "a graph for any of (88,27,6,9), (100,33,8,12), (111,30,5,9), (115,18,1,3), (121,36,7,12), (121,48,17,20), (133,24,5,4), (133,44,15,14), (136,30,8,6), (145,72,35,36), (148,63,22,30)."
+known = "These are marked unknown in Brouwer’s tables, together with their complements."
+status = "open"
+sources = [
+  { text = "Brouwer, SRG tables", url = "https://aeb.win.tue.nl/graphs/srg/srgtab51-100.html" },
+  { text = "Brouwer, v = 101–150", url = "https://aeb.win.tue.nl/graphs/srg/srgtab101-150.html" },
+]
+
+[[section.problem]]
+number = 44
+title = "Generalised quadrangles GQ(4,11) and GQ(4,12)"
+question = "Do these point–line geometries exist?"
+find = "a strongly regular graph (225,48,3,12) or (245,52,3,13) whose edges split into 5-cliques."
+known = "Both parameter sets are marked unknown."
+status = "open"
+sources = [
+  { text = "Brouwer, v = 201–250", url = "https://aeb.win.tue.nl/graphs/srg/srgtab201-250.html" },
+]
+
+[[section.problem]]
+number = 45
+title = "Hadamard matrix of order 3628"
+question = "Does a square ±1 matrix with orthogonal rows exist for every order divisible by 4?"
+find = "the matrix of order 3628, equivalent to a Hadamard graph on 14,512 vertices."
+known = "Every order below 3628 is done. An explicit matrix of order 3452 was posted in December 2026, and its rows check as orthogonal by computer. The math74.com table lists 49 open orders up to 10,000, still counting 3452; the arXiv survey, which predates that matrix, lists 61."
+status = "open"
+sources = [
+  { text = "Table of unknown orders", url = "https://math74.com/Hadamard/unknown.html" },
+  { text = "silverdavi/hadamard-3452", url = "https://github.com/silverdavi/hadamard-3452" },
+  { text = "arXiv 2610.27175", url = "https://arxiv.org/abs/2610.27175" },
+]
+
+[[section.problem]]
+number = 46
+title = "Weighing matrices of order 4m"
+question = "Is there a 4m × 4m matrix with entries 0, ±1, orthogonal rows and exactly w nonzeros per row, for every w up to 4m?"
+find = "a pair (m, w) for which none exists."
+known = "Open. The case w = 4m is the Hadamard conjecture."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/WeighingMatrix.html" },
+]
+
+[[section.problem]]
+number = 47
+title = "K₅₀ from seven Hoffman–Singleton graphs"
+question = "Can the edges of K₅₀ be split into seven copies of the Hoffman–Singleton graph?"
+find = "the decomposition, or a proof that none exists."
+known = "Six disjoint copies fit. A full decomposition would have no colour-preserving symmetry."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/IsomorphicFactorization.html" },
+]
+
+[[section.problem]]
+number = 48
+title = "Smallest vertex-transitive graph without a semiregular symmetry"
+question = "The polycirculant conjecture was disproved in 2026. How small can a counterexample be, and what is its smallest degree?"
+find = "one with fewer than 16,464 vertices."
+known = "The first examples have 16,464 vertices. Cubic graphs cannot be counterexamples."
+status = "open"
+sources = [
+  { text = "arXiv 2607.23423", url = "https://arxiv.org/abs/2607.23423" },
+]
+
+[[section.problem]]
+number = 49
+title = "Regular graceful graphs"
+question = "Is there an 18-regular graph with 243 edges that can be gracefully labelled?"
+find = "such a graph and labelling, or a proof that none exists."
+known = "Open. The 16-regular case with 200 edges was settled in October 2026 by Shido Tamaki, and 16-regular with 192 edges was ruled out in 2026."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/GracefulGraph.html" },
+  { text = "OEIS A308722", url = "https://oeis.org/A308722" },
+]
+
+[[section.problem]]
+number = 50
+title = "Uniquely pancyclic graphs"
+question = "Which graphs have exactly one cycle of each length from 3 to n?"
+find = "an eighth example."
+known = "Seven are known and conjectured to be all."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/UniquelyPancyclicGraph.html" },
+]
+
+[[section]]
+name = "Smallest graph with a given property"
+
+[[section.problem]]
+number = 51
+title = "Cages"
+question = "What is the smallest d-regular graph with shortest cycle length g?"
+find = "smaller examples or better lower bounds for any pair (d,g) listed here."
+known = "(3,13): 202–272. (3,14): 262–372. (3,15): 388–620. (4,9): 165–270. (5,7): 110–152. (9,5): 86–96. (10,5): 103–124."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/CageGraph.html" },
+]
+
+[[section.problem]]
+number = 52
+title = "Smallest triangle-free graph needing six colours"
+question = "How few vertices can a triangle-free graph with chromatic number 6 have?"
+find = "one with 32–39 vertices."
+known = "Between 32 and 40."
+status = "open"
+results = ["T7"]
+sources = [
+  { text = "arXiv 1707.07581", url = "https://arxiv.org/abs/1707.07581" },
+]
+
+[[section.problem]]
+number = 53
+title = "Smallest planar hypohamiltonian graph"
+question = "How small can a planar graph be that has no Hamiltonian cycle but gains one whenever any vertex is deleted?"
+find = "one with 23–33 vertices; in the cubic case, 54–69."
+known = "General: 23–34. Cubic: 54–70."
+status = "open"
+sources = [
+  { text = "arXiv 2403.18384", url = "https://arxiv.org/abs/2403.18384" },
+  { text = "arXiv 2610.21210", url = "https://arxiv.org/abs/2610.21210" },
+]
+
+[[section.problem]]
+number = 54
+title = "Smallest 4-regular polyhedron with no Hamiltonian cycle"
+question = "Is 39 the smallest number of vertices?"
+find = "a 3-connected planar 4-regular graph on fewer than 39 vertices with no Hamiltonian cycle."
+known = "39 is conjectured to be smallest."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/QuarticNonhamiltonianGraph.html" },
+]
+
+[[section.problem]]
+number = 55
+title = "Smallest cubic polyhedron with no Hamiltonian path"
+question = "How few vertices can it have?"
+find = "one with 54–87 vertices."
+known = "Between 54 and 88."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/CubicNonhamiltonianGraph.html" },
+]
+
+[[section.problem]]
+number = 56
+title = "Smallest cubic graph with crossing number 12"
+question = "How few vertices does a cubic graph need to have crossing number 12?"
+find = "the exact value."
+known = "Known up to crossing number 11, where the answer is 28."
+status = "open"
+sources = [
+  { text = "OEIS A110507", url = "https://oeis.org/A110507" },
+]
+
+[[section.problem]]
+number = 57
+title = "Snarks hard to cover with perfect matchings"
+question = "Is there a non-trivial snark on 40 vertices whose edges cannot be covered by four perfect matchings?"
+find = "such a snark, or an exhaustive search showing there is none."
+known = "Searches by others are reported to settle all orders up to 38: only the Petersen graph and one graph on 34 vertices cannot be covered. Order 40 is open. Our own partial search at order 40 found none, which proves nothing."
+status = "open"
+results = ["T11", "T12", "T14"]
+sources = [
+  { text = "arXiv 2605.09475", url = "https://arxiv.org/abs/2605.09475" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/HalinSnark.html" },
+]
+
+[[section]]
+name = "Ramsey theory"
+
+[[section.problem]]
+number = 58
+title = "R(5,5)"
+question = "In what size of group must there be 5 people who all know each other or 5 who are all strangers?"
+find = "a 2-colouring of K₄₃ with no single-coloured K₅."
+known = "Between 43 and 46."
+status = "open"
+results = ["T7"]
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/RamseyNumber.html" },
+  { text = "arXiv 2409.15709", url = "https://arxiv.org/abs/2409.15709" },
+]
+
+[[section.problem]]
+number = 59
+title = "R(4,6)"
+question = "What is the smallest n such that every graph on n vertices has a 4-clique or 6 independent vertices?"
+find = "a graph on 36 or more vertices with neither."
+known = "Between 36 and 40."
+status = "open"
+results = ["T7"]
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/RamseyNumber.html" },
+]
+
+[[section.problem]]
+number = 60
+title = "R(3,10)"
+question = "What is the smallest n such that every graph on n vertices has a triangle or 10 independent vertices?"
+find = "a triangle-free graph on 40 vertices with no 10 independent vertices."
+known = "Either 40 or 41."
+status = "open"
+results = ["T7"]
+sources = [
+  { text = "OEIS A000791", url = "https://oeis.org/A000791" },
+  { text = "arXiv 2401.00392", url = "https://arxiv.org/abs/2401.00392" },
+]
+
+[[section.problem]]
+number = 61
+title = "R(3,3,3,3)"
+question = "How large can a complete graph be if its edges are 4-coloured with no single-coloured triangle?"
+find = "such a colouring of K₅₁."
+known = "Between 51 and 62. An upper bound of 60 is reported."
+status = "open"
+sources = [
+  { text = "arXiv 2610.36648", url = "https://arxiv.org/abs/2610.36648" },
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Ramsey%27s_theorem" },
+]
+
+[[section.problem]]
+number = 62
+title = "R(4,5;3)"
+question = "The same question for triples: how many points force 4 points with all triples red or 5 with all triples blue?"
+find = "a colouring of the triples of 38 or more points avoiding both."
+known = "At least 38. R(4,4;3) = 13 is the only non-trivial hypergraph value known."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/RamseyNumber.html" },
+]
+
+[[section.problem]]
+number = 63
+title = "Folkman number Fₑ(3,3;4)"
+question = "What is the smallest graph with no K₄ in which every 2-colouring of the edges has a single-coloured triangle?"
+find = "one with fewer than 786 vertices."
+known = "Between 21 and 786."
+status = "open"
+sources = [
+  { text = "arXiv 1904.01937", url = "https://arxiv.org/abs/1904.01937" },
+  { text = "Lange–Radziszowski–Xu", url = "https://www.cs.rit.edu/~spr/PUBL/fe334mc12.pdf" },
+]
+
+[[section.problem]]
+number = 64
+title = "Directed Ramsey numbers"
+question = "How many vertices force a digraph to have n independent vertices or a transitive tournament on m vertices?"
+find = "exact values of k(n,m) and digraphs that avoid both."
+known = "Not determined in general."
+status = "open"
+sources = [
+  { text = "Erdős Problem 112", url = "https://www.erdosproblems.com/112" },
+]
+
+[[section.problem]]
+number = 65
+title = "Which graph has the largest Ramsey number?"
+question = "Among graphs with m edges and no isolated vertices, is the Ramsey number largest for the most clique-like one?"
+find = "a graph with m edges and a larger Ramsey number."
+known = "Open."
+status = "open"
+sources = [
+  { text = "Erdős Problem 545", url = "https://www.erdosproblems.com/545" },
+]
+
+[[section]]
+name = "Extremal graph theory"
+
+[[section.problem]]
+number = 66
+title = "Most edges without a 4-cycle, 41 vertices"
+question = "What is the maximum number of edges in a graph on 41 vertices with no 4-cycle?"
+find = "one with 133 edges, or a proof that 132 is the maximum."
+known = "Exact values are known up to 40 vertices."
+status = "open"
+sources = [
+  { text = "OEIS A006855", url = "https://oeis.org/A006855" },
+]
+
+[[section.problem]]
+number = 67
+title = "Most edges with girth 5, 54 vertices"
+question = "What is the maximum number of edges on 54 vertices with no triangle or 4-cycle?"
+find = "one with 186 or more edges."
+known = "Exact values are known up to 53 vertices; for 54 the best is 185."
+status = "open"
+sources = [
+  { text = "OEIS A006856", url = "https://oeis.org/A006856" },
+]
+
+[[section.problem]]
+number = 68
+title = "Turán’s tetrahedron problem"
+question = "How many triples can be chosen from n points with no 4 points having all four triples?"
+find = "a 3-uniform hypergraph larger than Turán’s construction."
+known = "Open since 1941; $500 prize."
+status = "open"
+sources = [
+  { text = "Erdős Problem 500", url = "https://www.erdosproblems.com/500" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/TuransTetrahedronProblem.html" },
+]
+
+[[section.problem]]
+number = 69
+title = "Making triangle-free graphs bipartite"
+question = "Can every triangle-free graph on 5n vertices be made bipartite by deleting at most n² edges?"
+find = "a triangle-free graph that needs more."
+known = "Deleting 1.064n² edges is always enough. A 2026 claim for 5 ≤ n ≤ 40 was withdrawn."
+status = "open"
+sources = [
+  { text = "Erdős Problem 23", url = "https://www.erdosproblems.com/23" },
+]
+
+[[section.problem]]
+number = 70
+title = "Erdős–Gyárfás conjecture"
+question = "Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?"
+find = "a graph with minimum degree 3 and no such cycle."
+known = "Proved for diameter at most 3 and other classes. A counterexample is reported to need at least 24 vertices."
+status = "open"
+sources = [
+  { text = "arXiv 2609.04686", url = "https://arxiv.org/abs/2609.04686" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html" },
+  { text = "Erdős Problem 64", url = "https://www.erdosproblems.com/64" },
+]
+
+[[section.problem]]
+number = 71
+title = "Tuza’s conjecture"
+question = "If a graph has at most k edge-disjoint triangles, can all triangles be destroyed by deleting 2k edges?"
+find = "a graph that needs more."
+known = "Reported for maximum degree up to 10. In general, 8k/3 edges are reported to be enough."
+status = "open"
+sources = [
+  { text = "arXiv 2612.12882", url = "https://arxiv.org/abs/2612.12882" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/TuzasConjecture.html" },
+  { text = "Erdős Problem 167", url = "https://www.erdosproblems.com/167" },
+]
+
+[[section.problem]]
+number = 72
+title = "Bollobás–Eldridge–Catlin conjecture"
+question = "Can two n-vertex graphs with maximum degrees a and b be placed on the same vertices without sharing an edge whenever (a + 1)(b + 1) ≤ n + 1?"
+find = "two graphs that cannot."
+known = "Reported for large n when the smaller degree is bounded, and asymptotically in general."
+status = "open"
+sources = [
+  { text = "arXiv 2612.10346", url = "https://arxiv.org/abs/2612.10346" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Bollobas-Eldridge-CatlinConjecture.html" },
+]
+
+[[section.problem]]
+number = 73
+title = "Loebl–Komlós–Sós conjecture"
+question = "If at least half the vertices have degree at least k, does the graph contain every tree with k edges?"
+find = "a graph and a tree that fail."
+known = "An approximate version is proved."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Loebl-Komlos-SosConjecture.html" },
+]
+
+[[section]]
+name = "Colouring"
+
+[[section.problem]]
+number = 74
+title = "Reed’s conjecture"
+question = "Is the chromatic number at most the average of the clique number and the maximum degree plus one, rounded up?"
+find = "a graph that needs more colours."
+known = "Open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ReedsConjecture.html" },
+]
+
+[[section.problem]]
+number = 75
+title = "Total colouring conjecture"
+question = "Can vertices and edges together always be properly coloured with Δ + 2 colours?"
+find = "a graph that needs Δ + 3."
+known = "Open in general."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/TotalColoringConjecture.html" },
+]
+
+[[section.problem]]
+number = 76
+title = "List edge colouring conjecture"
+question = "If every edge has its own list of colours, are lists of size χ′ always enough?"
+find = "a graph where they are not."
+known = "Open. The version for total colouring was disproved in 2026."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/List_edge-coloring" },
+  { text = "arXiv 2609.38417", url = "https://arxiv.org/abs/2609.38417" },
+]
+
+[[section.problem]]
+number = 77
+title = "Strong edge colouring"
+question = "Can the edges always be coloured with 5Δ²/4 colours (slightly fewer for odd Δ) so that each colour class is an induced matching?"
+find = "a graph that needs more. For Δ = 5, the smallest open case, one that needs 30."
+known = "True for Δ ≤ 3. Reported for Δ = 4, with the sharp bound 20, and for Δ ≥ 1275. For Δ = 5 the conjectured bound is 29."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Erdos-NesetrilConjecture.html" },
+  { text = "Erdős Problem 149", url = "https://www.erdosproblems.com/149" },
+  { text = "arXiv 2612.33441", url = "https://arxiv.org/abs/2612.33441" },
+  { text = "arXiv 2612.29989", url = "https://arxiv.org/abs/2612.29989" },
+]
+
+[[section.problem]]
+number = 78
+title = "Strong chromatic number"
+question = "If the vertices are split into groups of size 2Δ, is there always a proper colouring with 2Δ colours in which every group uses each colour once?"
+find = "a graph and grouping with none, for Δ ≥ 3."
+known = "For Δ ≤ 2, a December 2026 unrefereed proof claims strong 4-choosability (previously groups of 5 were known sufficient); the conjecture remains open for Δ ≥ 3."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/StrongChromaticNumber.html" },
+  { text = "arXiv 2406.17723", url = "https://arxiv.org/abs/2406.17723" },
+  { text = "Hexagon 2612.03958v1", url = "https://hexagonmath.org/2612.03958v1" },
+]
+
+[[section.problem]]
+number = 79
+title = "Earth–Moon problem"
+question = "If every country has one region on Earth and one on the Moon, how many colours can a map need?"
+find = "a union of two planar graphs with chromatic number 10."
+known = "Between 9 and 12."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Earth-MoonProblem.html" },
+]
+
+[[section.problem]]
+number = 80
+title = "Albertson’s conjecture"
+question = "Does every graph with chromatic number r have crossing number at least that of Kᵣ?"
+find = "a graph with chromatic number 30 or more and fewer crossings."
+known = "Reported for all r up to 29."
+status = "claimed"
+answer = "A proof for all r was posted in September 2026. It is not refereed."
+sources = [
+  { text = "arXiv 2609.01682", url = "https://arxiv.org/abs/2609.01682" },
+  { text = "arXiv 2609.04771", url = "https://arxiv.org/abs/2609.04771" },
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Albertson_conjecture" },
+]
+
+[[section.problem]]
+number = 81
+title = "Cereceda’s conjecture"
+question = "With k ≥ d + 2 colours on a d-degenerate graph, can any colouring reach any other in about n² single-vertex changes?"
+find = "graphs that need more steps."
+known = "Open even for d = 2."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Cereceda%27s_conjecture" },
+]
+
+[[section.problem]]
+number = 82
+title = "Neumann-Lara’s conjecture"
+question = "Can the vertices of every planar oriented graph be split into two sets with no directed cycle inside either?"
+find = "a planar oriented graph that needs three sets."
+known = "True when there are no directed triangles. The latest source found stating it open is from 2019."
+status = "open"
+sources = [
+  { text = "arXiv 1907.00351", url = "https://arxiv.org/abs/1907.00351" },
+]
+
+[[section.problem]]
+number = 83
+title = "Vertex-distinguishing edge colouring"
+question = "If k colours are enough by counting, do k + 1 always give a proper edge colouring in which every vertex sees a different colour set?"
+find = "a graph that needs k + 2 (Burris–Schelp)."
+known = "Open in general."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Vertex-DistinguishingColoring.html" },
+]
+
+[[section.problem]]
+number = 84
+title = "Dynamic colouring of planar graphs"
+question = "If each vertex must see at least min(r, degree) colours around it, do r + 5 colours suffice for planar graphs when 3 ≤ r ≤ 7, and ⌊3r/2⌋ + 1 when r ≥ 8?"
+find = "a planar graph that needs more."
+known = "Open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/DynamicColoring.html" },
+]
+
+[[section.problem]]
+number = 85
+title = "Linear arboricity conjecture"
+question = "Can the edges be split into ⌈(Δ + 1)/2⌉ forests made only of paths?"
+find = "a graph that needs more."
+known = "Proved for degrees 3 and 4; reported for all sufficiently large Δ."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/LinearArboricityConjecture.html" },
+  { text = "arXiv 2612.40224", url = "https://arxiv.org/abs/2612.40224" },
+]
+
+[[section]]
+name = "Paths and cycles"
+
+[[section.problem]]
+number = 86
+title = "Lovász’s conjecture"
+question = "Does every connected vertex-transitive graph have a Hamiltonian path?"
+find = "one without. Only a handful have no Hamiltonian cycle."
+known = "No counterexample known."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/LovaszConjecture.html" },
+  { text = "arXiv 2609.38135", url = "https://arxiv.org/abs/2609.38135" },
+]
+
+[[section.problem]]
+number = 87
+title = "Hamilton-connected vertex-transitive graphs"
+question = "Apart from cycles and the dodecahedron, does every non-bipartite Hamiltonian vertex-transitive graph have a Hamiltonian path between every pair of vertices?"
+find = "one that does not."
+known = "Open. There is a matching question for bipartite graphs."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Hamilton-ConnectedGraph.html" },
+]
+
+[[section.problem]]
+number = 88
+title = "Alspach’s decomposition conjecture"
+question = "Can every connected 2k-regular Cayley graph of a finite abelian group be split into Hamiltonian cycles?"
+find = "a 6-regular one that cannot."
+known = "True for k ≤ 2. The latest source found is from 2022."
+status = "open"
+sources = [
+  { text = "Erde–Lehner 2022", url = "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9544382/" },
+]
+
+[[section.problem]]
+number = 89
+title = "Sheehan’s conjecture"
+question = "Can a 4-regular graph have exactly one Hamiltonian cycle?"
+find = "one that does."
+known = "None with up to 21 vertices. Impossible for degree 17 and above."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/UniquelyHamiltonianGraph.html" },
+  { text = "arXiv 2611.06985", url = "https://arxiv.org/abs/2611.06985" },
+]
+
+[[section.problem]]
+number = 90
+title = "Matthews–Sumner conjecture"
+question = "Is every 4-connected claw-free graph Hamiltonian? This is equivalent to Thomassen’s conjecture on line graphs."
+find = "a 4-connected line graph with no Hamiltonian cycle."
+known = "Open. True for 5-connected line graphs of minimum degree 6. The latest source found is from 2019."
+status = "open"
+sources = [
+  { text = "arXiv 1907.08029", url = "https://arxiv.org/abs/1907.08029" },
+]
+
+[[section.problem]]
+number = 91
+title = "Chords of longest cycles"
+question = "In a 3-connected graph, does every longest cycle have a chord?"
+find = "a 3-connected graph with a chordless longest cycle."
+known = "A 2026 result shows at least one longest cycle has a chord."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/LongestCycle.html" },
+]
+
+[[section.problem]]
+number = 92
+title = "Three longest paths"
+question = "Do any three longest paths in a connected graph share a vertex?"
+find = "a connected graph with three that do not."
+known = "False for seven paths; reported false for six ([arXiv 2612.39454](https://arxiv.org/abs/2612.39454)). A 2020 proof was withdrawn."
+status = "open"
+sources = [
+  { text = "arXiv 2101.07859", url = "https://arxiv.org/abs/2101.07859" },
+  { text = "arXiv 2006.16245", url = "https://arxiv.org/abs/2006.16245" },
+]
+
+[[section.problem]]
+number = 93
+title = "Gallai’s path conjecture"
+question = "Can the edges of every connected n-vertex graph be split into at most ⌈n/2⌉ paths?"
+find = "a graph that needs more."
+known = "True for graphs with no K₅ minor."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/GallaisPathDecompositionConjecture.html" },
+  { text = "Erdős Problem 583", url = "https://www.erdosproblems.com/583" },
+]
+
+[[section.problem]]
+number = 94
+title = "Shortest cycle cover"
+question = "Can the edges of every bridgeless graph be covered by cycles of total length at most 7/5 of the number of edges?"
+find = "a graph that needs more."
+known = "Open. The Petersen graph meets the bound exactly."
+status = "open"
+results = ["T15"]
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ShortestCycleCoverConjecture.html" },
+]
+
+[[section]]
+name = "Flows and matchings"
+
+[[section.problem]]
+number = 95
+title = "Tutte’s 5-flow conjecture"
+question = "Does every bridgeless graph have a nowhere-zero 5-flow?"
+find = "a bridgeless cubic graph without one."
+known = "A smallest counterexample has girth at least 9. A 6-flow always exists."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Nowhere-zero_flow" },
+  { text = "arXiv 2603.23328", url = "https://arxiv.org/abs/2603.23328" },
+]
+
+[[section.problem]]
+number = 96
+title = "Tutte’s 4-flow conjecture"
+question = "Does every bridgeless graph with no Petersen minor have a nowhere-zero 4-flow?"
+find = "a non-cubic example without one."
+known = "A proof is claimed for cubic graphs only."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Tutte4-FlowConjecture.html" },
+]
+
+[[section.problem]]
+number = 97
+title = "Tutte’s 3-flow conjecture"
+question = "Does every 4-edge-connected graph have a nowhere-zero 3-flow?"
+find = "one without."
+known = "True for 6-edge-connected graphs."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Nowhere-zero_flow" },
+]
+
+[[section.problem]]
+number = 98
+title = "Berge–Fulkerson conjecture"
+question = "Does every bridgeless cubic graph have six perfect matchings that cover each edge exactly twice?"
+find = "a snark without them."
+known = "Open. A smallest counterexample must be cyclically 5-edge-connected, and cannot contain the Petersen graph minus three disjoint edges."
+status = "open"
+results = ["T1", "T13"]
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/FulkersonConjecture.html" },
+  { text = "arXiv 2608.10028", url = "https://arxiv.org/abs/2608.10028" },
+]
+
+[[section.problem]]
+number = 99
+title = "Fan–Raspaud conjecture"
+question = "Does every bridgeless cubic graph have three perfect matchings with no edge in common?"
+find = "a snark without them. It would also refute Berge–Fulkerson."
+known = "Open. A smallest counterexample has girth at least 5, and cannot contain the Petersen graph minus two disjoint edges."
+status = "open"
+results = ["T2", "T8", "T9", "T10", "T13", "T14"]
+sources = [
+  { text = "arXiv 1805.06828", url = "https://arxiv.org/abs/1805.06828" },
+]
+
+[[section]]
+name = "Trees, labellings and reconstruction"
+
+[[section.problem]]
+number = 100
+title = "Graceful tree conjecture"
+question = "Can the vertices of every tree with n vertices be numbered 0 … n − 1 so that all edge differences are distinct?"
+find = "a tree that cannot."
+known = "True up to 35 vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/GracefulTreeConjecture.html" },
+]
+
+[[section.problem]]
+number = 101
+title = "Antimagic labelling"
+question = "Except for a single edge, can the edges of every connected graph be numbered 1 … m so that all vertex sums differ?"
+find = "a connected graph that cannot."
+known = "Reported for graphs with at least 10⁷⁹⁵ vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/AntimagicLabelingConjecture.html" },
+]
+
+[[section.problem]]
+number = 102
+title = "Tree packing conjecture"
+question = "Given one tree of each size 1 … n, can they always be packed to fill Kₙ exactly?"
+find = "a list of trees that cannot."
+known = "Proved only for part of the list when n is large."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/TreePackingConjecture.html" },
+  { text = "Erdős Problem 743", url = "https://www.erdosproblems.com/743" },
+]
+
+[[section.problem]]
+number = 103
+title = "Reconstruction conjecture"
+question = "Is every graph on at least 3 vertices determined by its vertex-deleted subgraphs?"
+find = "two different graphs with the same collection."
+known = "True up to 13 vertices."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/GraphReconstructionConjecture.html" },
+]
+
+[[section.problem]]
+number = 104
+title = "Edge reconstruction conjecture"
+question = "Is every graph with at least 4 edges determined by its edge-deleted subgraphs?"
+find = "two different graphs with the same collection."
+known = "Open; it would follow from the reconstruction conjecture."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Reconstruction_conjecture" },
+]
+
+[[section.problem]]
+number = 105
+title = "New digraph reconstruction conjecture"
+question = "Is every digraph determined by its vertex-deleted subgraphs if the in- and out-degree of each deleted vertex is also given?"
+find = "two different digraphs with the same data."
+known = "Open. Without the degree data the statement is false."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/New_digraph_reconstruction_conjecture" },
+]
+
+[[section]]
+name = "Directed graphs"
+
+[[section.problem]]
+number = 106
+title = "Caccetta–Häggkvist conjecture"
+question = "Does every n-vertex digraph with all out-degrees at least n/3 have a directed triangle or shorter cycle?"
+find = "a digraph that does not."
+known = "0.3385n is reported to be enough."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Caccetta-HaggkvistConjecture.html" },
+]
+
+[[section.problem]]
+number = 107
+title = "Bermond–Thomassen conjecture"
+question = "Does minimum out-degree 2k − 1 guarantee k vertex-disjoint directed cycles?"
+find = "a digraph with minimum out-degree 7 and no four disjoint cycles."
+known = "Reported true for k ≥ 10⁹⁰⁰⁰; open for smaller k from 4 up."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Bermond-ThomassenConjecture.html" },
+  { text = "arXiv 2608.12948", url = "https://arxiv.org/abs/2608.12948" },
+  { text = "arXiv 2612.36586", url = "https://arxiv.org/abs/2612.36586" },
+]
+
+[[section.problem]]
+number = 108
+title = "Small quasi-kernel conjecture"
+question = "Does every digraph in which each vertex has an incoming arc have a quasi-kernel with at most half the vertices?"
+find = "a digraph that does not."
+known = "Open."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Quasi-Kernel.html" },
+]
+
+[[section.problem]]
+number = 109
+title = "Berge’s path partition conjecture"
+question = "For every optimal partition of a digraph into paths (in the k-norm), are there k disjoint independent sets that meet each path as often as possible?"
+find = "a digraph that fails."
+known = "Open. Linial’s weaker conjectures are reported proved."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/BergePathPartitionConjecture.html" },
+  { text = "arXiv 2612.28170", url = "https://arxiv.org/abs/2612.28170" },
+]
+
+[[section.problem]]
+number = 110
+title = "Rainbow cycles"
+question = "If an n-vertex graph has n edge colours, each on at least r edges, is there a cycle of length at most ⌈n/r⌉ with no repeated colour?"
+find = "a coloured graph with none."
+known = "n/r + 5000 is enough."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/RainbowGirth.html" },
+]
+
+[[section]]
+name = "Drawings, surfaces and minors"
+
+[[section.problem]]
+number = 111
+title = "Jørgensen’s conjecture"
+question = "Does every 6-connected graph with no K₆ minor become planar when some vertex is removed?"
+find = "a 6-connected graph that does not."
+known = "True for all large graphs and for up to 13 vertices."
+status = "open"
+sources = [
+  { text = "Wikipedia", url = "https://en.wikipedia.org/wiki/Apex_graph" },
+  { text = "arXiv 2612.07532", url = "https://arxiv.org/abs/2612.07532" },
+  { text = "arXiv 2604.03433", url = "https://arxiv.org/abs/2604.03433" },
+]
+
+[[section.problem]]
+number = 112
+title = "Crossing number of K₁₂ on the torus"
+question = "What is the fewest crossings when K₁₂ is drawn on a torus?"
+find = "a drawing with fewer than 70 crossings."
+known = "Between 62 and 70."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/ToroidalCrossingNumber.html" },
+]
+
+[[section.problem]]
+number = 113
+title = "Crossing number of path complements"
+question = "For even n ≥ 12, does the complement of the n-vertex path have the same crossing number as Kₙ₋₂?"
+find = "a drawing with fewer crossings."
+known = "True for odd n, and for n = 8 and 10."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/PathComplementGraph.html" },
+]
+
+[[section.problem]]
+number = 114
+title = "Genus of complete tripartite graphs"
+question = "Is the genus of K(k,m,n), k ≥ m ≥ n, always ⌈(k − 2)(m + n − 2)/4⌉?"
+find = "values of k, m, n where it is larger."
+known = "Proved in many cases."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/OrientableGenus.html" },
+]
+
+[[section]]
+name = "Products and algebraic invariants"
+
+[[section.problem]]
+number = 115
+title = "Vizing’s conjecture"
+question = "Is the domination number of a Cartesian product at least the product of the domination numbers?"
+find = "two graphs whose product can be dominated with fewer vertices."
+known = "Half of that is guaranteed; two-thirds is reported."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/VizingConjecture.html" },
+  { text = "arXiv 2607.01109", url = "https://arxiv.org/abs/2607.01109" },
+]
+
+[[section.problem]]
+number = 116
+title = "Merino–Welsh conjecture"
+question = "In a loopless bridgeless multigraph, is the number of spanning trees at most the larger of the numbers of acyclic and of totally cyclic orientations?"
+find = "a loopless bridgeless multigraph with more spanning trees."
+known = "Open for loopless bridgeless multigraphs in general. Reported in December 2026 for simple graphs and for multigraphs of minimum degree at least 3. True for sparse and dense graphs; a stronger matroid version is false."
+status = "open"
+sources = [
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/Merino-WelshConjecture.html" },
+  { text = "arXiv 2611.15008", url = "https://arxiv.org/abs/2611.15008" },
+  { text = "arXiv 2612.39953", url = "https://arxiv.org/abs/2612.39953" },
+  { text = "arXiv 2612.32558", url = "https://arxiv.org/abs/2612.32558" },
+]
+
+[[section.problem]]
+number = 117
+title = "Schurian polyhedra"
+question = "For every 3-connected planar graph, does the standard refinement algorithm (2-dimensional Weisfeiler–Leman) find exactly the symmetry classes of vertex pairs?"
+find = "a polyhedral graph where it does not."
+known = "True up to 16 vertices. A December 2026 preprint reports that the algorithm identifies every such graph and finds its vertex orbits; the question here is about pairs."
+status = "open"
+sources = [
+  { text = "arXiv 2612.02788", url = "https://arxiv.org/abs/2612.02788" },
+  { text = "MathWorld", url = "https://mathworld.wolfram.com/SchurianGraph.html" },
+]
+
+# Settled or claimed before they got a number.
+
+[[unnumbered]]
+title = "Barnette’s conjecture"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Borodin–Kostochka conjecture"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Brouwer’s Laplacian conjecture"
+status = "claimed"
+answer = "Proof claimed."
+sources = [{ text = "arXiv 2606.12197", url = "https://arxiv.org/abs/2606.12197" }]
+
+[[unnumbered]]
+title = "Chvátal’s toughness conjecture"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Crossing numbers of Kₙ and Kₘ,ₙ"
+status = "claimed"
+answer = "Proofs claimed."
+sources = [
+  { text = "OpenAI, Kₙ", url = "https://github.com/openai/math/tree/main/preprints/The-crossing-number-of-complete-graphs-September-23-2026" },
+  { text = "OpenAI, Kₘ,ₙ", url = "https://github.com/openai/math/tree/main/preprints/The-crossing-number-of-complete-bipartite-graphs-September-23-2026" },
+]
+
+[[unnumbered]]
+title = "Cycle double cover conjecture"
+status = "solved"
+answer = "Proved by OpenAI in July 2026. The proof is checked in Lean, and two mathematicians wrote it out independently."
+sources = [
+  { text = "OpenAI, Lean proof", url = "https://github.com/openai/cdc-lean" },
+  { text = "Geelen, arXiv 2607.15399", url = "https://arxiv.org/abs/2607.15399" },
+  { text = "Oum, arXiv 2607.16356", url = "https://arxiv.org/abs/2607.16356" },
+]
+
+[[unnumbered]]
+title = "Erdős matching conjecture"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Erdős–Lovász Tihany conjecture"
+status = "claimed"
+answer = "Disproof claimed."
+sources = [{ text = "Hexagon 2612.10134v1", url = "https://hexagonmath.org/2612.10134v1" }]
+
+[[unnumbered]]
+title = "Graham’s pebbling conjecture"
+status = "claimed"
+answer = "Disproof claimed."
+sources = [{ text = "Hexagon 2612.03582v1", url = "https://hexagonmath.org/2612.03582v1" }]
+
+[[unnumbered]]
+title = "Grünbaum–Nash-Williams conjecture"
+status = "claimed"
+answer = "Proof claimed (LLM + Lean 4)."
+sources = [{ text = "Hexagon 2612.01537", url = "https://hexagonmath.org/2612.01537" }]
+
+[[unnumbered]]
+title = "Hadwiger’s conjecture"
+status = "solved"
+answer = "Disproved by OpenAI in September 2026. The counterexample was checked in Lean, also in a separate port by Bonnet."
+sources = [
+  { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/A-counterexample-to-Hadwigers-conjecture-September-23-2026" },
+  { text = "Bonnet, Lean proof", url = "https://github.com/EdouardBonnet/hadwiger-counterexample" },
+]
+
+[[unnumbered]]
+title = "Krenn–Gu conjecture (quantum optics)"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Kriesell’s conjecture on tough graphs"
+status = "claimed"
+answer = "Disproof claimed."
+sources = [{ text = "arXiv 2612.38255", url = "https://arxiv.org/abs/2612.38255" }]
+
+[[unnumbered]]
+title = "Minimum broadcast graph on 23 vertices"
+status = "claimed"
+answer = "Computer proof claimed."
+
+[[unnumbered]]
+title = "Negami’s planar cover conjecture"
+status = "claimed"
+answer = "Proof claimed."
+
+[[unnumbered]]
+title = "Petersen colouring conjecture"
+status = "solved"
+answer = "Disproved."
+sources = [{ text = "arXiv 2608.10028", url = "https://arxiv.org/abs/2608.10028" }]
+
+[[unnumbered]]
+title = "Polycirculant conjecture"
+status = "solved"
+answer = "Disproved."
+sources = [{ text = "arXiv 2607.23423", url = "https://arxiv.org/abs/2607.23423" }]
+
+[[unnumbered]]
+title = "Randić index and radius"
+status = "claimed"
+answer = "Proof claimed."
+sources = [{ text = "arXiv 2612.21083", url = "https://arxiv.org/abs/2612.21083" }]
+
+[[unnumbered]]
+title = "Ryser’s covering conjecture"
+status = "claimed"
+answer = "Counterexample claimed."
+sources = [
+  { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/A-Counterexample-to-Rysers-Covering-Conjecture-September-23-2026" },
+]
+
+[[unnumbered]]
+title = "Seymour’s second neighbourhood conjecture"
+status = "claimed"
+answer = "Proof claimed."
+sources = [
+  { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/A-proof-of-Seymours-second-neighborhood-conjecture-September-23-2026" },
+]
+
+[[unnumbered]]
+title = "Sidorenko’s conjecture"
+status = "claimed"
+answer = "Counterexample claimed."
+sources = [
+  { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/A-counterexample-to-Sidorenkos-conjecture-September-23-2026" },
+]
+
+[[unnumbered]]
+title = "Smallest graph with quantum below classical chromatic number"
+status = "solved"
+answer = "Proved: 14 vertices."
+sources = [{ text = "arXiv 2311.08194", url = "https://arxiv.org/abs/2311.08194" }]
+
+[[unnumbered]]
+title = "Square energy conjecture"
+status = "claimed"
+answer = "Proof claimed."
+sources = [{ text = "arXiv 2607.18031", url = "https://arxiv.org/abs/2607.18031" }]
+
+[[unnumbered]]
+title = "Straight-line crossings of K₂₈"
+status = "claimed"
+answer = "Proof claimed (Sadhu, Nov 2026)."
+sources = [{ text = "DOI 10.5281/zenodo.24326524", url = "https://doi.org/10.5281/zenodo.24326524" }]
+
+[[unnumbered]]
+title = "Sunflower conjecture"
+status = "claimed"
+answer = "Proof claimed."
+sources = [
+  { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/An-exponential-bound-for-sunflowers-November-24-2026" },
+]
+
+[[unnumbered]]
+title = "Teschner’s bondage number conjecture"
+status = "solved"
+answer = "Disproved."
+sources = [{ text = "arXiv 2609.02477", url = "https://arxiv.org/abs/2609.02477" }]
+
+[[unnumbered]]
+title = "Twelve-faced Szilassi-type polyhedron"
+status = "claimed"
+answer = "Nonexistence proof claimed."
+
+[[unnumbered]]
+title = "Unimodal independence polynomials of trees"
+status = "claimed"
+answer = "Proof claimed."
+sources = [{ text = "arXiv 2610.07943", url = "https://arxiv.org/abs/2610.07943" }]

@@ -3,6 +3,7 @@
 use crate::catalog::{list, Catalog, Entry, Kind, Origin, Status};
 use crate::lists::counts;
 use crate::markdown::{self, escape, math};
+use crate::problems::{self, Problems, State};
 use crate::{read, AUTHOR, REPOSITORY, SITE};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -10,7 +11,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The documents that get a page: file, address, and the date for write-ups that can be cited.
-const DOCUMENTS: [(&str, &str, Option<&str>); 11] = [
+const DOCUMENTS: [(&str, &str, Option<&str>); 12] = [
     (
         "research/snark-cluster/reduce/berge-fulkerson.md",
         "berge-fulkerson",
@@ -42,6 +43,7 @@ const DOCUMENTS: [(&str, &str, Option<&str>); 11] = [
         "snark-search",
         None,
     ),
+    (problems::LINKS, "open-problem-links", None),
 ];
 
 /// Everything that can be found by the search.
@@ -60,6 +62,7 @@ struct Record {
 pub struct Site<'a> {
     root: &'a Path,
     catalog: &'a Catalog,
+    problems: &'a Problems,
     /// The commit that links to source files point to, so that line numbers stay right.
     commit: String,
     files: BTreeMap<String, String>,
@@ -67,16 +70,23 @@ pub struct Site<'a> {
 }
 
 /// All pages, by their path in the site.
-pub fn write(root: &Path, catalog: &Catalog, commit: &str) -> BTreeMap<String, String> {
+pub fn write(
+    root: &Path,
+    catalog: &Catalog,
+    problems: &Problems,
+    commit: &str,
+) -> BTreeMap<String, String> {
     let mut site = Site {
         root,
         catalog,
+        problems,
         commit: commit.to_string(),
         files: BTreeMap::new(),
         records: Vec::new(),
     };
     site.results();
     site.parameters();
+    site.problems();
     site.documents();
     site.theorems();
     site.overview();
@@ -133,6 +143,9 @@ impl Site<'_> {
 
     /// The page of a document, if it has one.
     fn document(path: &str) -> Option<String> {
+        if path == problems::LIST {
+            return Some("problems/".to_string());
+        }
         DOCUMENTS
             .iter()
             .find(|(file, ..)| *file == path)
@@ -177,7 +190,7 @@ impl Site<'_> {
              <link rel=\"stylesheet\" href=\"{base}results/pages.css\">\n{head}</head>\n<body>\n\
              <a class=\"skip\" href=\"#content\">Skip to content</a>\n\
              <header class=\"top\"><a class=\"brand\" href=\"{base}\">findagraph</a>\n<nav aria-label=\"Site\">\
-             <a href=\"{base}results/\"{}>Results</a> <a href=\"{base}results/parameters/\"{}>Parameters</a> \
+             <a href=\"{base}results/\"{}>Results</a> <a href=\"{base}problems/\"{}>Problems</a> <a href=\"{base}results/parameters/\"{}>Parameters</a> \
              <a href=\"{base}docs/\"{}>Documents</a> <a href=\"{base}results/lean/\"{}>Lean</a> \
              <a href=\"{base}\">Find a graph</a></nav></header>\n\
              <main id=\"content\">\n{body}</main>\n\
@@ -185,7 +198,7 @@ impl Site<'_> {
              <a href=\"{REPOSITORY}\">Source on GitHub</a>. Released under the \
              <a href=\"{REPOSITORY}/blob/main/LICENSE\">Apache License 2.0</a>.</p></footer>\n\
              </body>\n</html>\n",
-            current("results"), current("parameters"), current("documents"), current("lean"),
+            current("results"), current("problems"), current("parameters"), current("documents"), current("lean"),
         );
         assert!(
             self.files
@@ -535,6 +548,35 @@ impl Site<'_> {
             "Every graph parameter with theorems, bounds and impossible values in findagraph.",
             "",
             &index,
+        );
+    }
+
+    fn problems(&mut self) {
+        let problems = self.problems;
+        for p in problems.all() {
+            self.records.push(Record {
+                kind: "problem",
+                label: format!("#{}", p.number),
+                address: format!("problems/#p{}", p.number),
+                title: p.title.clone(),
+                summary: cut(&p.question, 260),
+                badge: p.status.label().to_string(),
+                tags: format!("{} problem", p.status.tag()),
+                keywords: "open problem conjecture".to_string(),
+                text: format!("{} {} {}", p.find, p.known, p.answer),
+            });
+        }
+        let body = problems::page(problems, self.catalog);
+        self.page(
+            "problems/",
+            "problems",
+            "Open problems in graph theory that one graph could settle",
+            &format!(
+                "{} open problems and conjectures in graph theory that a single finite graph could settle, with what is known, sources, and which are solved.",
+                problems.count(State::Open)
+            ),
+            "",
+            &body,
         );
     }
 
@@ -898,7 +940,7 @@ impl Site<'_> {
             "# findagraph\n\n> Finds graphs with given properties, or proves that there are none. Also a collection of {} results \
              about finite graphs with their evidence, many proved in Lean 4. By {AUTHOR}.\n\n\
              Status labels say how each result is supported. Please keep them when you quote a result.\n\n\
-             - [All results as JSON]({SITE}results/results.json)\n- [Results]({SITE}results/)\n- [Source code]({REPOSITORY})\n\n## Results of this project\n\n",
+             - [All results as JSON]({SITE}results/results.json)\n- [Results]({SITE}results/)\n- [Open problems]({SITE}problems/)\n- [Source code]({REPOSITORY})\n\n## Results of this project\n\n",
             self.catalog.entries.len()
         );
         for e in self

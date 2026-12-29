@@ -201,6 +201,12 @@ kbd {
   min-inline-size: 0;
 }
 
+/* Gives way first when the bar is narrow. */
+.topbar-controls .select-compact {
+  flex-shrink: 1;
+  min-inline-size: 7em;
+}
+
 /* Inputs & Selects */
 .select-compact,
 .select-field,

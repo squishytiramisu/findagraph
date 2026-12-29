@@ -86,6 +86,7 @@ cargo run --release -- --combination "clique_number=4, max_matching_size=1"
 |---|---|
 | Goals of the project | [VISION.md](VISION.md) |
 | How the engine works | [ARCHITECTURE.md](ARCHITECTURE.md), [the compositional engine](docs/categorical-engine.md), [performance](docs/performance.md) |
+| Open problems that one graph could settle, and which are solved | [List](research/OPEN_PROBLEMS.md), [how they depend on each other](research/OPEN_PROBLEM_LINKS.md) |
 | Domination parameters | [Case study](docs/domination-case-study.md) |
 | Which parameter values occur together | [Exact rules](docs/parameter-combinations.md), [impossible graphs](docs/impossible-graphs.md) |
 | Conjectures on cubic graphs | [Berge-Fulkerson](research/snark-cluster/reduce/berge-fulkerson.md) ([PDF](paper/berge-fulkerson.pdf)), [snarks](research/snark-cluster/README.md), [cubic multipoles](docs/cubic-multipoles.md) |
@@ -101,6 +102,6 @@ cd mathlib && lake exe cache get && lake build --wfail
 
 ## Cite and reuse
 
-Each [result page](https://squishytiramisu.github.io/findagraph/results/) has a ready citation. To cite the whole project, use the "Cite this repository" button on GitHub, which reads [CITATION.cff](CITATION.cff).
+Each [result page](https://squishytiramisu.github.io/findagraph/results/) has a ready citation. To cite the whole project, use the "Cite this repository" button on GitHub, which reads [CITATION.cff](CITATION.cff), or the DOI [10.5281/zenodo.25760006](https://doi.org/10.5281/zenodo.25760006), which always leads to the newest release.
 
 This work is under the [Apache License 2.0](LICENSE). You may use, change and share it. If you share it, keep the license and the [notice](NOTICE) that names the author. If you use it in a publication, please cite it.

@@ -1,13 +1,14 @@
 //! Lists every result of findagraph, and writes the pages about them.
 //!
-//! `lists` writes the parts of `README.md` and `results/README.md` that name results, and `pages`
-//! writes the site. Both read the same [`catalog::Catalog`].
+//! `lists` writes the parts of `README.md` and `results/README.md` that name results, and the list of
+//! open problems. `pages` writes the site. Both read the same [`catalog::Catalog`] and [`problems::Problems`].
 
 pub mod catalog;
 pub mod lean;
 pub mod lists;
 pub mod markdown;
 pub mod pages;
+pub mod problems;
 
 use std::path::Path;
 

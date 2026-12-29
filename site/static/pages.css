@@ -141,3 +141,24 @@ th, td { padding: 7px 12px 7px 0; border-block-end: 1px solid var(--border); tex
 td { min-inline-size: 3em; }
 th { font-weight: 600; }
 .document img { max-inline-size: 100%; }
+
+#show { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 20px 0; padding: 0; border: 0; }
+#show legend { float: inline-start; margin-inline-end: 4px; font-weight: 500; }
+#show label { cursor: pointer; }
+#show span { color: var(--ink-2); font-size: 14px; }
+.problem { margin-block-end: 6px; border: 1px solid var(--border); border-inline-start-width: 4px; border-radius: 6px; background: var(--surface); }
+.problem summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 9px 14px; }
+.problem summary .id:not(:empty) { min-inline-size: 2.2em; }
+.problem summary .name { flex: 1 1 60%; color: var(--ink); font-weight: 500; }
+.problem .state { font-size: 14px; }
+.problem dl { margin: 0; padding: 0 14px 14px; scroll-margin-block-start: 60px; }
+.problem.claimed { border-inline-start-style: dashed; border-inline-start-color: var(--border-strong); }
+.problem.solved { border-color: #6fcfb8; border-inline-start-color: var(--pass); background: #d6f5e9; }
+.problem.solved .state { color: var(--pass); font-weight: 600; }
+.problem.solved .state::before { content: "✓ "; }
+body:has(#show [value="open"]:checked) .problem:not(.open),
+body:has(#show [value="claimed"]:checked) .problem:not(.claimed),
+body:has(#show [value="solved"]:checked) .problem:not(.solved) { display: none; }
+main:has(#show [value="open"]:checked) section:not(:has(.open)),
+main:has(#show [value="claimed"]:checked) section:not(:has(.claimed)),
+main:has(#show [value="solved"]:checked) section:not(:has(.solved)) { display: none; }

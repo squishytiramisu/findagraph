@@ -1,6 +1,7 @@
 //! The lists of results in `README.md` and `results/README.md`.
 
 use crate::catalog::{Catalog, Entry, Kind, Origin, Status};
+use crate::problems::{self, Problems};
 use crate::{read, SITE};
 use std::path::Path;
 
@@ -209,9 +210,10 @@ them.
 ";
 
 /// The files with lists, and what they should contain.
-pub fn write(root: &Path, catalog: &Catalog) -> Vec<(&'static str, String)> {
+pub fn write(root: &Path, catalog: &Catalog, problems: &Problems) -> Vec<(&'static str, String)> {
     vec![
         ("README.md", readme(root, catalog)),
         ("results/README.md", full(catalog)),
+        (problems::LIST, problems::list(problems, catalog)),
     ]
 }

@@ -1,9 +1,9 @@
-use findagraph_site::{catalog::Catalog, lists, pages};
+use findagraph_site::{catalog::Catalog, lists, pages, problems::Problems};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
 const USAGE: &str =
-    "usage: findagraph-site lists           write the lists of results in the README files
+    "usage: findagraph-site lists           write the lists of results and open problems
        findagraph-site pages FOLDER    write the site to a new folder";
 
 fn main() -> ExitCode {
@@ -13,7 +13,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["lists"] => {
-            for (file, text) in lists::write(root, &Catalog::read(root)) {
+            let catalog = Catalog::read(root);
+            for (file, text) in lists::write(root, &catalog, &Problems::read(root, &catalog)) {
                 std::fs::write(root.join(file), text).expect("a file that can be written");
                 println!("wrote {file}");
             }
@@ -30,7 +31,8 @@ fn main() -> ExitCode {
                 .filter(|o| o.status.success())
                 .and_then(|o| String::from_utf8(o.stdout).ok());
             let commit = commit.map_or("main".to_string(), |c| c.trim().to_string());
-            let files = pages::write(root, &Catalog::read(root), &commit);
+            let catalog = Catalog::read(root);
+            let files = pages::write(root, &catalog, &Problems::read(root, &catalog), &commit);
             for source in ["web", "site/static"] {
                 let target = if source == "web" {
                     folder.to_path_buf()

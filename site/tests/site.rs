@@ -3,6 +3,7 @@
 use findagraph::query;
 use findagraph_search::Index;
 use findagraph_site::catalog::{Catalog, Kind, Status};
+use findagraph_site::problems::{Problems, State};
 use findagraph_site::{lists, pages, SITE};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -17,14 +18,19 @@ fn catalog() -> &'static Catalog {
     CATALOG.get_or_init(|| Catalog::read(root()))
 }
 
+fn problems() -> &'static Problems {
+    static PROBLEMS: OnceLock<Problems> = OnceLock::new();
+    PROBLEMS.get_or_init(|| Problems::read(root(), catalog()))
+}
+
 fn site() -> &'static BTreeMap<String, String> {
     static PAGES: OnceLock<BTreeMap<String, String>> = OnceLock::new();
-    PAGES.get_or_init(|| pages::write(root(), catalog(), "main"))
+    PAGES.get_or_init(|| pages::write(root(), catalog(), problems(), "main"))
 }
 
 #[test]
 fn lists_are_up_to_date() {
-    for (file, expected) in lists::write(root(), catalog()) {
+    for (file, expected) in lists::write(root(), catalog(), problems()) {
         assert!(
             findagraph_site::read(root(), file) == expected,
             "{file} is out of date. Run `cargo run --release -p findagraph-site -- lists`."
@@ -145,6 +151,7 @@ fn the_search_finds_what_people_type() {
         ("erdos gallai", "i3/"),
         ("konig", "i87/"),
         ("ramsey", "i67/"),
+        ("graceful tree", "problems/#p100"),
         ("mantel", "i63/"),
         ("moore bound", "i38/"),
         ("petersn graph", "t12/"),
@@ -158,6 +165,22 @@ fn the_search_finds_what_people_type() {
     }
     assert!(found("I205")[0].contains("i205/"));
     assert!(index.search("is:new").len() >= 4);
+}
+
+#[test]
+fn exactly_the_solved_problems_are_green() {
+    let page = &site()["problems/index.html"];
+    for state in State::ALL {
+        let shown = page
+            .matches(&format!("<details class=\"problem {}\">", state.tag()))
+            .count();
+        assert_eq!(shown, problems().count(state), "{state:?}");
+    }
+    let green: Vec<&str> = include_str!("../static/pages.css")
+        .lines()
+        .filter(|l| l.starts_with(".problem") && l.contains("--pass"))
+        .collect();
+    assert!(!green.is_empty() && green.iter().all(|l| l.starts_with(".problem.solved")));
 }
 
 #[test]

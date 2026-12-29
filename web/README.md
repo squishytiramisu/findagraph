@@ -24,7 +24,7 @@ python3 -m http.server 8000 --directory web
 
 Then open `http://localhost:8000/`.
 
-The **Results** link leads to pages that are not in this folder. [`site/`](../site) writes them from [`results/catalog.toml`](../results/catalog.toml), the tables in `docs/`, and the Lean files. To preview the whole site as it is published, run this from the repository root:
+The **Results** link leads to pages that are not in this folder. [`site/`](../site) writes them from [`results/catalog.toml`](../results/catalog.toml), the tables in `docs/`, and the Lean files. The **Problems** link leads to the list of open problems, which comes from [`research/open-problems.toml`](../research/open-problems.toml). To preview the whole site as it is published, run this from the repository root:
 
 ```sh
 cargo run --release -p findagraph-site -- pages /tmp/findagraph-site

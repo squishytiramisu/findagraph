@@ -46,7 +46,7 @@ pub struct Page {
 }
 
 /// The name that GitHub gives to a heading.
-fn anchor(heading: &str) -> String {
+pub fn anchor(heading: &str) -> String {
     heading
         .to_lowercase()
         .chars()
