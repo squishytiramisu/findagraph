@@ -13,6 +13,8 @@ pub mod kind_search;
 pub mod kinds;
 pub mod local;
 pub mod minimum;
+pub mod multipole;
+pub mod multipole_reduce;
 pub mod parameter;
 pub mod partition;
 pub mod paths;

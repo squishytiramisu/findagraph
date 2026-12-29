@@ -1,0 +1,51 @@
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+search config: order=40, k=4+5, time_limit=600s, checkpoint=research/snark-cluster/search\checkpoint.txt, checkpoint_interval=60s, threads=4, seed=20261229, resume=false
+[phase 0] ring3_checked=88, ring3_unique=88, ring3_found=0
+[sanity n=38] ring3_checked=51, ring3_unique=51, ring3_found=0
+[phase 1] building girth>=5 multipole cache...
+[cache] processed 50/903 (unique=6, skipped=0)
+[cache] processed 400/903 (unique=29, skipped=268)
+[cache] processed 450/903 (unique=32, skipped=270)
+[cache] processed 500/903 (unique=44, skipped=270)
+[cache] processed 550/903 (unique=65, skipped=275)
+[cache] processed 600/903 (unique=96, skipped=275)
+[cache] processed 900/903 (unique=192, skipped=421)
+[cache] processed 903/903 (unique=193, skipped=421)
+[phase 1] cache ready: raw=1306, unique_keys=193, after_dominance_prune=155 (19.65s)
+  4-pole order  8:   1 kept, min |R|=412
+  4-pole order 10:   4 kept, min |R|=360
+  4-pole order 12:  10 kept, min |R|=310
+  4-pole order 14:  14 kept, min |R|=304
+  4-pole order 16:  16 kept, min |R|=396
+  4-pole order 18:  12 kept, min |R|=396
+  4-pole order 20:   5 kept, min |R|=604
+  4-pole order 26:   1 kept, min |R|=168
+  5-pole order  3:   1 kept, min |R|=720
+  5-pole order  5:   1 kept, min |R|=1500
+  5-pole order  7:   1 kept, min |R|=2280
+  5-pole order  9:   3 kept, min |R|=2976
+  5-pole order 11:  18 kept, min |R|=1656
+  5-pole order 13:  22 kept, min |R|=3600
+  5-pole order 15:  34 kept, min |R|=3168
+  5-pole order 17:  12 kept, min |R|=3828
+[phase 2] static cross-product pairing for order 40...
+[phase 2] done (19.65s): pairs=784, girth5_pairs=684, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), witnesses=0
+[phase 3] stochastic parallel exploration with 4 thread(s) until 600s...
+[checkpoint   79s] pieces=11734, unique_keys=581, pairs=34168, g5_pairs=33532, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=15, witnesses=0
+[checkpoint  139s] pieces=22375, unique_keys=684, pairs=49696, g5_pairs=48860, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=17, witnesses=0
+[checkpoint  199s] pieces=33202, unique_keys=767, pairs=64192, g5_pairs=63156, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=19, witnesses=0
+[checkpoint  259s] pieces=43743, unique_keys=829, pairs=73480, g5_pairs=72332, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=23, witnesses=0
+[checkpoint  319s] pieces=54320, unique_keys=874, pairs=80728, g5_pairs=79516, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=24, witnesses=0
+[checkpoint  379s] pieces=64893, unique_keys=916, pairs=87448, g5_pairs=86164, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=24, witnesses=0
+[checkpoint  439s] pieces=75494, unique_keys=972, pairs=96856, g5_pairs=95500, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=26, witnesses=0
+[checkpoint  499s] pieces=86235, unique_keys=1004, pairs=102040, g5_pairs=100612, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=27, witnesses=0
+[checkpoint  559s] pieces=97159, unique_keys=1034, pairs=106816, g5_pairs=105372, min_ov4=36 (Heawood-2e_0_5+W34-26v_c0), min_ov5=18446744073709551615 (), tight_new=28, witnesses=0
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+Track S search TIME_LIMIT
+order=40, k=4+5, threads=4, seed=20261229, elapsed=600s
+pieces_generated=104475, unique_cache_keys=1052, static_kept_after_prune=155
+pairs_checked=109312, girth5_pairs=107836
+min_overlap_4=36 (Heawood-2e_0_5+W34-26v_c0)
+min_overlap_5=18446744073709551615 ()
+witnesses_found=0
+checkpoint=research/snark-cluster/search\checkpoint.txt

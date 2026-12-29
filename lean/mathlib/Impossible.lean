@@ -7,6 +7,7 @@ public import Impossible.IndependentRoman
 public import Impossible.Joint.Pairs
 public import Impossible.Joint.Singles
 public import Impossible.Joint.Triples
+public import Impossible.PerfectMatchingCovers
 public import Impossible.PowerRoman
 public import Impossible.TotalDomination
 
@@ -16,7 +17,8 @@ public import Impossible.TotalDomination
 The theorems behind rows 200 to 206 of `docs/impossible-graphs.md`; `docs/domination-case-study.md`
 is a guide to them. The files in `Impossible/Joint` prove the rules of
 `docs/parameter-combinations.md`, which say exactly which values one, two or three parameters can have
-together. The checks below fail the build if a proof uses anything but the three standard
+together. `PerfectMatchingCovers.lean` belongs to `docs/cubic-multipoles.md`. The checks
+below fail the build if a proof uses anything but the three standard
 axioms of Lean.
 -/
 
@@ -61,3 +63,11 @@ open Impossible in
   c_γ_ν c_ν δ_alone δ_Δ δ_Δ_α δ_Δ_γ δ_ω δ_χ δ_α δ_α_γ δ_α_ν δ_γ δ_ν Δ_alone Δ_ω Δ_ω_γ Δ_ω_ν Δ_χ
   Δ_χ_α Δ_χ_γ Δ_α Δ_α_γ Δ_γ Δ_ν ω_alone ω_χ ω_α ω_α_γ ω_γ ω_γ_ν ω_ν χ_alone χ_α χ_α_γ χ_γ χ_γ_ν
   χ_ν α_alone α_γ α_γ_ν α_ν γ_alone γ_ν ν_alone
+  bergeFulkerson_triple_inter_empty bergeFulkerson_implies_fanRaspaud hasFanRaspaud_of_hasBergeFulkerson
+  fourPMCover_triple_inter_empty fourPMCover_implies_fanRaspaud mem_fourPMEvenPart_iff_mod_two
+  mem_fourPMEvenPart_iff_coverCount fourPMEvenPart_deg_zero_or_two fourPMEvenPart_cover_card
+  fourPMEvenPart_covers_edges fourPMEvenPart_sum_card_eq_two_mul_card_verts
+  fourPMEvenPart_three_mul_sum_card threeEdgeColorable_hasFourPMCover
+  CubicMultigraph.loopless_of_bridgeless CubicMultigraph.digon_reduction
+  CubicMultigraph.triangle_reduction CubicMultigraph.fourCycle_reduction
+  CubicMultigraph.smallest_fanRaspaud_counterexample_girth_ge_5

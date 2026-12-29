@@ -849,7 +849,9 @@ mod tests {
         // Integrity of a cycle: ceil(2 sqrt(n)) - 1. A size above 255 is never needed here.
         let cycle = Structure::simple(300, (0..300).map(|i| (i, (i + 1) % 300)));
         assert_eq!(at(&cycle, vertex_integrity, &[]), Value::Num(34.0));
-        assert_eq!(at(&cycle, tutte, &[3.0, 5.0]), Value::Num((1..300).map(|i| 3f64.powi(i)).sum::<f64>() + 5.0));
+        // The Tutte polynomial of a cycle at (3, 5): 3 + 3^2 + ... + 3^299 + 5.
+        let sum = (1..300).fold(Exact::from(5), |x, i| x.plus(&Exact::from(3).power(i)));
+        assert_eq!(at(&cycle, tutte, &[3.0, 5.0]), Value::Num(sum.to_f64()));
     }
 
     #[test]

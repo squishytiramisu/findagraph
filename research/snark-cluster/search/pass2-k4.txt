@@ -1,0 +1,41 @@
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+search config: order=40, k=4, time_limit=900s, checkpoint=research/snark-cluster/search/pass2-k4\checkpoint.txt, checkpoint_interval=60s, threads=4, seed=20261230, resume=false
+[phase 0] ring3_checked=88, ring3_unique=88, ring3_found=0
+[sanity n=38] ring3_checked=51, ring3_unique=51, ring3_found=0
+[phase 1] building girth>=5 multipole cache...
+[phase 1] cache ready: raw=699, unique_keys=182, after_dominance_prune=103 (56.45s)
+  4-pole order  8:   1 kept, min |R|=412
+  4-pole order 10:   4 kept, min |R|=360
+  4-pole order 12:  10 kept, min |R|=310
+  4-pole order 14:  13 kept, min |R|=304
+  4-pole order 16:  23 kept, min |R|=396
+  4-pole order 18:  30 kept, min |R|=378
+  4-pole order 20:  17 kept, min |R|=598
+  4-pole order 22:   4 kept, min |R|=634
+  4-pole order 26:   1 kept, min |R|=168
+[phase 2] static cross-product pairing for order 40...
+[phase 2] done (56.45s): pairs=6952, girth5_pairs=6840, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), witnesses=0
+[phase 3] stochastic parallel exploration with 4 thread(s) until 900s...
+[checkpoint  116s] pieces=3011, unique_keys=801, pairs=130768, g5_pairs=129864, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=21, witnesses=0
+[checkpoint  176s] pieces=5265, unique_keys=1038, pairs=199048, g5_pairs=197892, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=29, witnesses=0
+[checkpoint  236s] pieces=7430, unique_keys=1183, pairs=238504, g5_pairs=237216, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=33, witnesses=0
+[checkpoint  296s] pieces=9702, unique_keys=1297, pairs=272224, g5_pairs=270792, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=36, witnesses=0
+[checkpoint  356s] pieces=12049, unique_keys=1393, pairs=295408, g5_pairs=293892, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=41, witnesses=0
+[checkpoint  416s] pieces=14427, unique_keys=1472, pairs=317968, g5_pairs=316392, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=45, witnesses=0
+[checkpoint  476s] pieces=16308, unique_keys=1528, pairs=337072, g5_pairs=335424, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=46, witnesses=0
+[checkpoint  536s] pieces=18537, unique_keys=1585, pairs=352840, g5_pairs=351048, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=50, witnesses=0
+[checkpoint  596s] pieces=20726, unique_keys=1643, pairs=370888, g5_pairs=369072, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=52, witnesses=0
+[checkpoint  656s] pieces=22850, unique_keys=1694, pairs=387328, g5_pairs=385476, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=54, witnesses=0
+[checkpoint  716s] pieces=25408, unique_keys=1756, pairs=402952, g5_pairs=401052, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=57, witnesses=0
+[checkpoint  776s] pieces=28059, unique_keys=1818, pairs=419512, g5_pairs=417516, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=59, witnesses=0
+[checkpoint  836s] pieces=30761, unique_keys=1867, pairs=434824, g5_pairs=432792, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=60, witnesses=0
+[checkpoint  896s] pieces=33153, unique_keys=1915, pairs=447232, g5_pairs=445176, min_ov4=36 (Heawood-2e_0_5+W34-c4_0a), min_ov5=none (no pair compared), tight_new=63, witnesses=0
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+Track S search TIME_LIMIT
+order=40, k=4, threads=4, seed=20261230, elapsed=900s
+pieces_generated=33324, unique_cache_keys=1921, static_kept_after_prune=103
+pairs_checked=448744, girth5_pairs=446676
+min_overlap_4=36 (Heawood-2e_0_5+W34-c4_0a)
+min_overlap_5=none (no pair compared)
+witnesses_found=0
+checkpoint=research/snark-cluster/search/pass2-k4\checkpoint.txt

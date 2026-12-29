@@ -1,0 +1,42 @@
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+search config: order=40, k=5, time_limit=900s, checkpoint=research/snark-cluster/search/pass2-k5\checkpoint.txt, checkpoint_interval=60s, threads=4, seed=20261230, resume=false
+[phase 0] ring3_checked=88, ring3_unique=88, ring3_found=0
+[sanity n=38] ring3_checked=51, ring3_unique=51, ring3_found=0
+[phase 1] building girth>=5 multipole cache...
+[phase 1] cache ready: raw=607, unique_keys=185, after_dominance_prune=181 (160.28s)
+  5-pole order  3:   1 kept, min |R|=720
+  5-pole order  5:   1 kept, min |R|=1500
+  5-pole order  7:   1 kept, min |R|=2280
+  5-pole order  9:   3 kept, min |R|=2976
+  5-pole order 11:  18 kept, min |R|=1656
+  5-pole order 13:  23 kept, min |R|=3600
+  5-pole order 15:  47 kept, min |R|=2952
+  5-pole order 17:  37 kept, min |R|=3792
+  5-pole order 19:  24 kept, min |R|=4824
+  5-pole order 21:  13 kept, min |R|=3960
+  5-pole order 23:   5 kept, min |R|=6036
+  5-pole order 25:   8 kept, min |R|=4956
+[phase 2] static cross-product pairing for order 40...
+[phase 2] done (163.63s): pairs=104848, girth5_pairs=103908, min_ov4=none (no pair compared), min_ov5=2652 (Blanusa1-p3_7_5_8+J5xPet-p3_0_4_3), witnesses=0
+[phase 3] stochastic parallel exploration with 4 thread(s) until 900s...
+[checkpoint  223s] pieces=2073, unique_keys=1526, pairs=1352008, g5_pairs=1341816, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  283s] pieces=3721, unique_keys=2841, pairs=2562208, g5_pairs=2543304, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  343s] pieces=5296, unique_keys=3922, pairs=3544888, g5_pairs=3519168, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  403s] pieces=6970, unique_keys=4979, pairs=4511248, g5_pairs=4478064, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  463s] pieces=8401, unique_keys=5808, pairs=5274448, g5_pairs=5235516, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  523s] pieces=9936, unique_keys=6593, pairs=5999008, g5_pairs=5953932, min_ov4=none (no pair compared), min_ov5=1380 (mutp3_B1_t2_319+J5xPet-p3_0_4_3), tight_new=0, witnesses=0
+[checkpoint  583s] pieces=11598, unique_keys=7484, pairs=6829648, g5_pairs=6777048, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+[checkpoint  643s] pieces=13014, unique_keys=8200, pairs=7501648, g5_pairs=7443276, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+[checkpoint  703s] pieces=14661, unique_keys=8997, pairs=8250328, g5_pairs=8185500, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+[checkpoint  763s] pieces=16775, unique_keys=9980, pairs=9161968, g5_pairs=9088848, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+[checkpoint  823s] pieces=18792, unique_keys=10890, pairs=10023088, g5_pairs=9942852, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+[checkpoint  883s] pieces=20503, unique_keys=11598, pairs=10683328, g5_pairs=10597548, min_ov4=none (no pair compared), min_ov5=1116 (mutp3_g22_t0_6837+G5_24-p3_6_5_17), tight_new=0, witnesses=0
+NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
+Track S search TIME_LIMIT
+order=40, k=5, threads=4, seed=20261230, elapsed=901s
+pieces_generated=20974, unique_cache_keys=11807, static_kept_after_prune=181
+pairs_checked=10885648, girth5_pairs=10797852
+min_overlap_4=none (no pair compared)
+min_overlap_5=696 (mutp3_J5_t3_13966+B1xPet-p3_8_3_14)
+witnesses_found=0
+checkpoint=research/snark-cluster/search/pass2-k5\checkpoint.txt
