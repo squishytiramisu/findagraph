@@ -80,10 +80,11 @@ Give findagraph any combination of graph properties and formulas. It answers wit
 cargo run --release -- "n=10, regular=3, girth>=5"
 cargo run --release -- "n=24, thickness<=2, alpha<=3, steps=50000000, threads=4"
 cargo run --release -- "n=78, regular=3, no_cycles=4+8+16, steps=400000000, threads=4"
+cargo run --release -- "n=41, rotation=41, regular=14, alpha=8, num_noncritical_edges==0"
 cargo run --release -- --combination "clique_number=4, max_matching_size=1"
 ```
 
-- It computes 245 of the 278 parameters in the [parameter catalog](docs/graph-parameters.md), for simple graphs and for directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs.
+- It computes 246 of the 279 parameters in the [parameter catalog](docs/graph-parameters.md), for simple graphs and for directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs.
 - It refuses impossible queries with the theorem and the steps.
 - It is written in Rust without dependencies, and runs in the browser as WebAssembly.
 

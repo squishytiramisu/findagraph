@@ -10,10 +10,10 @@ use crate::invariants::{
 use crate::props_structural::is_chordal;
 use crate::snark::{chromatic_index, is_bridgeless};
 use crate::topology::{is_k_vertex_connected, is_planar};
-use crate::witness::{chromatic_number, clique_number, has_clique_of_size, independence_number};
+use crate::witness::{chromatic_number, clique_number, has_clique_of_size, independence_number, num_noncritical_edges};
 
 pub const HARD_PROPERTIES: &[&str] = &[
-    // Numeric (18)
+    // Numeric (19)
     "clique_number",
     "independence_number",
     "chromatic_number",
@@ -32,6 +32,7 @@ pub const HARD_PROPERTIES: &[&str] = &[
     "nordhaus_gaddum_prod",
     "matching_deficiency",
     "independence_ratio",
+    "num_noncritical_edges",
     // Boolean (16)
     "is_class_1",
     "is_class_2",
@@ -648,6 +649,7 @@ pub fn eval_hard_num<B: Bits>(g: &Graph<B>, name: &str) -> Option<f64> {
             Some((chromatic_number(g) * chromatic_number(&complement(g))) as f64)
         }
         "matching_deficiency" => Some((n - 2 * max_matching_size(g)) as f64),
+        "num_noncritical_edges" => Some(num_noncritical_edges(g) as f64),
         "independence_ratio" => {
             if n == 0 {
                 Some(0.0)
@@ -773,6 +775,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn critical_edges_are_those_whose_removal_enlarges_the_independence_number() {
+        let mut rng = crate::builders::Rng::new(3);
+        for round in 0..60 {
+            let n = 1 + round % 9;
+            let most = n * (n - 1) / 2;
+            let mut g: BitGraph = crate::builders::random_graph_with_edges(n, rng.next_usize(most + 1), &mut rng);
+            let alpha = independence_number(&g);
+            let mut noncritical = 0;
+            for (u, v) in g.edge_list() {
+                g.remove_edge(u, v);
+                noncritical += usize::from(independence_number(&g) == alpha);
+                g.add_edge(u, v);
+            }
+            assert_eq!(num_noncritical_edges(&g), noncritical, "{:?}", g.edge_list());
+        }
+        // Complete graphs and odd cycles are the smallest α-critical graphs.
+        assert_eq!((num_noncritical_edges(&k4()), num_noncritical_edges(&c5())), (0, 0));
+        assert_eq!(num_noncritical_edges(&p4()), 1);
     }
 
     #[test]

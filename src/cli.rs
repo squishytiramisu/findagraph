@@ -1,12 +1,14 @@
 use std::fmt::Write as _;
 
 use crate::bits::Bits;
+use crate::formula::parse_formula;
 use crate::schema::{SearchResult, Spec};
 
 /// Parse a declarative graph specification query into a [`Spec`].
 ///
 /// Tokens are case-insensitive and separated by whitespace and/or commas.
-/// `n=<usize>` is required.
+/// `n=<usize>` is required. A token without a meaning of its own may be a formula over registered
+/// properties, written without spaces and commas, such as `num_triangles>=4` or `!is_perfect_small`.
 pub fn parse_spec(input: &str) -> Result<Spec, String> {
     let mut spec = Spec::default();
     let mut has_n = false;
@@ -145,6 +147,8 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
             .or_else(|| token.strip_prefix("max_domination="))
         {
             spec.max_domination = Some(parse_usize(val, "max_domination")?);
+        } else if is_formula(raw) {
+            spec.formulas.push(raw.to_string());
         } else {
             return Err(format!("unknown token: '{raw}'"));
         }
@@ -155,6 +159,15 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
     }
 
     Ok(spec)
+}
+
+/// Whether a token is a formula that says something about the graph.
+fn is_formula(token: &str) -> bool {
+    let mut names = 0;
+    if let Ok(formula) = parse_formula(token) {
+        formula.visit_properties(&mut |_| names += 1);
+    }
+    names > 0
 }
 
 /// Format a [`SearchResult`] into a human-readable multi-line summary.
@@ -355,6 +368,13 @@ use crate::schema::Certificate;
     fn error_on_missing_n() {
         let err = parse_spec("regular=3 connected").unwrap_err();
         assert!(err.contains("missing required token 'n=<usize>'"), "{err}");
+    }
+
+    #[test]
+    fn other_tokens_are_formulas_over_properties() {
+        let spec = parse_spec("n=8, num_noncritical_edges==0, !is_bipartite, num_triangles(line(G))>3").unwrap();
+        assert_eq!(spec.formulas, ["num_noncritical_edges==0", "!is_bipartite", "num_triangles(line(G))>3"]);
+        assert!(parse_spec("n=8 1<2").is_err() && parse_spec("n=8 num_colours>2").is_err());
     }
 
     #[test]

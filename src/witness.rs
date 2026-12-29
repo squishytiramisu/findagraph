@@ -435,6 +435,21 @@ fn graph_from_adj<B: Bits>(n: usize, adj: &[B]) -> Graph<B> {
     g
 }
 
+/// Edges whose removal leaves the independence number unchanged. A graph without any is α-critical.
+///
+/// Removing `uv` helps only an independent set that contains `u` and `v` and has one vertex more
+/// than the largest one before, so the rest of it avoids the neighbors of both.
+pub fn num_noncritical_edges<B: Bits>(g: &Graph<B>) -> usize {
+    let n = g.n();
+    let complement = crate::cat::functor::complement(g);
+    let alpha = clique_number(&complement);
+    let critical = |u: usize, v: usize| {
+        let rest = B::first(n) & !(g.row(u) | g.row(v));
+        search_clique_of_size(&complement, rest, alpha - 1)
+    };
+    g.edge_list().into_iter().filter(|&(u, v)| !critical(u, v)).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

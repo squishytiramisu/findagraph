@@ -181,6 +181,7 @@ const PROPERTY_INFO: &[PropertyInfo] = &[
     info("clique_number", "Clique Number ω(G)", "Cliques & Independence", "Size of the largest complete subgraph (clique) in G."),
     info("independence_number", "Independence Number α(G)", "Cliques & Independence", "Size of the largest pairwise non-adjacent vertex set in G."),
     info("independence_ratio", "Independence Ratio α/n", "Cliques & Independence", "Ratio of independence number α(G) to vertex count n."),
+    info("num_noncritical_edges", "Noncritical Edges", "Cliques & Independence", "Edges whose removal leaves the independence number unchanged; 0 for α-critical graphs."),
     info("complement_clique_number", "Complement Clique ω(Ḡ)", "Cliques & Independence", "Clique number of the complement graph Ḡ, equal to α(G)."),
     info("complement_independence_number", "Complement Indep. α(Ḡ)", "Cliques & Independence", "Independence number of the complement graph Ḡ, equal to ω(G)."),
     info("chromatic_number", "Chromatic Number χ(G)", "Coloring", "Minimum number of colors needed for a proper vertex coloring."),

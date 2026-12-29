@@ -55,7 +55,7 @@ Many parameters outside these lists come from applying one of these recipes to a
 
 ## 4. What this means for findagraph
 
-The catalog has 278 parameters. The engine computes 245 of them, and all of these work in formulas, searches, the command line and the web app: 216 of 243 for simple graphs, through 225 registered names, and 29 of 35 for richer ones.
+The catalog has 279 parameters. The engine computes 246 of them, and all of these work in formulas, searches, the command line and the web app: 217 of 244 for simple graphs, through 226 registered names, and 29 of 35 for richer ones.
 
 - **Values with an argument.** Sequences and polynomials are read one entry or one point at a time: `degree(2)`, `adjacency_eigenvalue(3)`, `tutte(1,2)`, `num_colorings(4)`, `homs_to(Petersen)`. The names in Appendix A show example arguments; any others work too.
 - **Constructions.** Every property can be asked of a construction of the graph, such as `chromatic_number(line(G))` or `independence_number(square(G))`. This is the first recipe of section 3. `findagraph --list-props` lists them.
@@ -175,6 +175,7 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 64 | clique_number | Clique number ω | Most vertices that are all adjacent | int | NP-hard | query | clique_number, complement_independence_number | Diestel, Karp |
 | 65 | independence_number | Independence number α | Most vertices with no edge between them | int | NP-hard | query | independence_number, complement_clique_number | Diestel, Karp |
 | 66 | independence_ratio | Independence ratio | α / n | real | NP-hard | query | independence_ratio | Fractional |
+| 279 | num_noncritical_edges | Noncritical edges | Edges whose removal leaves α unchanged; 0 for α-critical graphs | int | NP-hard | query | num_noncritical_edges | Diestel |
 | 67 | lovasz_theta | Lovász theta ϑ | Semidefinite bound with α(G) ≤ ϑ(G) ≤ χ(complement of G); polynomial to any fixed precision | real | P | query | lovasz_theta | Theta |
 | 68 | shannon_capacity | Shannon capacity Θ | Limit of α(k-th strong power)^(1/k) | real | ? | - | - | Theta |
 | 69 | max_matching_size | Matching number ν | Most edges with no shared endpoint | int | P | query | max_matching_size | Diestel |

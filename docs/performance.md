@@ -56,6 +56,8 @@ Together with the counts of independent sets below, one thread tries 9 to 25 mil
 
 If all degrees are the same and the query has one of the two words below, the symmetric search exchanges the ends of whole orbits of edges, so that the degrees and the rotation both stay ([lifts.rs](../src/lifts.rs)). `rotation=6` asks for a rotation that divides the vertices into blocks of 6, and `no_cycles=4+8+16` forbids cycles of these lengths. Their number is kept up to date: a changed edge closes the paths between its ends, and each path is put together from two halves. A cubic graph on 24 vertices without cycles of length 4 or 8 takes less than 0.1 s, and one on 90 vertices without cycles of length 4, 8 or 16 takes 0.6 s.
 
+A query can also contain any formula over the parameters, written without spaces. `num_noncritical_edges` counts the edges whose removal leaves the independence number unchanged. So `n=41, rotation=41, regular=14, alpha=8, num_noncritical_edges==0` asks for a very symmetric graph in which every edge matters. It takes 0.25 s, and the first answer is the graph behind the [minimally tough graph](minimally-tough-graphs.md) with 82 vertices.
+
 ### Graphs made of pieces
 
 A graph without cycles of length 4, 8 or 16 can be put together from small pieces: take a small cubic graph and replace each vertex by a piece with three ends. A cycle passes through a piece at most once, so only the lengths of the paths between its ends matter ([pieces.rs](../src/pieces.rs)). The engine lists the possible pieces itself. For cycles of length 4, 8 and 16, all of those with up to 9 vertices have 1, 3, 7 or 8. It then searches for the small graph and the choice of pieces together, in many short attempts, which takes one or two microseconds per step.

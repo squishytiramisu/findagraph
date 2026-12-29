@@ -215,6 +215,10 @@ fn verify_with_layers<B: Bits>(g: &Graph<B>, spec: &Spec, layers: Option<&[Vec<(
         });
     }
 
+    for formula in &spec.formulas {
+        certs.push(FormulaConstraint::parse(formula).expect("a specification has valid formulas").verify(g));
+    }
+
     if let Some(count) = spec.max_thickness {
         certs.push(crate::layers::certificate(g, count, layers));
     }
@@ -607,6 +611,9 @@ fn constraints<B: Bits>(spec: &Spec) -> Vec<Box<dyn Constraint<B>>> {
             out.push(Box::new(FormulaConstraint::parse(&format!("{formula} {value}")).expect("a comparison")));
         }
     }
+    for formula in &spec.formulas {
+        out.push(Box::new(FormulaConstraint::parse(formula).expect("a specification has valid formulas")));
+    }
     out
 }
 
@@ -737,6 +744,11 @@ mod tests {
         let spec = Spec { rotation: Some(5), ..spec };
         assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
         // Every cubic graph on 6 vertices has a triangle or a cycle of length 4.
+        let formulas = vec!["num_noncritical_edges==0".to_string()];
+        let spec = Spec { n: 17, regular: Some(6), rotation: Some(17), formulas, ..Default::default() };
+        let SearchResult::<u128>::Found { graph, certificates } = solve(&spec, 20_000, 1) else { panic!("there are such graphs") };
+        assert_eq!(crate::witness::num_noncritical_edges(&graph), 0);
+        assert!(certificates.iter().all(|c| c.satisfied) && certificates.iter().any(|c| c.property.starts_with("num_non")));
         let spec = Spec { n: 6, regular: Some(3), no_cycles: vec![3, 4], rotation: Some(3), ..Default::default() };
         assert!(!matches!(solve::<u128>(&spec, 10_000, 1), SearchResult::Found { .. }));
     }

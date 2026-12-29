@@ -237,6 +237,9 @@ pub fn compile_plan(spec: &Spec) -> ExecutionPlan {
     for k in &spec.no_cycles {
         soft_energies.push(format!("cycles_of_length_{k}"));
     }
+    for formula in &spec.formulas {
+        soft_energies.push(format!("formula {formula}"));
+    }
     if let Some(cycle) = spec.rotation {
         soft_energies.push(format!("none: every visited graph has a rotation with blocks of {cycle} vertices"));
     }

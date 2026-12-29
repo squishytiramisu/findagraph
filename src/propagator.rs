@@ -1,4 +1,4 @@
-use crate::formula::{BoolExpr, CmpOp};
+use crate::formula::{parse_formula, BoolExpr, CmpOp};
 use crate::schema::{SearchResult, Spec};
 use crate::theory::{compare_property, refute, Requirement};
 
@@ -148,6 +148,9 @@ fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
     for k in &spec.no_cycles {
         let has = BoolExpr::BoolProp(format!("has_cycle_length({k})"));
         add(format!("no_cycles={k}"), BoolExpr::Not(Box::new(has)));
+    }
+    for formula in &spec.formulas {
+        add(formula.clone(), parse_formula(formula).expect("a specification has valid formulas"));
     }
     if let Some(t) = spec.max_thickness {
         // By Euler's formula, t planar graphs have at most t(3n - 6) edges, so every part of the

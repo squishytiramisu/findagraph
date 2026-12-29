@@ -68,6 +68,9 @@ pub struct Spec {
     pub min_spectral_gap: Option<f64>,
     pub max_degeneracy: Option<usize>,
     pub max_domination: Option<usize>,
+    /// Further requirements as formulas over registered properties, such as `num_noncritical_edges == 0`.
+    /// They must be valid.
+    pub formulas: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
