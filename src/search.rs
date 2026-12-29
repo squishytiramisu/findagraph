@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::adaptive::{
     diameter_excess_penalty, fast_total_triangles, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
-    ExactDiameterConstraint, MaxCliqueConstraint, MaxDegeneracyConstraint, MaxDegreeConstraint,
+    ExactDiameterConstraint, MaxCliqueConstraint, MaxDegeneracyConstraint, MaxDegreeConstraint, MinDegreeConstraint,
     MaxDiameterConstraint, MaxDominationConstraint, MaxIndepConstraint, MinGirthConstraint,
     MinSpectralGapConstraint, PlanarConstraint, TriangleFreeConstraint,
 };
@@ -179,6 +179,9 @@ fn verify_with_layers<B: Bits>(g: &Graph<B>, spec: &Spec, layers: Option<&[Vec<(
         });
     }
 
+    if let Some(least) = spec.min_degree {
+        certs.push(MinDegreeConstraint(least).verify(g));
+    }
     if let Some(max_deg) = spec.max_degree {
         let actual = g.degrees().into_iter().max().unwrap_or(0);
         certs.push(Certificate {
@@ -557,6 +560,9 @@ fn constraints<B: Bits>(spec: &Spec) -> Vec<Box<dyn Constraint<B>>> {
     if let Some(girth) = spec.min_girth {
         out.push(Box::new(MinGirthConstraint(girth)));
     }
+    if let Some(degree) = spec.min_degree {
+        out.push(Box::new(MinDegreeConstraint(degree)));
+    }
     if let Some(degree) = spec.max_degree {
         out.push(Box::new(MaxDegreeConstraint(degree)));
     }
@@ -703,6 +709,16 @@ mod tests {
         assert!(crate::witness::chromatic_number(&graph) >= 8);
         // Two planar graphs on 9 vertices have at most 42 edges.
         let spec = Spec { n: 9, m: Some(43), max_thickness: Some(2), ..Default::default() };
+        assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
+    }
+
+    #[test]
+    fn a_least_degree_and_chosen_cycle_lengths() {
+        let spec = Spec { n: 26, min_degree: Some(3), no_cycles: vec![5, 7], ..Default::default() };
+        let SearchResult::Found { graph, certificates } = solve::<u128>(&spec, 1_000_000, 1) else { panic!("there are many") };
+        assert!(certificates.iter().any(|c| c.property.contains("min_degree")), "{certificates:?}");
+        assert!(graph.degrees().iter().all(|&d| d >= 3));
+        let spec = Spec { n: 3, min_degree: Some(3), ..Default::default() };
         assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
     }
 

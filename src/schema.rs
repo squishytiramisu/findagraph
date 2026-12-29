@@ -56,6 +56,7 @@ pub struct Spec {
     pub max_diameter: Option<usize>,
     pub exact_diameter: Option<usize>,
     pub max_degree: Option<usize>,
+    pub min_degree: Option<usize>,
     pub hamiltonian: Option<bool>,
     pub max_clique: Option<usize>,
     pub exact_clique: Option<usize>,

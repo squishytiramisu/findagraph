@@ -83,6 +83,11 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
         {
             spec.exact_diameter = Some(parse_usize(val, "exact_diameter")?);
         } else if let Some(val) = token
+            .strip_prefix("min_degree=")
+            .or_else(|| token.strip_prefix("min_deg="))
+        {
+            spec.min_degree = Some(parse_usize(val, "min_degree")?);
+        } else if let Some(val) = token
             .strip_prefix("max_degree=")
             .or_else(|| token.strip_prefix("delta<="))
             .or_else(|| token.strip_prefix("max_deg="))

@@ -32,7 +32,11 @@ The same search finds graphs with 25 vertices and no 4 independent ones, but onl
 
 **Erdős–Gyárfás (2).** Let f(k) be the smallest number of vertices of a cubic graph without cycles of length 4, 8, ..., 2^k. The conjecture is false for cubic graphs exactly if f(k) < 2^(k+1) for some k. Known are f(3) = 24, 54 ≤ f(4) ≤ 78 ([2609.04686](https://arxiv.org/abs/2609.04686)) and f(5) ≤ 370 ([preprint](https://doi.org/10.5281/zenodo.23886386), not refereed). Without the condition that the graph is cubic, 72 vertices are enough for k = 4 ([data](https://doi.org/10.5281/zenodo.24649874), not refereed). So a counterexample is far from anything known, and a smaller graph for one k would be progress.
 
-Cubic graphs with a rotation were searched on 54 to 78 vertices, for 40 pairs of a number of vertices and a block size, with 170 s of processor time for each, after a two-hour search of processor time with an earlier program. None without cycles of length 4, 8 and 16 was found. With 90 vertices and blocks of 6 there is one, which takes 0.6 s, and with 96 vertices and blocks of 12 another. The known graph with 78 vertices was not found again, so the result for smaller graphs is weak evidence. That graph is made by putting pieces in place of the vertices of a small graph, which is the next thing to search among.
+Cubic graphs with a rotation were searched on 54 to 78 vertices, for 40 pairs of a number of vertices and a block size, with 170 s of processor time for each, after a two-hour search of processor time with an earlier program. None without cycles of length 4, 8 and 16 was found. With 90 vertices and blocks of 6 there is one, which takes 0.6 s, and with 96 vertices and blocks of 12 another. The known graph with 78 vertices was not found this way, so the result for smaller graphs is weak evidence.
+
+The known records are made by putting pieces in place of the vertices of a small cubic graph. The engine now searches among such graphs, with all pieces of up to 9 vertices with three ends and at most one vertex of degree 4. It finds graphs of both record sizes from a plain query: `n=78, regular=3, no_cycles=4+8+16` takes about 6 s, and `n=72, min_degree=3, no_cycles=4+8+16` about 20 s. The same queries for cubic graphs on 70, 72, 74 and 76 vertices, and for smallest degree 3 on 64, 66 and 68 to 71 vertices, ran for 112 s each on two threads and found nothing. So a smaller graph probably needs other pieces, with more than three ends or more vertices of large degree. A separate program cut parts of up to 15 vertices out of both record graphs and filled the holes again, about 800,000 times with success, and never ended with fewer vertices.
+
+**Vizing (3).** A first program changed two graphs with 8 to 14 vertices and domination number at least 4, and a set of 15 vertices of their product, all at once. At least one vertex of the product was always left undominated. With 16 vertices the same program dominates products of graphs with 8 and 9 vertices within seconds, as Vizing's conjecture allows. This program is not part of the engine yet.
 
 ## What the engine needs for them
 
@@ -42,7 +46,9 @@ The aim is not code for one conjecture, but abilities that the next query can us
 |---|---|
 | Search among unions of planar graphs | 1 |
 | Keep the number of independent sets and cliques up to date while edges change | 1, and Ramsey graphs (58 to 60) |
-| Forbid a set of cycle lengths, including long ones | 2 |
+| Forbid a set of cycle lengths, including long ones (`no_cycles=`) | 2 |
+| Search among graphs with a rotation (`rotation=`) | 2 and 4 |
+| Search among graphs made of small pieces | 2, and snarks (5, 6 and 10) |
 | Domination of large products | 3 |
 | Search among lifts and Cayley graphs of any group | 2, 4 and 9 |
 | Several threads | all |

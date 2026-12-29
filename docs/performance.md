@@ -56,6 +56,12 @@ Together with the counts of independent sets below, one thread tries 9 to 25 mil
 
 If all degrees are the same and the query has one of the two words below, the symmetric search exchanges the ends of whole orbits of edges, so that the degrees and the rotation both stay ([lifts.rs](../src/lifts.rs)). `rotation=6` asks for a rotation that divides the vertices into blocks of 6, and `no_cycles=4+8+16` forbids cycles of these lengths. Their number is kept up to date: a changed edge closes the paths between its ends, and each path is put together from two halves. A cubic graph on 24 vertices without cycles of length 4 or 8 takes less than 0.1 s, and one on 90 vertices without cycles of length 4, 8 or 16 takes 0.6 s.
 
+### Graphs made of pieces
+
+A graph without cycles of length 4, 8 or 16 can be put together from small pieces: take a small cubic graph and replace each vertex by a piece with three ends. A cycle passes through a piece at most once, so only the lengths of the paths between its ends matter ([pieces.rs](../src/pieces.rs)). The engine lists the possible pieces itself. For cycles of length 4, 8 and 16, all of those with up to 9 vertices have 1, 3, 7 or 8. It then searches for the small graph and the choice of pieces together, in many short attempts, which takes one or two microseconds per step.
+
+If a query has `no_cycles` and a smallest degree of 3, this search gets as much time as the ordinary one. The smallest known cubic graph without these cycles has 78 vertices ([Exoo](https://arxiv.org/abs/1403.5636)), and `n=78, regular=3, no_cycles=4+8+16` finds one in about 6 s on three threads. If some degrees may be larger, the smallest known one has 72 vertices ([Tušar](https://doi.org/10.5281/zenodo.24649874)), and `n=72, min_degree=3, no_cycles=4+8+16` finds one in about 20 s on four threads.
+
 ### 4. Decide first, then measure
 
 Simulated annealing accepts a worse graph with a probability that depends on how much worse it is. Usually one measures the graph and then draws a random number. Drawing the number first gives the same distribution, and turns it into the largest penalty that would pass. Requirements are checked from cheap to expensive, and the step ends as soon as the sum passes the limit (`src/anneal.rs`).

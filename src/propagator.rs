@@ -130,6 +130,7 @@ fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
         (spec.max_diameter, "diameter<=", "diameter", Le),
         (spec.exact_diameter, "diameter=", "diameter", Eq),
         (spec.max_degree, "max_degree=", "max_degree", Le),
+        (spec.min_degree, "min_degree=", "min_degree", Ge),
         (spec.max_clique, "omega<=", "clique_number", Le),
         (spec.exact_clique, "omega=", "clique_number", Eq),
         (spec.max_indep, "alpha<=", "independence_number", Le),

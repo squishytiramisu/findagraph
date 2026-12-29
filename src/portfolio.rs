@@ -23,6 +23,7 @@ use crate::builders::{
     random_graph_with_edges, random_regular_start, regular_bipartite, regular_circulant, seed_for_spec, Rng,
 };
 use crate::graph::Graph;
+use crate::pieces::Pieces;
 use crate::propagator::{check_direct_rules, check_feasibility_with, requirements};
 use crate::schema::{SearchResult, Spec};
 use crate::theory::{bounds, compare_property, requirement, Bounds, Requirement};
@@ -63,6 +64,11 @@ const STEPS_BEFORE_PROOF: usize = 3_000;
 const MAX_SYMMETRIC: usize = 256;
 /// Number of different degrees that are tried if the graph must be regular.
 const DEGREES: usize = 6;
+/// Cycles with more edges than this take long to count in dense graphs.
+const LONG_CYCLE: usize = 8;
+/// Steps with pieces that take about as long as one step of the other searches, which have to count
+/// long cycles.
+const PIECE_STEPS: usize = 32;
 /// Longest cycles that are ruled out because the theorems do. Beyond that, counting takes too long.
 const MAX_IMPLIED_GIRTH: f64 = 8.0;
 
@@ -80,6 +86,8 @@ enum Space {
     Layers(usize),
     /// Regular graphs with the symmetry of [`Space::Symmetric`], without fixed vertices.
     Lift { cycle: usize, degree: usize },
+    /// Graphs made of small pieces, see [`crate::pieces`].
+    Pieces,
 }
 
 /// What a search in one space needs, from the bounds that hold for it.
@@ -193,12 +201,22 @@ struct Arm<'a, B: Bits> {
     space: Space,
     guide: &'a Guide<B>,
     annealer: Annealer<'a, B>,
+    constraints: &'a [&'a dyn Constraint<B>],
+    stop: Option<&'a AtomicBool>,
+    /// For [`Space::Pieces`].
+    pieces: Option<Pieces>,
     runs: u64,
 }
 
 impl<'a, B: Bits> Arm<'a, B> {
-    fn new(n: usize, space: Space, guide: &'a Guide<B>, constraints: &'a [&'a dyn Constraint<B>], stop: Option<&'a AtomicBool>) -> Self {
+    fn new(spec: &Spec, space: Space, guide: &'a Guide<B>, constraints: &'a [&'a dyn Constraint<B>], stop: Option<&'a AtomicBool>) -> Self {
+        let n = spec.n;
+        let mut pieces = None;
         let moves = match space {
+            Space::Pieces => {
+                pieces = Pieces::new(n, &spec.no_cycles, guide.degree.1 == 3);
+                Moves::anything(n)
+            }
             Space::Ordinary => Moves::Edges { size: guide.size, max_degree: guide.degree.1, side: guide.side },
             Space::Degrees(_) => Moves::Switch { side: guide.side },
             Space::Symmetric { cycle, fixed } => {
@@ -207,7 +225,8 @@ impl<'a, B: Bits> Arm<'a, B> {
             Space::Layers(count) => Moves::Layers(count),
             Space::Lift { cycle, degree } => Moves::Lift { cycle, degree },
         };
-        Arm { space, guide, annealer: Annealer::new(constraints, moves).stop_when(stop), runs: 0 }
+        let annealer = Annealer::new(constraints, moves).stop_when(stop);
+        Arm { space, guide, annealer, constraints, stop, pieces, runs: 0 }
     }
 
     /// The graph to start the next run from.
@@ -233,7 +252,7 @@ impl<'a, B: Bits> Arm<'a, B> {
             },
             Space::Degrees(None) => seed_for_spec(spec, rng),
             // The search makes its own.
-            Space::Layers(_) | Space::Lift { .. } => Some(Graph::empty(n)),
+            Space::Layers(_) | Space::Lift { .. } | Space::Pieces => Some(Graph::empty(n)),
             Space::Symmetric { .. } => {
                 let Moves::Orbits { orbits, size } = self.annealer.moves() else { return None };
                 let most = size.1.min(3 * usual).max(size.0);
@@ -257,6 +276,15 @@ impl<'a, B: Bits> Arm<'a, B> {
         let mut rng = Rng::new(seed);
         let start = self.start(spec, &mut rng)?;
         self.runs += 1;
+        if self.space == Space::Pieces {
+            let stopped = || self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed));
+            let holds = |g: &Graph<B>| self.constraints.iter().all(|c| c.verify(g).satisfied);
+            let (found, steps) = self.pieces.as_ref()?.search(steps * PIECE_STEPS, &mut rng, stopped, holds);
+            let steps = steps.div_ceil(PIECE_STEPS);
+            let penalty = if found.is_some() { 0.0 } else { f64::INFINITY };
+            let (found, graph) = (found.is_some(), found.unwrap_or(start));
+            return Some(Run { found, graph, penalty, steps, weights: Vec::new(), layers: Vec::new() });
+        }
         Some(self.annealer.run(start, steps, rng.next_u64()))
     }
 }
@@ -380,6 +408,10 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
             plans.push((Space::Ordinary, guide));
         }
     }
+    // Pieces have vertices of degree 3, and at most one of degree 4.
+    if lowest == 3 && !spec.no_cycles.is_empty() && spec.rotation.is_none() && spec.degree_seq.is_none() && layers.is_none() {
+        plans.push((Space::Pieces, Guide::new(n, &bounds, &names)));
+    }
     let fixed_degree = (lowest == highest).then_some(lowest);
     if spec.degree_seq.is_none() && layers.is_none() {
         let mut spaces = match spec.rotation {
@@ -399,6 +431,13 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
         }
         plans.extend(spaces.into_iter().map(|space| (space, Guide::new(n, &bounds, &names))));
     }
+    // Long cycles can be counted fast enough only in sparse graphs. Graphs with more edges have more
+    // cycles anyway.
+    if spec.no_cycles.iter().any(|&k| k > LONG_CYCLE) {
+        for (_, guide) in &mut plans {
+            guide.size.1 = guide.size.1.min(usual_size(n) * 5 / 4).max(guide.size.0);
+        }
+    }
     let constraints: Vec<Vec<&dyn Constraint<B>>> = plans
         .iter()
         .map(|(_, guide)| query.constraints.iter().chain(&guide.implied).map(|c| c.as_ref()).collect())
@@ -406,9 +445,10 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
     let mut arms: Vec<Arm<B>> = plans
         .iter()
         .zip(&constraints)
-        .map(|((space, guide), constraints)| Arm::new(n, *space, guide, constraints, query.stop))
+        .map(|((space, guide), constraints)| Arm::new(spec, *space, guide, constraints, query.stop))
         .collect();
 
+    let pieces = arms.iter().position(|arm| arm.space == Space::Pieces);
     let mut round = FIRST_ROUND;
     let mut turn = 0;
     let stopped = || query.stop.is_some_and(|stop| stop.load(Ordering::Relaxed));
@@ -416,6 +456,8 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
         let others = arms.len() - 1;
         // The ordinary space gets half of the steps, and the others share the rest.
         let mut now = vec![(0, round)];
+        // As much time for graphs made of pieces, because they are found by many short attempts.
+        now.extend(pieces.map(|i| (i, round)));
         for _ in 0..others.min(2) {
             now.push((1 + turn % others, round / 2));
             turn += 1;
