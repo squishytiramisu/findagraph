@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The documents that get a page: file, address, and the date for write-ups that can be cited.
-const DOCUMENTS: [(&str, &str, Option<&str>); 12] = [
+const DOCUMENTS: [(&str, &str, Option<&str>); 13] = [
     (
         "research/snark-cluster/reduce/berge-fulkerson.md",
         "berge-fulkerson",
@@ -44,6 +44,7 @@ const DOCUMENTS: [(&str, &str, Option<&str>); 12] = [
         None,
     ),
     (problems::LINKS, "open-problem-links", None),
+    ("research/counterexample-hunt.md", "counterexample-hunt", None),
 ];
 
 /// Everything that can be found by the search.

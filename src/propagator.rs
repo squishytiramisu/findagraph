@@ -144,6 +144,19 @@ fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
             add(format!("{label}{x}"), compare_property(name, op, x as f64));
         }
     }
+    if let Some(t) = spec.max_thickness {
+        // By Euler's formula, t planar graphs have at most t(3n - 6) edges, so every part of the
+        // graph has a vertex with fewer than 6t neighbors.
+        let label = format!("thickness<={t}");
+        if t == 1 {
+            add(label.clone(), BoolExpr::BoolProp("is_planar".to_string()));
+        }
+        if spec.n >= 3 || t == 0 {
+            let edges = t * (3 * spec.n).saturating_sub(6);
+            add(label.clone(), compare_property("size", Le, edges as f64));
+            add(label, compare_property("degeneracy", Le, (6 * t).saturating_sub(1) as f64));
+        }
+    }
     if let Some(gap) = spec.min_spectral_gap {
         add(format!("spectral_gap>={gap}"), compare_property("spectral_gap", Ge, gap));
     }

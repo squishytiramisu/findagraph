@@ -17,6 +17,8 @@ use crate::bits::Bits;
 use crate::builders::Rng;
 use crate::facts::{on_short_cycle, Facts};
 use crate::graph::Graph;
+use crate::layers::{LayerMove, Layers};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the search may change in one step.
 #[derive(Clone, Debug)]
@@ -28,6 +30,9 @@ pub enum Moves<B: Bits> {
     Edges { size: (usize, usize), max_degree: usize, side: Option<B> },
     /// Add or remove all copies of an edge under a symmetry.
     Orbits { orbits: Vec<Vec<(usize, usize)>>, size: (usize, usize) },
+    /// Change one of this many planar graphs whose union is the graph. A run starts from random
+    /// ones instead of the graph that it is given.
+    Layers(usize),
 }
 
 impl<B: Bits> Moves<B> {
@@ -48,6 +53,8 @@ pub struct Run<B: Bits> {
     pub penalty: f64,
     pub steps: usize,
     pub weights: Vec<f64>,
+    /// Planar graphs whose union is `graph`, if it was found with [`Moves::Layers`].
+    pub layers: Vec<Vec<(usize, usize)>>,
 }
 
 /// Penalties of recently seen graphs, by the hash of the edge set. An unknown penalty is NaN.
@@ -97,6 +104,10 @@ pub struct Annealer<'a, B: Bits> {
     /// Cycles shorter than this are forbidden.
     girth: usize,
     memory: Option<Memory>,
+    /// Whether the last run counted cliques or independent sets. The penalty of a graph can then
+    /// differ from the one in another run, because sets are only counted up to a limit otherwise.
+    counted: bool,
+    stop: Option<&'a AtomicBool>,
     scratch: Vec<f64>,
 }
 
@@ -109,6 +120,7 @@ struct State<B: Bits> {
     /// Orbits that are in the graph and orbits that are not.
     on: Vec<usize>,
     off: Vec<usize>,
+    layers: Option<Layers>,
 }
 
 impl<B: Bits> State<B> {
@@ -133,6 +145,7 @@ enum Lists {
     Remove(usize),
     /// Positions in `on` and `off` of orbits that change places.
     Orbits(Option<usize>, Option<usize>),
+    Layers(LayerMove),
 }
 
 const REWEIGHT_EVERY: usize = 200;
@@ -141,6 +154,8 @@ const HOTTEST: f64 = 2.0;
 const COLDEST: f64 = 0.02;
 /// Steps from hottest to coldest, unless the run is shorter or much longer.
 const COOLING: usize = 2_000;
+/// Steps between looks at whether to stop.
+const STOP_EVERY: usize = 1 << 10;
 /// Edges looked at to find one on a forbidden cycle.
 const LOOKS: usize = 48;
 
@@ -158,8 +173,16 @@ impl<'a, B: Bits> Annealer<'a, B> {
             girth: constraints.iter().map(|c| c.least_girth()).max().unwrap_or(0),
             // Looking a graph up takes longer than counting its degrees.
             memory: slow.then(|| Memory::new(constraints.len())),
+            counted: false,
+            stop: None,
             scratch: vec![f64::NAN; constraints.len()],
         }
+    }
+
+    /// End runs early once this is set.
+    pub fn stop_when(mut self, stop: Option<&'a AtomicBool>) -> Self {
+        self.stop = stop;
+        self
     }
 
     pub(crate) fn moves(&self) -> &Moves<B> {
@@ -304,16 +327,31 @@ impl<'a, B: Bits> Annealer<'a, B> {
                 }
                 Some(Lists::Orbits(out, into))
             }
+            Moves::Layers(_) => s.layers.as_ref()?.propose(rng, changes).map(Lists::Layers),
         }
     }
 
     /// Search from `initial` for up to `steps` steps. Stops at the first graph that satisfies every
     /// constraint.
-    pub fn run(&mut self, initial: Graph<B>, steps: usize, seed: u64) -> Run<B> {
+    pub fn run(&mut self, mut initial: Graph<B>, steps: usize, seed: u64) -> Run<B> {
         let k = self.constraints.len();
+        let mut rng = Rng::new(seed);
+        let mut layers = None;
+        if let Moves::Layers(count) = self.moves {
+            layers = Layers::random(initial.n(), count, &mut rng);
+            if let Some(layers) = &layers {
+                initial = layers.graph();
+            }
+        }
+        if let Some(memory) = self.memory.as_mut().filter(|_| self.counted) {
+            memory.keys.fill(0);
+        }
         let mut weights = vec![1.0; k];
         let (mut current, mut next) = (vec![0.0; k], vec![0.0; k]);
-        let edges = if matches!(self.moves, Moves::Orbits { .. }) { Vec::new() } else { initial.edge_list() };
+        let edges = match self.moves {
+            Moves::Orbits { .. } | Moves::Layers(_) => Vec::new(),
+            _ => initial.edge_list(),
+        };
         let (mut on, mut off) = (Vec::new(), Vec::new());
         let mut hash = 0;
         if let Moves::Orbits { orbits, .. } = &self.moves {
@@ -322,17 +360,18 @@ impl<'a, B: Bits> Annealer<'a, B> {
         if self.memory.is_some() {
             hash = initial.edge_list().iter().fold(0, |h, &(u, v)| h ^ edge_hash(u, v));
         }
-        let mut s = State { g: initial, facts: Facts::default(), hash, edges, on, off };
+        let mut s = State { g: initial, facts: Facts::default(), hash, edges, on, off, layers };
         let holds = |g: &Graph<B>| self.constraints.iter().all(|c| c.verify(g).satisfied);
 
         let (mut sum, mut energy) = self
             .measure(&s, &vec![0.0; k], &weights, f64::INFINITY, &mut current)
             .expect("no energy is above infinity");
+        self.counted = s.facts.counts_sets();
+        let parts = |layers: &Option<Layers>| layers.as_ref().map_or_else(Vec::new, Layers::parts);
         if sum == 0.0 && holds(&s.g) {
-            return Run { found: true, graph: s.g, penalty: 0.0, steps: 0, weights };
+            return Run { found: true, layers: parts(&s.layers), graph: s.g, penalty: 0.0, steps: 0, weights };
         }
 
-        let mut rng = Rng::new(seed);
         let period = if steps < COOLING { steps.max(1) } else { COOLING.max(steps / 8) };
         let cooling = (COLDEST / HOTTEST).powf(1.0 / period as f64);
         let mut temperature = HOTTEST;
@@ -341,8 +380,14 @@ impl<'a, B: Bits> Annealer<'a, B> {
         let mut since_best: Vec<(usize, usize)> = Vec::new();
         let mut changes = Vec::new();
 
+        let mut done = steps;
         for step in 0..steps {
-            if step > 0 && step % REWEIGHT_EVERY == 0 {
+            if step % STOP_EVERY == 0 && self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+                done = step;
+                break;
+            }
+            // Weights balance requirements against each other. A single one would only freeze the search.
+            if k > 1 && step > 0 && step % REWEIGHT_EVERY == 0 {
                 for (w, &p) in weights.iter_mut().zip(&current) {
                     *w = if p > 0.0 { (*w * 1.15).min(LARGEST_WEIGHT) } else { 1.0 + (*w - 1.0) * 0.9 };
                 }
@@ -354,7 +399,12 @@ impl<'a, B: Bits> Annealer<'a, B> {
             temperature *= cooling;
 
             let Some(lists) = self.propose(&s, &mut rng, &mut changes) else { continue };
-            let (hash, cycles) = (s.hash, s.facts.cycles());
+            if let (Lists::Layers(change), Some(layers), true) = (&lists, &mut s.layers, changes.is_empty()) {
+                // The layers change, and the graph does not.
+                layers.apply(*change);
+                continue;
+            }
+            let (hash, counts) = (s.hash, s.facts.counts());
             for &(edge, present) in &changes {
                 s.set(edge, present);
             }
@@ -368,11 +418,14 @@ impl<'a, B: Bits> Annealer<'a, B> {
                     if present { s.g.remove_edge(u, v) } else { s.g.add_edge(u, v) };
                 }
                 s.hash = hash;
-                s.facts.restore_cycles(cycles);
+                s.facts.restore_counts(counts);
                 continue;
             };
             if next_sum == 0.0 && holds(&s.g) {
-                return Run { found: true, graph: s.g, penalty: 0.0, steps: step + 1, weights };
+                if let (Lists::Layers(change), Some(layers)) = (&lists, &mut s.layers) {
+                    layers.apply(*change);
+                }
+                return Run { found: true, layers: parts(&s.layers), graph: s.g, penalty: 0.0, steps: step + 1, weights };
             }
             match lists {
                 Lists::Replace(i, e) => s.edges[i] = e,
@@ -387,6 +440,7 @@ impl<'a, B: Bits> Annealer<'a, B> {
                     s.on.extend(into);
                     s.off.extend(out);
                 }
+                Lists::Layers(change) => s.layers.as_mut().expect("the move came from there").apply(change),
             }
             std::mem::swap(&mut current, &mut next);
             (sum, energy) = (next_sum, next_energy);
@@ -402,7 +456,7 @@ impl<'a, B: Bits> Annealer<'a, B> {
                 s.g.add_edge(u, v);
             }
         }
-        Run { found: false, graph: s.g, penalty: best, steps, weights }
+        Run { found: false, graph: s.g, penalty: best, steps: done, weights, layers: Vec::new() }
     }
 }
 

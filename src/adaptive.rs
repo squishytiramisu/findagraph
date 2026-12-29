@@ -675,6 +675,10 @@ impl<B: Bits> Constraint<B> for MaxCliqueConstraint {
         3
     }
 
+    fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        facts.sets(g, self.0 + 1, false).map_or_else(|| self.penalty(g), |count| count as f64)
+    }
+
     fn penalty(&self, g: &Graph<B>) -> f64 {
         let forbid = self.0 + 1;
         let n = g.n();
@@ -718,6 +722,10 @@ impl<B: Bits> Constraint<B> for MaxIndepConstraint {
 
     fn effort(&self) -> u8 {
         3
+    }
+
+    fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        facts.sets(g, self.0 + 1, true).map_or_else(|| self.penalty(g), |count| count as f64)
     }
 
     fn penalty(&self, g: &Graph<B>) -> f64 {

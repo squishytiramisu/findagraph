@@ -45,6 +45,8 @@ pub struct Spec {
     pub bridgeless: bool,
     pub bipartite: bool,
     pub planar: bool,
+    /// Largest number of planar graphs that the graph may be a union of.
+    pub max_thickness: Option<usize>,
     pub triangle_free: bool,
     pub min_girth: Option<usize>,
     pub max_diameter: Option<usize>,

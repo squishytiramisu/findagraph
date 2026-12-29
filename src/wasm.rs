@@ -929,9 +929,10 @@ fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
         formulas: &formulas,
         steps: pr.max_iters * pr.restarts,
         seed: pr.seed,
+        stop: None,
     });
     let (found, graph, best_pen, total_iters, restarts_used) = match answer {
-        Answer::Found { graph, steps, runs } => (true, graph, 0.0, steps, runs),
+        Answer::Found { graph, steps, runs, .. } => (true, graph, 0.0, steps, runs),
         Answer::NotFound { graph, penalty, steps, runs } => (false, graph, penalty, steps, runs),
         Answer::Impossible(unsat) => {
             if let SearchResult::Unsat { reason, conflicting, derivation } = unsat {

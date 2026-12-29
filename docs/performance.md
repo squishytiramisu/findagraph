@@ -46,6 +46,12 @@ The quick proof is not wasted if it finds no contradiction. It ends with bounds 
 
 Extreme graphs are often symmetric, and there are far fewer symmetric graphs. Beside the ordinary space, the search tries graphs with a rotation: 1 to 6 equal cycles of vertices, perhaps with one fixed vertex. A move adds or removes a whole orbit of edges. On 17 vertices with one cycle there are only 8 orbits, so 256 graphs, instead of `2^136`. This is no lookup table: it knows nothing about any particular graph, and the ordinary space keeps half of the steps.
 
+### Unions of planar graphs
+
+It is NP-hard to tell whether a graph is a union of two planar graphs, so it cannot be checked at every step. For `thickness<=2` the search holds the two planar graphs instead ([layers.rs](../src/layers.rs)). Both are triangulations, and a step flips one edge of one of them, which takes a table lookup. The union always has the property, and the answer lists the planar graphs, so that it is easy to check.
+
+Together with the counts of independent sets below, one thread tries 9 to 25 million steps per second on 17 to 25 vertices. A union of two planar graphs on 24 vertices with no four independent ones takes 0.05 s. It needs at least 8 colours.
+
 ### 4. Decide first, then measure
 
 Simulated annealing accepts a worse graph with a probability that depends on how much worse it is. Usually one measures the graph and then draws a random number. Drawing the number first gives the same distribution, and turns it into the largest penalty that would pass. Requirements are checked from cheap to expensive, and the step ends as soon as the sum passes the limit (`src/anneal.rs`).
@@ -56,6 +62,8 @@ Simulated annealing accepts a worse graph with a probability that depends on how
 - Requirements share values: one breadth-first search serves diameter, radius and Wiener index, and one eigenvalue computation serves all spectral properties (`src/facts.rs`).
 - Counts of short cycles are updated from the edge that changed. If short cycles are forbidden, half of the moves take an edge that lies on one.
 - The best graph is restored from a list of changes, not copied at each improvement.
+
+Bounds on the clique number and the independence number work the same way. The search counts the sets that are too large, and a changed edge only affects those that contain both of its ends. The count also shows the way much better than the size of the largest set. The slowest of ten searches for a graph that shows R(4,4) > 17 went from 5.9 ms to 0.55 ms.
 
 ### 6. A different exponent for dense graphs
 

@@ -852,9 +852,10 @@ number = 70
 title = "Erdős–Gyárfás conjecture"
 question = "Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?"
 find = "a graph with minimum degree 3 and no such cycle."
-known = "Proved for diameter at most 3 and other classes. A counterexample is reported to need at least 24 vertices."
+known = "Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50."
 status = "open"
 sources = [
+  { text = "arXiv 2609.28594", url = "https://arxiv.org/abs/2609.28594" },
   { text = "arXiv 2609.04686", url = "https://arxiv.org/abs/2609.04686" },
   { text = "MathWorld", url = "https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html" },
   { text = "Erdős Problem 64", url = "https://www.erdosproblems.com/64" },
@@ -965,9 +966,10 @@ number = 79
 title = "Earth–Moon problem"
 question = "If every country has one region on Earth and one on the Moon, how many colours can a map need?"
 find = "a union of two planar graphs with chromatic number 10."
-known = "Between 9 and 12."
+known = "Between 9 and 12. A union that needs 10 has three vertices without an edge between them."
 status = "open"
 sources = [
+  { text = "arXiv 2609.28102", url = "https://arxiv.org/abs/2609.28102" },
   { text = "MathWorld", url = "https://mathworld.wolfram.com/Earth-MoonProblem.html" },
 ]
 

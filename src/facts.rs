@@ -2,8 +2,8 @@
 //!
 //! The requirements of a query often need the same values: the diameter and the Wiener index both
 //! come from the distances, and one formula can name a property several times. [`Facts`] works out
-//! each value at most once per graph, and keeps counts of short cycles up to date from the edge that
-//! changed instead of counting again.
+//! each value at most once per graph, and keeps counts of short cycles, cliques and independent sets
+//! up to date from the edge that changed instead of counting again.
 
 use crate::bits::Bits;
 use crate::formula::Subject;
@@ -32,7 +32,59 @@ pub struct Facts {
     adjacency: OnceCell<Vec<f64>>,
     laplacian: OnceCell<Vec<f64>>,
     distances: OnceCell<Option<(usize, usize, u64, f64)>>,
-    cycles: Cell<Cycles>,
+    counts: Cell<Counts>,
+}
+
+/// Everything that is counted from the edge that changed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Counts {
+    cycles: Cycles,
+    cliques: Sets,
+    independent: Sets,
+}
+
+/// Number of cliques, or of independent sets, with `size` vertices.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sets {
+    /// 0 if nothing is counted.
+    size: usize,
+    /// Nothing if there were too many to begin with.
+    count: Option<u64>,
+}
+
+/// Sets that are counted one by one. With more than this, a change of one edge can affect too many.
+const MOST_SETS: usize = 100_000;
+
+/// Number of subsets of `within` with `size` vertices that are cliques, or that are independent, but
+/// at most `most` or slightly more.
+fn count_sets<B: Bits>(g: &Graph<B>, within: B, size: usize, independent: bool, most: usize) -> usize {
+    match size {
+        0 => return 1,
+        1 => return within.count_ones() as usize,
+        _ => {}
+    }
+    let (mut rest, mut count) = (within, 0);
+    while rest.count_ones() as usize >= size && count <= most {
+        let v = rest.trailing_zeros() as usize;
+        rest.clear_lowest();
+        let next = if independent { rest & !g.row(v) } else { rest & g.row(v) };
+        if next.count_ones() as usize >= size - 1 {
+            count += count_sets(g, next, size - 1, independent, most - count);
+        }
+    }
+    count
+}
+
+impl Sets {
+    /// Take note that the edge between `u` and `v`, which is not in `g`, was added or removed.
+    fn toggled<B: Bits>(&mut self, g: &Graph<B>, u: usize, v: usize, added: bool, independent: bool) {
+        let Some(count) = self.count.as_mut().filter(|_| self.size >= 2) else { return };
+        let (a, b) = (g.row(u), g.row(v));
+        let within = if independent { B::first(g.n()) & !(a | b | B::bit(u) | B::bit(v)) } else { a & b };
+        let change = count_sets(g, within, self.size - 2, independent, usize::MAX) as u64;
+        // A new edge completes cliques and spoils independent sets.
+        if added != independent { *count += change } else { *count -= change }
+    }
 }
 
 /// Number of cycles of each length up to `longest`, or nothing if `longest` is 0.
@@ -91,7 +143,7 @@ pub(crate) fn on_short_cycle<B: Bits>(g: &Graph<B>, u: usize, v: usize, longest:
 }
 
 impl Facts {
-    /// Forget the values of the graph before the last change. Counts of cycles stay.
+    /// Forget the values of the graph before the last change. The counts stay.
     pub(crate) fn forget_values(&mut self) {
         self.slots.get_mut().iter_mut().for_each(|s| s.value = None);
         self.adjacency.take();
@@ -99,18 +151,41 @@ impl Facts {
         self.distances.take();
     }
 
-    pub(crate) fn cycles(&self) -> Cycles {
-        self.cycles.get()
+    pub(crate) fn counts(&self) -> Counts {
+        self.counts.get()
+    }
+
+    /// Whether cliques or independent sets are counted.
+    pub(crate) fn counts_sets(&self) -> bool {
+        let counts = self.counts.get();
+        counts.cliques.count.is_some() || counts.independent.count.is_some()
     }
 
     /// Put back the counts from before a change that was undone.
-    pub(crate) fn restore_cycles(&mut self, cycles: Cycles) {
-        self.cycles.set(cycles);
+    pub(crate) fn restore_counts(&mut self, counts: Counts) {
+        self.counts.set(counts);
+    }
+
+    /// Number of cliques or of independent sets with `size` vertices, or `None` if there were too
+    /// many to keep count. One size of each is counted.
+    pub(crate) fn sets<B: Bits>(&self, g: &Graph<B>, size: usize, independent: bool) -> Option<u64> {
+        let mut counts = self.counts.get();
+        let sets = if independent { &mut counts.independent } else { &mut counts.cliques };
+        if sets.size == 0 && size >= 2 {
+            let count = count_sets(g, B::first(g.n()), size, independent, MOST_SETS);
+            *sets = Sets { size, count: (count <= MOST_SETS).then_some(count as u64) };
+        }
+        let count = sets.count.filter(|_| sets.size == size);
+        self.counts.set(counts);
+        count
     }
 
     /// Update the counts for an edge that is about to be added or has just been removed.
     pub(crate) fn toggled<B: Bits>(&mut self, g_without: &Graph<B>, u: usize, v: usize, added: bool) {
-        let cycles = self.cycles.get_mut();
+        let counts = self.counts.get_mut();
+        counts.cliques.toggled(g_without, u, v, added, false);
+        counts.independent.toggled(g_without, u, v, added, true);
+        let cycles = &mut counts.cycles;
         if cycles.longest > 0 {
             let change = closing_paths(g_without, u, v, cycles.longest);
             for (count, change) in cycles.count.iter_mut().zip(change) {
@@ -123,7 +198,7 @@ impl Facts {
     /// looking at the whole graph.
     pub(crate) fn short_cycles<B: Bits>(&self, g: &Graph<B>, girth: usize) -> Option<u64> {
         let longest = girth.checked_sub(1).filter(|l| (3..=LONGEST).contains(l))?;
-        if self.cycles.get().longest < longest {
+        if self.counts.get().cycles.longest < longest {
             let degree = 2 * g.m() / g.n().max(1) + 1;
             if degree.pow(longest as u32 - 3) > 64 * g.n() {
                 return None;
@@ -136,9 +211,9 @@ impl Facts {
                 let broken = closing_paths(&rest, u, v, longest);
                 cycles.count.iter_mut().zip(broken).for_each(|(c, b)| *c += b);
             }
-            self.cycles.set(cycles);
+            self.counts.set(Counts { cycles, ..self.counts.get() });
         }
-        Some(self.cycles.get().count[3..=longest].iter().sum::<i64>() as u64)
+        Some(self.counts.get().cycles.count[3..=longest].iter().sum::<i64>() as u64)
     }
 
     fn work_out<B: Bits>(&self, g: &Graph<B>, name: &str, source: &Source) -> Option<f64> {
@@ -195,6 +270,33 @@ impl<B: Bits> Subject for Watched<'_, B> {
 mod tests {
     use super::*;
     use crate::builders::Rng;
+
+    #[test]
+    fn counts_of_sets_stay_right_while_edges_change() {
+        let mut rng = Rng::new(8);
+        let mut g: Graph<u128> = Graph::empty(12);
+        let mut facts = Facts::default();
+        for _ in 0..500 {
+            let (u, v) = (rng.next_usize(12), rng.next_usize(12));
+            if u == v {
+                continue;
+            }
+            if g.has_edge(u, v) {
+                g.remove_edge(u, v);
+                facts.toggled(&g, u, v, false);
+            } else {
+                facts.toggled(&g, u, v, true);
+                g.add_edge(u, v);
+            }
+            for (size, independent) in [(4, false), (5, true)] {
+                let fresh = Facts::default().sets(&g, size, independent);
+                assert_eq!(facts.sets(&g, size, independent), fresh);
+                let largest = if independent { crate::witness::independence_number(&g) } else { crate::witness::clique_number(&g) };
+                assert_eq!(fresh == Some(0), largest < size);
+            }
+            assert_eq!(facts.sets(&g, 3, true), None, "another size is not counted");
+        }
+    }
 
     #[test]
     fn counts_and_values_stay_right_while_edges_change() {

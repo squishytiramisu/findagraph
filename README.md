@@ -75,6 +75,7 @@ Give findagraph any combination of graph properties and formulas. It answers wit
 
 ```sh
 cargo run --release -- "n=10, regular=3, girth>=5"
+cargo run --release -- "n=24, thickness<=2, alpha<=3, steps=50000000, threads=4"
 cargo run --release -- --combination "clique_number=4, max_matching_size=1"
 ```
 
@@ -86,7 +87,7 @@ cargo run --release -- --combination "clique_number=4, max_matching_size=1"
 |---|---|
 | Goals of the project | [VISION.md](VISION.md) |
 | How the engine works | [ARCHITECTURE.md](ARCHITECTURE.md), [the compositional engine](docs/categorical-engine.md), [performance](docs/performance.md) |
-| Open problems that one graph could settle, and which are solved | [List](research/OPEN_PROBLEMS.md), [how they depend on each other](research/OPEN_PROBLEM_LINKS.md) |
+| Open problems that one graph could settle, and which are solved | [List](research/OPEN_PROBLEMS.md), [how they depend on each other](research/OPEN_PROBLEM_LINKS.md), [the ten that are searched first](research/counterexample-hunt.md) |
 | Domination parameters | [Case study](docs/domination-case-study.md) |
 | Which parameter values occur together | [Exact rules](docs/parameter-combinations.md), [impossible graphs](docs/impossible-graphs.md) |
 | Conjectures on cubic graphs | [Berge-Fulkerson](research/snark-cluster/reduce/berge-fulkerson.md) ([PDF](paper/berge-fulkerson.pdf)), [snarks](research/snark-cluster/README.md), [cubic multipoles](docs/cubic-multipoles.md) |

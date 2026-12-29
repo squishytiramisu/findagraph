@@ -54,6 +54,11 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
             spec.bipartite = true;
         } else if token == "planar" {
             spec.planar = true;
+        } else if let Some(val) = token
+            .strip_prefix("thickness<=")
+            .or_else(|| token.strip_prefix("max_thickness="))
+        {
+            spec.max_thickness = Some(parse_usize(val, "thickness")?);
         } else if token == "triangle_free" || token == "triangle-free" || token == "c3-free" {
             spec.triangle_free = true;
         } else if let Some(val) = token
@@ -215,7 +220,7 @@ pub fn format_result<B: Bits>(result: &SearchResult<B>) -> String {
     out.trim_end().to_string()
 }
 
-fn tokenize(input: &str) -> Vec<&str> {
+pub fn tokenize(input: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     for chunk in input.split_whitespace() {
         let mut rest = chunk.trim_matches(',');

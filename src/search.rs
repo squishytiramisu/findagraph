@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use crate::adaptive::{
     diameter_excess_penalty, fast_total_triangles, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
     ExactDiameterConstraint, MaxCliqueConstraint, MaxDegeneracyConstraint, MaxDegreeConstraint,
@@ -52,6 +53,11 @@ fn all_satisfied(certs: &[Certificate]) -> bool {
 
 /// Produce a verification certificate for every active constraint in `spec`.
 pub fn verify_spec<B: Bits>(g: &Graph<B>, spec: &Spec) -> Vec<Certificate> {
+    verify_with_layers(g, spec, None)
+}
+
+/// [`verify_spec`] with planar graphs whose union is said to be the graph.
+fn verify_with_layers<B: Bits>(g: &Graph<B>, spec: &Spec, layers: Option<&[Vec<(usize, usize)>]>) -> Vec<Certificate> {
     let mut certs = Vec::new();
 
     certs.push(Certificate {
@@ -193,6 +199,10 @@ pub fn verify_spec<B: Bits>(g: &Graph<B>, spec: &Spec) -> Vec<Certificate> {
                 "non-planar (failed DMP planarity test)".to_string()
             },
         });
+    }
+
+    if let Some(count) = spec.max_thickness {
+        certs.push(crate::layers::certificate(g, count, layers));
     }
 
     if let Some(k) = spec.min_vertex_conn {
@@ -580,12 +590,49 @@ fn constraints<B: Bits>(spec: &Spec) -> Vec<Box<dyn Constraint<B>>> {
     out
 }
 
+/// Stack of each thread of [`solve_on_threads`], for exact solvers that recurse once per vertex.
+const THREAD_STACK_BYTES: usize = 256 << 20;
+
 /// Solve a graph specification with [`find`]: a search in turns with attempts to prove it impossible.
 ///
 /// Impossibility proofs work for any `n`, but a search needs `n <= B::CAPACITY`; pick `B` with
 /// [`with_row_type!`](crate::with_row_type). Larger sizes return `BudgetExhausted` with the size
 /// error in `violated`.
 pub fn solve<B: Bits>(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult<B> {
+    solve_until(spec, max_iters, seed, None)
+}
+
+/// [`solve`] on several threads, each with its own seed and `max_iters` steps. The first answer ends
+/// them all, so the same call can give different graphs.
+pub fn solve_on_threads<B: Bits>(spec: &Spec, max_iters: usize, seed: u64, threads: usize) -> SearchResult<B> {
+    if threads <= 1 || spec.n > B::CAPACITY {
+        return solve(spec, max_iters, seed);
+    }
+    let stop = AtomicBool::new(false);
+    let results: Vec<SearchResult<B>> = std::thread::scope(|scope| {
+        let start = |i: usize| {
+            let stop = &stop;
+            let run = move || {
+                let result = solve_until::<B>(spec, max_iters, seed.wrapping_add(i as u64), Some(stop));
+                if !matches!(result, SearchResult::BudgetExhausted { .. }) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                result
+            };
+            // The memory is only used if an exact solver needs it.
+            std::thread::Builder::new().stack_size(THREAD_STACK_BYTES).spawn_scoped(scope, run).expect("start a thread")
+        };
+        let running: Vec<_> = (0..threads).map(start).collect();
+        running.into_iter().map(|t| t.join().expect("a search does not panic")).collect()
+    });
+    let rank = |result: &SearchResult<B>| match result {
+        SearchResult::BudgetExhausted { best_energy, .. } => *best_energy,
+        _ => -1.0,
+    };
+    results.into_iter().min_by(|a, b| rank(a).total_cmp(&rank(b))).expect("there is at least one thread")
+}
+
+fn solve_until<B: Bits>(spec: &Spec, max_iters: usize, seed: u64, stop: Option<&AtomicBool>) -> SearchResult<B> {
     if spec.n > B::CAPACITY {
         if let Some(SearchResult::Unsat { reason, conflicting, derivation }) = check_feasibility(spec) {
             return SearchResult::Unsat { reason, conflicting, derivation };
@@ -602,30 +649,48 @@ pub fn solve<B: Bits>(spec: &Spec, max_iters: usize, seed: u64) -> SearchResult<
         };
     }
     let constraints = constraints(spec);
-    let answer = find(&Query { constraints: &constraints, spec, formulas: &[], steps: max_iters, seed });
-    let (graph, iterations, penalty) = match answer {
+    let answer = find(&Query { constraints: &constraints, spec, formulas: &[], steps: max_iters, seed, stop });
+    let (graph, layers, iterations, penalty) = match answer {
         Answer::Impossible(SearchResult::Unsat { reason, conflicting, derivation }) => {
             return SearchResult::Unsat { reason, conflicting, derivation };
         }
         Answer::Impossible(_) => unreachable!("an impossible query is unsatisfiable"),
-        Answer::Found { graph, steps, .. } => (graph, steps, 0.0),
-        Answer::NotFound { graph, steps, penalty, .. } => (graph, steps, penalty),
+        Answer::Found { graph, layers, steps, .. } => (graph, layers, steps, 0.0),
+        Answer::NotFound { graph, steps, penalty, .. } => (graph, Vec::new(), steps, penalty),
     };
-    let certificates = verify_spec(&graph, spec);
+    let certificates = verify_with_layers(&graph, spec, Some(layers.as_slice()).filter(|l| !l.is_empty()));
     if all_satisfied(&certificates) {
         return SearchResult::Found { graph, certificates };
     }
+    // The search only visits graphs with the thickness that was asked for. It does not keep the
+    // planar parts of the best one, so failing to find them again says nothing.
+    let misses = |c: &Certificate| !c.satisfied && !c.property.starts_with("thickness<=");
     SearchResult::BudgetExhausted {
         iterations,
         best_graph: Some(graph),
         best_energy: penalty,
-        violated: certificates.into_iter().filter(|c| !c.satisfied).map(|c| c.property).collect(),
+        violated: certificates.into_iter().filter(misses).map(|c| c.property).collect(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_union_of_two_planar_graphs_that_needs_eight_colours() {
+        // No four of the 24 vertices are independent, so a colour is used at most three times.
+        let spec = Spec { n: 24, max_thickness: Some(2), max_indep: Some(3), ..Default::default() };
+        let SearchResult::Found { graph, certificates } = solve_on_threads::<u128>(&spec, 40_000_000, 1, 2) else {
+            panic!("there are many");
+        };
+        assert_eq!(crate::witness::independence_number(&graph), 3);
+        assert!(certificates.iter().any(|c| c.property == "thickness<=2" && c.satisfied));
+        assert!(crate::witness::chromatic_number(&graph) >= 8);
+        // Two planar graphs on 9 vertices have at most 42 edges.
+        let spec = Spec { n: 9, m: Some(43), max_thickness: Some(2), ..Default::default() };
+        assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
+    }
 
     #[test]
     fn b1_direct_construction() {

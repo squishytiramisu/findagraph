@@ -27,6 +27,7 @@ use crate::propagator::{check_direct_rules, check_feasibility_with, requirements
 use crate::schema::{SearchResult, Spec};
 use crate::theory::{bounds, compare_property, requirement, Bounds, Requirement};
 use crate::formula::CmpOp;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What to look for.
 pub struct Query<'a, B: Bits> {
@@ -38,11 +39,14 @@ pub struct Query<'a, B: Bits> {
     pub formulas: &'a [Requirement],
     pub steps: usize,
     pub seed: u64,
+    /// End the search once this is set, as another one does when it has the answer.
+    pub stop: Option<&'a AtomicBool>,
 }
 
 /// Outcome of [`find`].
 pub enum Answer<B: Bits> {
-    Found { graph: Graph<B>, steps: usize, runs: usize },
+    /// With a bound on the thickness, `layers` are that many planar graphs whose union is the graph.
+    Found { graph: Graph<B>, layers: Vec<Vec<(usize, usize)>>, steps: usize, runs: usize },
     /// There is no such graph; always [`SearchResult::Unsat`].
     Impossible(SearchResult),
     /// The best graph that was seen, with the sum of its penalties.
@@ -72,6 +76,8 @@ enum Space {
     /// Graphs that look the same after moving every vertex one step along its cycle. All cycles have
     /// this length, and `fixed` further vertices stay in place.
     Symmetric { cycle: usize, fixed: usize },
+    /// Unions of this many planar graphs.
+    Layers(usize),
 }
 
 /// What a search in one space needs, from the bounds that hold for it.
@@ -189,15 +195,16 @@ struct Arm<'a, B: Bits> {
 }
 
 impl<'a, B: Bits> Arm<'a, B> {
-    fn new(n: usize, space: Space, guide: &'a Guide<B>, constraints: &'a [&'a dyn Constraint<B>]) -> Self {
+    fn new(n: usize, space: Space, guide: &'a Guide<B>, constraints: &'a [&'a dyn Constraint<B>], stop: Option<&'a AtomicBool>) -> Self {
         let moves = match space {
             Space::Ordinary => Moves::Edges { size: guide.size, max_degree: guide.degree.1, side: guide.side },
             Space::Degrees(_) => Moves::Switch { side: guide.side },
             Space::Symmetric { cycle, fixed } => {
                 Moves::Orbits { orbits: orbits(n, cycle, fixed), size: guide.size }
             }
+            Space::Layers(count) => Moves::Layers(count),
         };
-        Arm { space, guide, annealer: Annealer::new(constraints, moves), runs: 0 }
+        Arm { space, guide, annealer: Annealer::new(constraints, moves).stop_when(stop), runs: 0 }
     }
 
     /// The graph to start the next run from.
@@ -222,6 +229,8 @@ impl<'a, B: Bits> Arm<'a, B> {
                 None => random_regular_start(n, k, rng),
             },
             Space::Degrees(None) => seed_for_spec(spec, rng),
+            // The search makes its own.
+            Space::Layers(_) => Some(Graph::empty(n)),
             Space::Symmetric { .. } => {
                 let Moves::Orbits { orbits, size } = self.annealer.moves() else { return None };
                 let most = size.1.min(3 * usual).max(size.0);
@@ -281,7 +290,7 @@ impl<B: Bits> Tally<B> {
         self.steps += run.steps;
         self.runs += 1;
         if run.found {
-            return Some(Answer::Found { graph: run.graph, steps: self.steps, runs: self.runs });
+            return Some(Answer::Found { graph: run.graph, layers: run.layers, steps: self.steps, runs: self.runs });
         }
         if self.best.as_ref().is_none_or(|(penalty, _)| run.penalty < *penalty) {
             self.best = Some((run.penalty, run.graph));
@@ -300,11 +309,16 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
     }
     let mut tally = Tally { steps: 0, runs: 0, best: None };
 
+    // Below 3 vertices there is nothing to search, because every graph is planar.
+    let layers = spec.max_thickness.filter(|t| n >= 3 && *t >= 1);
+
     // 1. The usual start.
     let mut rng = Rng::new(query.seed);
     let own: Vec<&dyn Constraint<B>> = query.constraints.iter().map(|c| c.as_ref()).collect();
     let keeps_degrees = spec.regular.is_some() || spec.degree_seq.is_some();
-    let start = if keeps_degrees {
+    let start = if layers.is_some() {
+        None
+    } else if keeps_degrees {
         seed_for_spec(spec, &mut rng)
     } else {
         Some(random_graph_with_edges(n, spec.m.unwrap_or_else(|| usual_size(n)), &mut rng))
@@ -342,9 +356,15 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
     // 3. Searches in several spaces.
     let names: Vec<&str> = own.iter().map(|c| c.name()).collect();
     let mut plans: Vec<(Space, Guide<B>)> = Vec::new();
-    let guide = Guide::new(n, &bounds, &names);
+    let mut guide = Guide::new(n, &bounds, &names);
+    if layers.is_some() && !keeps_degrees {
+        // Unions of planar graphs have few enough edges as it is.
+        guide.implied.clear();
+    }
     let (lowest, highest) = guide.degree;
-    if spec.degree_seq.is_some() {
+    if let Some(count) = layers {
+        plans.push((Space::Layers(count), guide));
+    } else if spec.degree_seq.is_some() {
         plans.push((Space::Degrees(None), guide));
     } else if lowest == highest {
         plans.push((Space::Degrees(Some(lowest)), guide));
@@ -357,7 +377,7 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
             plans.push((Space::Ordinary, guide));
         }
     }
-    if spec.degree_seq.is_none() {
+    if spec.degree_seq.is_none() && layers.is_none() {
         plans.extend(symmetries(n).into_iter().map(|space| (space, Guide::new(n, &bounds, &names))));
     }
     let constraints: Vec<Vec<&dyn Constraint<B>>> = plans
@@ -367,12 +387,13 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
     let mut arms: Vec<Arm<B>> = plans
         .iter()
         .zip(&constraints)
-        .map(|((space, guide), constraints)| Arm::new(n, *space, guide, constraints))
+        .map(|((space, guide), constraints)| Arm::new(n, *space, guide, constraints, query.stop))
         .collect();
 
     let mut round = FIRST_ROUND;
     let mut turn = 0;
-    while tally.steps < query.steps {
+    let stopped = || query.stop.is_some_and(|stop| stop.load(Ordering::Relaxed));
+    while tally.steps < query.steps && !stopped() {
         let others = arms.len() - 1;
         // The ordinary space gets half of the steps, and the others share the rest.
         let mut now = vec![(0, round)];
@@ -403,7 +424,7 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
         }
         round += round / 2;
     }
-    if !tried_proof {
+    if !tried_proof && !stopped() {
         if let Some(answer) = prove() {
             return answer;
         }
@@ -417,7 +438,7 @@ mod tests {
     use super::*;
 
     fn ask(spec: &Spec, constraints: &[Box<dyn Constraint<u128>>], seed: u64) -> Answer<u128> {
-        find(&Query { constraints, spec, formulas: &[], steps: 60_000, seed })
+        find(&Query { constraints, spec, formulas: &[], steps: 60_000, seed, stop: None })
     }
 
     #[test]

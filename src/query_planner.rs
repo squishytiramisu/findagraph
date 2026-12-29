@@ -230,6 +230,10 @@ pub fn compile_plan(spec: &Spec) -> ExecutionPlan {
         soft_energies.push(format!("domination_gt_{k}"));
     }
 
+    if let Some(t) = spec.max_thickness {
+        soft_energies.push(format!("none: every visited graph is a union of {t} planar graphs"));
+    }
+
     // Tier 3: lazy exact verifiers run only on near-feasible candidates or plateaus.
     if spec.planar {
         lazy_verifiers.push("planar_dmp".to_string());

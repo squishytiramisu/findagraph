@@ -1,6 +1,6 @@
 use std::env;
 use findagraph::adaptive::Constraint;
-use findagraph::cli::{format_result, parse_spec};
+use findagraph::cli::{format_result, parse_spec, tokenize};
 use findagraph::conjecture::{find_formula_counterexample, find_min_n, format_conjecture, ConjectureOutcome};
 use findagraph::cospectral::smallest_cospectral_connected_pair;
 use findagraph::bits::Bits;
@@ -18,7 +18,7 @@ use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, list_by_category, PropertyKind};
 use findagraph::schema::Spec;
-use findagraph::search::solve;
+use findagraph::search::{solve, solve_on_threads};
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
 use findagraph::spectral::{optimize_spectral_gap_regular, spectral_gap};
 use findagraph::theory::requirement;
@@ -97,6 +97,36 @@ fn usage_error(msg: &str) -> ! {
     eprintln!("Query error: {}", msg);
     eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
     std::process::exit(1);
+}
+
+/// How long and how widely to search for the graph of a query, and the query without that.
+struct SearchOptions {
+    query: String,
+    steps: usize,
+    seed: u64,
+    threads: usize,
+}
+
+impl SearchOptions {
+    /// Take `steps=`, `seed=` and `threads=` out of a query.
+    fn take(query: &str) -> Self {
+        let mut out = SearchOptions { query: String::new(), steps: 300_000, seed: 42, threads: 1 };
+        for token in tokenize(query) {
+            let number = |text: &str| {
+                text.parse::<u64>().unwrap_or_else(|_| usage_error(&format!("'{token}' needs a whole number")))
+            };
+            match token.split_once('=') {
+                Some(("steps", value)) => out.steps = number(value) as usize,
+                Some(("seed", value)) => out.seed = number(value),
+                Some(("threads", value)) => out.threads = (number(value) as usize).clamp(1, 256),
+                _ => {
+                    out.query.push_str(&token);
+                    out.query.push(' ');
+                }
+            }
+        }
+        out
+    }
 }
 
 /// Exit with a clear error if `n` is larger than the solver supports.
@@ -198,7 +228,7 @@ fn run_formula<B: Bits>(n: usize, fcs: Vec<FormulaConstraint>) {
     let constraints: Vec<Box<dyn Constraint<B>>> =
         fcs.into_iter().map(|c| Box::new(c) as Box<dyn Constraint<B>>).collect();
     let spec = Spec { n, ..Default::default() };
-    let answer = find(&Query { constraints: &constraints, spec: &spec, formulas: &formulas, steps: 200_000, seed: 42 });
+    let answer = find(&Query { constraints: &constraints, spec: &spec, formulas: &formulas, steps: 200_000, seed: 42, stop: None });
     let (found, graph, steps) = match answer {
         Answer::Impossible(refusal) => {
             println!("{}", format_result(&refusal));
@@ -396,7 +426,8 @@ fn run() {
         args.join(" ")
     };
 
-    match parse_spec(&query) {
+    let options = SearchOptions::take(&query);
+    match parse_spec(&options.query) {
         Ok(spec) => {
             // Impossibility proofs hold at any size, so only reject sizes that need a search.
             if spec.n > MAX_VERTICES && check_feasibility(&spec).is_none() {
@@ -412,7 +443,7 @@ fn run() {
                 println!();
             }
             with_row_type!(spec.n.min(MAX_VERTICES), B => {
-                println!("{}", format_result(&solve::<B>(&spec, 300_000, 42)))
+                println!("{}", format_result(&solve_on_threads::<B>(&spec, options.steps, options.seed, options.threads)))
             });
         }
         Err(err) => usage_error(&err),

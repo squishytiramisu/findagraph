@@ -544,8 +544,8 @@ Every numbered problem here could be settled, or its known bound improved, by on
 
 - **Question:** Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?
 - **To settle it, find:** a graph with minimum degree 3 and no such cycle.
-- **Known so far:** Proved for diameter at most 3 and other classes. A counterexample is reported to need at least 24 vertices.
-- **Source:** [arXiv 2609.04686](https://arxiv.org/abs/2609.04686), [MathWorld](https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html), [Erdős Problem 64](https://www.erdosproblems.com/64)
+- **Known so far:** Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50.
+- **Source:** [arXiv 2609.28594](https://arxiv.org/abs/2609.28594), [arXiv 2609.04686](https://arxiv.org/abs/2609.04686), [MathWorld](https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html), [Erdős Problem 64](https://www.erdosproblems.com/64)
 
 ### 71. Tuza’s conjecture
 
@@ -609,8 +609,8 @@ Every numbered problem here could be settled, or its known bound improved, by on
 
 - **Question:** If every country has one region on Earth and one on the Moon, how many colours can a map need?
 - **To settle it, find:** a union of two planar graphs with chromatic number 10.
-- **Known so far:** Between 9 and 12.
-- **Source:** [MathWorld](https://mathworld.wolfram.com/Earth-MoonProblem.html)
+- **Known so far:** Between 9 and 12. A union that needs 10 has three vertices without an edge between them.
+- **Source:** [arXiv 2609.28102](https://arxiv.org/abs/2609.28102), [MathWorld](https://mathworld.wolfram.com/Earth-MoonProblem.html)
 
 ### 80. Albertson’s conjecture
 

@@ -6,76 +6,6 @@ use crate::bits::Bits;
 use crate::graph::{BitGraph, Graph};
 use crate::topology::is_planar;
 
-/// Build a maximal planar triangulation on `n` vertices together with its
-/// consistently oriented triangular face list and optional directed-edge index.
-fn build_triangulation_with_index(
-    n: usize,
-    rng: &mut Rng,
-    with_index: bool,
-) -> Option<(BitGraph, Vec<[usize; 3]>, Vec<u16>)> {
-    if !(3..=128).contains(&n) {
-        return None;
-    }
-
-    let mut g = BitGraph::empty(n);
-    g.add_edge(0, 1);
-    g.add_edge(1, 2);
-    g.add_edge(2, 0);
-
-    // Two faces of K_3 on the sphere with consistent opposite orientations.
-    let mut faces: Vec<[usize; 3]> = Vec::with_capacity(2 * n - 4);
-    faces.push([0, 1, 2]);
-    faces.push([0, 2, 1]);
-
-    let mut edge_to_face = if with_index {
-        let mut idx = vec![u16::MAX; n * n];
-        idx[0 * n + 1] = (0 << 2) | 0;
-        idx[1 * n + 2] = (0 << 2) | 1;
-        idx[2 * n + 0] = (0 << 2) | 2;
-        idx[0 * n + 2] = (1 << 2) | 0;
-        idx[2 * n + 1] = (1 << 2) | 1;
-        idx[1 * n + 0] = (1 << 2) | 2;
-        idx
-    } else {
-        Vec::new()
-    };
-
-    // Repeatedly insert vertex `v` inside a randomly chosen triangular face.
-    // Replacing `[a, b, c]` with `[a, b, v]`, `[b, c, v]`, `[c, a, v]` preserves
-    // the oriented-edge invariant, simplicity, planarity, and `m = 3n - 6`.
-    for v in 3..n {
-        let f_idx = rng.next_usize(faces.len());
-        let [a, b, c] = faces[f_idx];
-        g.add_edge(a, v);
-        g.add_edge(b, v);
-        g.add_edge(c, v);
-        let f1 = faces.len();
-        let f2 = f1 + 1;
-        faces[f_idx] = [a, b, v];
-        faces.push([b, c, v]);
-        faces.push([c, a, v]);
-        if with_index {
-            let fi = (f_idx as u16) << 2;
-            let f1i = (f1 as u16) << 2;
-            let f2i = (f2 as u16) << 2;
-            edge_to_face[b * n + v] = fi | 1;
-            edge_to_face[v * n + a] = fi | 2;
-            edge_to_face[b * n + c] = f1i;
-            edge_to_face[c * n + v] = f1i | 1;
-            edge_to_face[v * n + b] = f1i | 2;
-            edge_to_face[c * n + a] = f2i;
-            edge_to_face[a * n + v] = f2i | 1;
-            edge_to_face[v * n + c] = f2i | 2;
-        }
-    }
-
-    Some((g, faces, edge_to_face))
-}
-
-fn build_triangulation(n: usize, rng: &mut Rng) -> Option<(BitGraph, Vec<[usize; 3]>)> {
-    build_triangulation_with_index(n, rng, false).map(|(g, faces, _)| (g, faces))
-}
-
 /// Seed a maximal planar triangulation on `n` vertices (`3 <= n <= 128`).
 ///
 /// Starts from `K_3` and repeatedly subdivides a tracked triangular face by
@@ -83,7 +13,7 @@ fn build_triangulation(n: usize, rng: &mut Rng) -> Option<(BitGraph, Vec<[usize;
 /// Guaranteed simple, maximal planar, `m = 3n - 6`, and 3-vertex-connected
 /// for all `n >= 4`.
 pub fn seed_planar_triangulation(n: usize, rng: &mut Rng) -> Option<BitGraph> {
-    build_triangulation(n, rng).map(|(g, _)| g)
+    PlanarTriangulation::new(n, rng).map(|t| t.graph())
 }
 
 /// Seed a connected planar bipartite graph on `n` vertices (`n <= 128`).
@@ -144,87 +74,100 @@ pub fn seed_planar_bipartite(n: usize, rng: &mut Rng) -> Option<BitGraph> {
     Some(g)
 }
 
-/// A maximal planar triangulation equipped with its consistently oriented
-/// triangular faces, enabling fast Pachner 2-2 edge flips that stay strictly
-/// inside the manifold of simple maximal planar graphs.
+/// No vertex, in [`PlanarTriangulation`].
+const NONE: u16 = u16::MAX;
+
+/// A maximal planar graph together with its faces, which are all triangles. Flips keep it one.
+#[derive(Clone, Debug)]
 pub struct PlanarTriangulation {
-    g: BitGraph,
-    faces: Vec<[usize; 3]>,
-    edge_to_face: Vec<u16>,
+    n: usize,
+    /// `third[u * n + v]` is the third vertex of the face to the left of the edge from `u` to `v`,
+    /// or [`NONE`] if there is no such edge.
+    third: Vec<u16>,
+    edges: Vec<(usize, usize)>,
+}
+
+/// Replaces edge number `edge`, which joins `old`, by one that joins `new`: the other two corners of
+/// the two faces beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flip {
+    edge: usize,
+    pub old: (usize, usize),
+    pub new: (usize, usize),
 }
 
 impl PlanarTriangulation {
-    /// Construct a new random planar triangulation on `n` vertices (`3 <= n <= 128`).
+    /// A random planar triangulation, for `3 <= n <= 128`. Starts from a triangle, and puts one
+    /// vertex after the other, in random order, into a random face.
     pub fn new(n: usize, rng: &mut Rng) -> Option<Self> {
-        let (g, faces, edge_to_face) = build_triangulation_with_index(n, rng, true)?;
-        Some(Self { g, faces, edge_to_face })
+        if !(3..=128).contains(&n) {
+            return None;
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        for i in (1..n).rev() {
+            order.swap(i, rng.next_usize(i + 1));
+        }
+        let mut faces = Vec::with_capacity(2 * n - 4);
+        faces.extend([[order[0], order[1], order[2]], [order[0], order[2], order[1]]]);
+        for &v in &order[3..] {
+            let i = rng.next_usize(faces.len());
+            let [a, b, c] = faces[i];
+            faces[i] = [a, b, v];
+            faces.extend([[b, c, v], [c, a, v]]);
+        }
+        let mut t = PlanarTriangulation { n, third: vec![NONE; n * n], edges: Vec::with_capacity(3 * n - 6) };
+        for [a, b, c] in faces {
+            t.set_face(a, b, c);
+            t.edges.extend([(a, b), (b, c), (c, a)].into_iter().filter(|(u, v)| u < v));
+        }
+        Some(t)
     }
 
-    /// Borrow the underlying `BitGraph`.
-    #[inline]
-    pub fn graph(&self) -> &BitGraph {
-        &self.g
+    fn set_face(&mut self, a: usize, b: usize, c: usize) {
+        for (u, v, w) in [(a, b, c), (b, c, a), (c, a, b)] {
+            self.third[u * self.n + v] = w as u16;
+        }
     }
 
-    /// Attempt a single Pachner 2-2 edge flip on a random edge.
-    ///
-    /// Picks a face `[a, b, c]` and one of its directed edges `a -> b`, locates
-    /// the unique adjacent face `[b, a, d]` in O(1), and if `c != d` and `!g.has_edge(c, d)`,
-    /// replaces edge `(a, b)` with `(c, d)` and updates both faces to
-    /// `[b, c, d]` and `[a, d, c]`.
-    pub fn flip_edge(&mut self, rng: &mut Rng) -> bool {
-        let n = self.g.n();
-        if self.faces.is_empty() || n < 4 {
-            return false;
-        }
-        let f1_idx = rng.next_usize(self.faces.len());
-        let slot = rng.next_usize(3);
-        let f1 = self.faces[f1_idx];
-        let a = f1[slot];
-        let b = f1[(slot + 1) % 3];
-        let c = f1[(slot + 2) % 3];
-
-        // O(1) lookup of the unique opposite face containing directed edge `b -> a`.
-        let entry = self.edge_to_face[b * n + a];
-        if entry == u16::MAX {
-            return false;
-        }
-        let f2_idx = (entry >> 2) as usize;
-        let s = (entry & 3) as usize;
-        let d = self.faces[f2_idx][(s + 2) % 3];
-
-        if c == d || self.g.has_edge(c, d) {
-            return false;
-        }
-
-        self.g.remove_edge(a, b);
-        self.g.add_edge(c, d);
-        self.faces[f1_idx] = [b, c, d];
-        self.faces[f2_idx] = [a, d, c];
-
-        self.edge_to_face[a * n + b] = u16::MAX;
-        self.edge_to_face[b * n + a] = u16::MAX;
-        let f1i = (f1_idx as u16) << 2;
-        let f2i = (f2_idx as u16) << 2;
-        self.edge_to_face[b * n + c] = f1i;
-        self.edge_to_face[c * n + d] = f1i | 1;
-        self.edge_to_face[d * n + b] = f1i | 2;
-        self.edge_to_face[a * n + d] = f2i;
-        self.edge_to_face[d * n + c] = f2i | 1;
-        self.edge_to_face[c * n + a] = f2i | 2;
-        true
+    pub fn edges(&self) -> &[(usize, usize)] {
+        &self.edges
     }
 
-    /// Perform `steps` attempted Pachner 2-2 edge flips, returning the number
-    /// of accepted flips.
+    pub fn graph(&self) -> BitGraph {
+        let mut g = BitGraph::empty(self.n);
+        self.edges.iter().for_each(|&(u, v)| {
+            g.add_edge(u, v);
+        });
+        g
+    }
+
+    /// The flip of this edge, unless the new edge is there already.
+    pub fn flip_of(&self, edge: usize) -> Option<Flip> {
+        let (a, b) = self.edges[edge];
+        let (c, d) = (self.third[a * self.n + b] as usize, self.third[b * self.n + a] as usize);
+        (c != d && self.third[c * self.n + d] == NONE).then_some(Flip { edge, old: (a, b), new: (c, d) })
+    }
+
+    /// Carry out a flip that [`PlanarTriangulation::flip_of`] gave for the current graph.
+    pub fn flip(&mut self, flip: Flip) {
+        let Flip { edge, old: (a, b), new: (c, d) } = flip;
+        self.third[a * self.n + b] = NONE;
+        self.third[b * self.n + a] = NONE;
+        self.set_face(c, d, b);
+        self.set_face(d, c, a);
+        self.edges[edge] = flip.new;
+    }
+
+    /// Try to flip `steps` random edges, and return how many could be.
     pub fn random_walk(&mut self, steps: usize, rng: &mut Rng) -> usize {
-        let mut accepted = 0usize;
+        let mut flipped = 0;
         for _ in 0..steps {
-            if self.flip_edge(rng) {
-                accepted += 1;
+            if let Some(flip) = self.flip_of(rng.next_usize(self.edges.len())) {
+                self.flip(flip);
+                flipped += 1;
             }
         }
-        accepted
+        flipped
     }
 }
 
@@ -387,8 +330,8 @@ mod tests {
         let g = pt.graph();
         assert_eq!(g.n(), n);
         assert_eq!(g.m(), 3 * n - 6);
-        assert!(is_planar(g));
-        assert!(is_k_vertex_connected(g, 3));
+        assert!(is_planar(&g));
+        assert!(is_k_vertex_connected(&g, 3));
     }
 
     #[test]

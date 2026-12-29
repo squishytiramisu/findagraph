@@ -1006,6 +1006,33 @@ pub struct FormulaConstraint {
     costly: bool,
     /// [`crate::registry::effort`] of its slowest property.
     effort: u8,
+    forbidden: Option<Forbidden>,
+}
+
+/// What a bound on the clique number or the independence number forbids: cliques or independent sets
+/// with this many vertices. Their number tells much better than the largest size how far a graph is
+/// from the bound, and a search can keep it up to date.
+#[derive(Clone, Copy, Debug)]
+struct Forbidden {
+    size: usize,
+    independent: bool,
+}
+
+impl Forbidden {
+    fn of(expr: &BoolExpr) -> Option<Self> {
+        let BoolExpr::Cmp { op, lhs: NumExpr::Prop(name), rhs: NumExpr::Lit(value) } = expr else { return None };
+        let independent = match name.as_str() {
+            "clique_number" => false,
+            "independence_number" => true,
+            _ => return None,
+        };
+        let size = match op {
+            CmpOp::Le => value.floor() + 1.0,
+            CmpOp::Lt => value.ceil(),
+            _ => return None,
+        };
+        (2.0..=1e6).contains(&size).then_some(Forbidden { size: size as usize, independent })
+    }
 }
 
 impl FormulaConstraint {
@@ -1015,7 +1042,7 @@ impl FormulaConstraint {
             costly |= crate::cat::is_costly(name);
             effort = effort.max(crate::registry::effort(name));
         });
-        Self { source, expr, costly, effort }
+        Self { source, forbidden: Forbidden::of(&expr), expr, costly, effort }
     }
 
     pub fn parse(input: &str) -> Result<Self, String> {
@@ -1097,6 +1124,9 @@ impl<B: Bits> Constraint<B> for FormulaConstraint {
     }
 
     fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
+        if let Some(count) = self.forbidden.and_then(|f| facts.sets(g, f.size, f.independent)) {
+            return count as f64;
+        }
         penalty_formula(&Watched { graph: g, facts }, &self.expr)
     }
 
@@ -1147,6 +1177,28 @@ mod tests {
             g.add_edge(u, (u + 1) % 5);
         }
         g
+    }
+
+    #[test]
+    fn bounds_on_cliques_and_independent_sets_are_counted() {
+        let mut c7 = Graph::<u128>::empty(7);
+        (0..7).for_each(|v| {
+            c7.add_edge(v, (v + 1) % 7);
+        });
+        for (text, sets) in [
+            // The 7-cycle has 7 independent sets with 3 vertices, 14 with 2, and 7 edges.
+            ("independence_number <= 2", 7.0),
+            ("independence_number < 2.5", 7.0),
+            ("independence_number < 2", 14.0),
+            ("independence_number <= 3", 0.0),
+            ("clique_number <= 1", 7.0),
+            ("clique_number < 3", 0.0),
+        ] {
+            let c = FormulaConstraint::parse(text).unwrap();
+            assert_eq!(c.penalty_from(&c7, &Facts::default()), sets, "{text}");
+            assert_eq!(Constraint::<u128>::penalty(&c, &c7) == 0.0, sets == 0.0, "{text}");
+            assert_eq!(c.verify(&c7).satisfied, sets == 0.0, "{text}");
+        }
     }
 
     #[test]
