@@ -100,6 +100,84 @@ macro_rules! label_system {
 label_system!(FiveCycleDoubleCover, "five_cycle_double_cover", 5, 2, |a, b, c| a ^ b == c);
 label_system!(ThreeEdgeColouring, "three_edge_colouring", 3, 1, |a, b, c| a | b | c == 0b111);
 
+/// A map to the edges of the Petersen graph that takes the three edges at a vertex to the three edges
+/// at a vertex. Jaeger conjectured that every bridgeless cubic graph has one, which is false:
+/// <https://arxiv.org/abs/2608.10028>.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PetersenColouring;
+
+struct PetersenTables {
+    tables: Tables,
+    /// Sums of labels, as sets, that are sums of valid triples.
+    sums: Vec<bool>,
+}
+
+impl PetersenColouring {
+    fn tables() -> &'static PetersenTables {
+        static TABLES: OnceLock<PetersenTables> = OnceLock::new();
+        TABLES.get_or_init(|| {
+            // Vertices are the pairs out of five things, and disjoint pairs are joined.
+            let vertices: Vec<u32> = (0..32u32).filter(|v| v.count_ones() == 2).collect();
+            let mut masks = Vec::new();
+            for (i, u) in vertices.iter().enumerate() {
+                masks.extend((i + 1..10).filter(|&j| u & vertices[j] == 0).map(|j| 1u32 << i | 1 << j));
+            }
+            let label = |m: u32| masks.iter().position(|&x| x == m).expect("an edge") as u8;
+            let mut triples = Vec::new();
+            for v in 0..10 {
+                let at: Vec<u8> = masks.iter().filter(|&&m| m >> v & 1 == 1).map(|&m| label(m)).collect();
+                triples.extend(orders(3).iter().map(|o| (at[o[0]], at[o[1]], at[o[2]])));
+            }
+            let symmetries = orders(5)
+                .iter()
+                .map(|p| {
+                    let pair = |v: u32| (0..5).filter(|&i| v >> i & 1 == 1).fold(0u32, |out, i| out | 1 << p[i]);
+                    let to: Vec<usize> =
+                        vertices.iter().map(|&v| vertices.iter().position(|&w| w == pair(v)).expect("a pair")).collect();
+                    let image = |m: u32| (0..10).filter(|&i| m >> i & 1 == 1).fold(0, |out, i| out | 1 << to[i]);
+                    masks.iter().map(|&m| label(image(m))).collect()
+                })
+                .collect();
+            let mut sums = vec![false; 1 << 15];
+            sums[0] = true;
+            for &(a, b, c) in &triples {
+                let triple = 1usize << a | 1 << b | 1 << c;
+                let old: Vec<usize> = (0..sums.len()).filter(|&s| sums[s]).collect();
+                old.into_iter().for_each(|s| sums[s ^ triple] = true);
+            }
+            PetersenTables { tables: Tables { masks, triples, symmetries }, sums }
+        })
+    }
+}
+
+impl LabelSystem for PetersenColouring {
+    fn name(&self) -> &'static str {
+        "petersen_colouring"
+    }
+    fn num_labels(&self) -> usize {
+        15
+    }
+    fn num_indices(&self) -> usize {
+        0
+    }
+    fn label_mask(&self, _label: u8) -> u32 {
+        0
+    }
+    fn dual(&self, label: u8) -> u8 {
+        label
+    }
+    fn valid_triples(&self) -> &[(u8, u8, u8)] {
+        &Self::tables().tables.triples
+    }
+    fn symmetries(&self) -> &[Vec<u8>] {
+        &Self::tables().tables.symmetries
+    }
+    /// The open edges of a piece add up to the sum over its vertices.
+    fn is_parity_admissible(&self, tuple: &[u8], vertices: usize) -> bool {
+        tuple.len() % 2 == vertices % 2 && Self::tables().sums[tuple.iter().fold(0, |sum, &l| sum ^ 1 << l)]
+    }
+}
+
 /// Result of [`close`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Closure {
@@ -532,6 +610,7 @@ mod tests {
         assert_eq!(pieces(close(&BergeFulkerson, 4, ANY)), [0, 0, 1, 1, 3]);
         assert_eq!(pieces(close(&FanRaspaud, 4, ANY)), [0, 0, 1, 1, 3]);
         assert_eq!(pieces(close(&FiveCycleDoubleCover, 5, ANY)), [0, 0, 1, 1, 3, 6]);
+        assert_eq!(pieces(close(&PetersenColouring, 4, ANY)), [0, 0, 1, 1, 4]);
     }
 
     /// Slow without optimisation: `cargo test --release -- --ignored closure`.

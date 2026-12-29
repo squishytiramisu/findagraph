@@ -8,6 +8,7 @@ public import Impossible.IndependentRoman
 public import Impossible.Joint.Pairs
 public import Impossible.Joint.Singles
 public import Impossible.Joint.Triples
+public import Impossible.MinimallyTough
 public import Impossible.PerfectMatchingCovers
 public import Impossible.PowerRoman
 public import Impossible.TotalDomination
@@ -19,7 +20,8 @@ The theorems behind rows 200 to 206 of `docs/impossible-graphs.md`; `docs/domina
 is a guide to them. The files in `Impossible/Joint` prove the rules of
 `docs/parameter-combinations.md`, which say exactly which values one, two or three parameters can have
 together. `PerfectMatchingCovers.lean`,
-`KempeSwap.lean` and the `BergeFulkerson` files belong to `docs/cubic-multipoles.md`. The checks
+`KempeSwap.lean` and the `BergeFulkerson` files belong to `docs/cubic-multipoles.md`, and
+`MinimallyTough.lean` to `docs/minimally-tough-graphs.md`. The checks
 below fail the build if a proof uses anything but the three standard
 axioms of Lean.
 -/
@@ -47,6 +49,9 @@ axioms of Lean.
 
 /-- info: 'Impossible.exists_matching_edgeDomNum' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms Impossible.exists_matching_edgeDomNum
+
+/-- info: 'Impossible.no_constant_bounds_minDegree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms Impossible.no_constant_bounds_minDegree
 
 open Lean Elab Command in
 /-- Fails if one of the theorems uses an axiom other than the three standard ones. -/
@@ -81,4 +86,4 @@ open Impossible in
   edgeDomNum_le_inducedMatchingNum_add_feedbackNum totalDomNum_le_domNum_add_inducedMatchingNum
   connDomNum_add_two_le_romanNum_add domNum_le_romanNum romanNum_le_two_mul_domNum
   FinGraph.two_mul_ν_lt FinGraph.c_mul_le FinGraph.α_add_γ_lt FinGraph.γ_lt_c_add_ν
-  FinGraph.Δ_eq_of_ω FinGraph.ν_le_one
+  FinGraph.Δ_eq_of_ω FinGraph.ν_le_one exists_minimallyTough_degree_ge no_constant_bounds_minDegree

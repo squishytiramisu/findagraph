@@ -8,7 +8,7 @@ Theorems about graphs, many of them proved in Lean 4, and a fast engine that fin
 
 <!-- results:start, written by `cargo run --release -p findagraph-site -- lists` -->
 
-130 results were proved or computed in this project, 122 of them in Lean. 94 are exact rules, and some are formal proofs of known theorems, which are marked as known. **[Search all results](https://squishytiramisu.github.io/findagraph/results/)** by name, parameter or symbol, or read the [complete list](results/README.md).
+132 results were proved or computed in this project, 123 of them in Lean. 94 are exact rules, and some are formal proofs of known theorems, which are marked as known. **[Search all results](https://squishytiramisu.github.io/findagraph/results/)** by name, parameter or symbol, or read the [complete list](results/README.md).
 
 ### Highlights
 
@@ -52,6 +52,8 @@ Theorems about graphs, many of them proved in Lean 4, and a fast engine that fin
 | [T21](https://squishytiramisu.github.io/findagraph/results/t21/) | Pieces of cubic graphs can be replaced by containment or by Kempe swaps | Proved in Lean |
 | [T22](https://squishytiramisu.github.io/findagraph/results/t22/) | A 2-switch keeps every degree | Proved in Lean, known theorem |
 | [T23](https://squishytiramisu.github.io/findagraph/results/t23/) | Three conjectures on cubic graphs hold for small carving width | Checked by computer |
+| [T24](https://squishytiramisu.github.io/findagraph/results/t24/) | Minimally tough graphs can have any minimum degree | Proved in Lean |
+| [T25](https://squishytiramisu.github.io/findagraph/results/t25/) | Small minimally tough graphs whose degree is far above their toughness | Proved on paper |
 | [I200](https://squishytiramisu.github.io/findagraph/results/i200/) | Domination number plus power domination number is at most the Roman domination number | Proved in Lean |
 | [I201](https://squishytiramisu.github.io/findagraph/results/i201/) | Domination number plus connected domination number is at most twice the Roman domination number minus 2 | Proved in Lean |
 | [I203](https://squishytiramisu.github.io/findagraph/results/i203/) | The edge domination number lies between the induced matching number and that number plus the feedback vertex number | Proved in Lean |

@@ -915,6 +915,7 @@ Often still listed as open elsewhere. “Claimed” means announced but not refe
 | Kriesell’s conjecture on tough graphs | Solution claimed | Disproof claimed. | [arXiv 2612.38255](https://arxiv.org/abs/2612.38255) |
 | Minimum broadcast graph on 23 vertices | Solution claimed | Computer proof claimed. |  |
 | Negami’s planar cover conjecture | Solution claimed | Proof claimed. |  |
+| Is the minimum degree of minimally t-tough graphs at most c·t for some constant c? | Solved | No. Proved in Lean by this project. | [our result T24](https://squishytiramisu.github.io/findagraph/results/t24/), [arXiv 2505.08131, the conjecture](https://arxiv.org/abs/2505.08131) |
 | Petersen colouring conjecture | Solved | Disproved. | [arXiv 2608.10028](https://arxiv.org/abs/2608.10028) |
 | Polycirculant conjecture | Solved | Disproved. | [arXiv 2607.23423](https://arxiv.org/abs/2607.23423) |
 | Randić index and radius | Solution claimed | Proof claimed. | [arXiv 2612.21083](https://arxiv.org/abs/2612.21083) |

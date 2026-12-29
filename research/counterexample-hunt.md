@@ -12,14 +12,14 @@ These ten are where the search for counterexamples starts. For each one a single
 | 6 | 5-cycle double cover: five even subgraphs cover each edge of a bridgeless graph twice | A snark without them | The same source, in the same sentence | |
 | 7 | Reconstruction: a graph is determined by its vertex-deleted subgraphs (103) | Two graphs with the same ones | Stockmeyer, who disproved it for directed graphs, asked for more serious attempts at counterexamples ([Wikipedia](https://en.wikipedia.org/wiki/New_digraph_reconstruction_conjecture)) | Up to 13 vertices ([2102.01942](https://arxiv.org/abs/2102.01942)) |
 | 8 | Six colours are enough for the plane (26 is the step before it) | A unit-distance graph that needs 7 colours | Soifer conjectures that the plane needs 7 ([article](https://www.cs.umd.edu/~gasarch/BLOGPAPERS/soifer.pdf)) | Even a graph that needs 6 is only [reported to exist](https://mathworld.wolfram.com/Hadwiger-NelsonProblem.html), without an example |
-| 9 | Minimally t-tough graphs have minimum degree at most c·t, for some constant c | For a given c, a minimally tough graph above it. The record is c = 6 | The authors who ask the question conjecture that no constant works ([2505.08131](https://arxiv.org/abs/2505.08131), section 4) | |
+| 9 | Minimally t-tough graphs have minimum degree at most c·t, for some constant c | For a given c, a minimally tough graph above it. The record was c = 6. **Settled: no c works**, see below | The authors who ask the question conjecture that no constant works ([2505.08131](https://arxiv.org/abs/2505.08131), section 4) | |
 | 10 | Fan–Raspaud: three perfect matchings of a bridgeless cubic graph have no common edge (99) | A snark where every three share one | The weakest case here: nobody was found who doubts it directly. It is a consequence of number 5, so it lost the same support | See our results on it |
 
 A single graph refutes numbers 1 to 8 and 10. Number 9 is refuted only by a sequence of graphs, so a single graph can only raise the record.
 
 ## Searches so far
 
-All were made on 29 December 2026. None found a counterexample, and none proves that there is none: these are random searches, not exhaustive ones.
+All were made on 29 December 2026. One of them led to a disproof, of number 9. The others found no counterexample. Unless stated otherwise they are random searches, which do not prove that there is none.
 
 **Earth–Moon (1).** The best known unions of two planar graphs have at most 2 independent vertices for every 17 vertices. A union on 26 vertices without 4 independent ones, or on 35 without 5, would have a smaller share. That is a step towards 10 colours, not a counterexample yet: both need 9. Neither was found.
 
@@ -39,6 +39,16 @@ The known records are made by putting pieces in place of the vertices of a small
 **Vizing (3).** A first program changed two graphs with 8 to 14 vertices and domination number at least 4, and a set of 15 vertices of their product, all at once. At least one vertex of the product was always left undominated. With 16 vertices the same program dominates products of graphs with 8 and 9 vertices within seconds, as Vizing's conjecture allows. This program is not part of the engine yet.
 
 **Berge–Fulkerson, 5-cycle double cover and Fan–Raspaud (5, 6 and 10).** These were not searched at random. The engine lists what the open edges of all pieces of cubic graphs can look like, as long as only a few edges are open at a time. The list is finite, so the answer is exact: Berge–Fulkerson and Fan–Raspaud hold for all bridgeless cubic graphs with carving width at most 5, and 5-cycle double covers exist up to width 6. The method and its proof are in [Cubic multipoles](../docs/cubic-multipoles.md#7-all-graphs-of-small-carving-width). A counterexample has a larger width. For the first and the last conjecture with width 6 the list was still growing after several minutes.
+
+**Minimally tough graphs (9): settled.** No constant works. For every whole number t ≥ 9, minimally t-tough graphs can have any minimum degree. This is [proved in Lean](../docs/minimally-tough-graphs.md). Small graphs show it as well: one with 82 vertices has ratio 6.79, where the record was 6. The idea came from a search among circulant graphs in which every edge is critical for the independence number: the best graphs of each size had one pattern.
+
+**Lovász (4).** A separate program made random permutation groups and took the orbits of pairs as edges, which gives vertex-transitive graphs. It tried about 680 connected ones of degree 3 to 6 with 20 to 3,960 vertices, and found a Hamiltonian path in each. Only 34 of them were cubic, so this is a small sample. It is not part of the engine yet.
+
+**Reconstruction (7).** A first program climbed towards pairs of graphs with many equal vertex-deleted subgraphs. With 14 to 18 vertices it reached 3 or 4 equal ones, while pairs with 8 to 10 are known for these sizes. So this search is too weak to say anything, and it needs another idea: start from the known pairs.
+
+**Plane colouring (8): not searched.** A unit-distance graph that needs 7 colours has thousands of vertices: more than 6,197 by Pritikin (1998), at least 6,993 with a later improvement by Parts ([2501.18527](https://arxiv.org/abs/2501.18527)), and more than 18,132 by a [preprint](https://globalresearchspace.com/space?star=W7253632519) that is not refereed. No graph that needs 6 colours has been written down either. So the search on this computer would have no realistic chance.
+
+**Petersen colouring, as a test.** This conjecture is disproved, so it shows what `--closure` can find. With width 5 the engine finds a counterexample by itself within half an hour. A separate program that sorts the pieces by their number of vertices finds that a counterexample of carving width at most 5 has more than 100 vertices (one program only). The [known one](https://arxiv.org/abs/2608.10028) with 52 vertices therefore has a larger width.
 
 ## What the engine needs for them
 

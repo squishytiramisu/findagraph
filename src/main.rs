@@ -96,7 +96,7 @@ fn run_bench() {
 /// Decide a labelling question for all bridgeless cubic graphs up to a carving width.
 fn run_closure(args: &[String]) {
     use findagraph::cat::multipole::{BergeFulkerson, FanRaspaud, FourCover};
-    use findagraph::cat::multipole_closure::{close, Closure, FiveCycleDoubleCover, ThreeEdgeColouring};
+    use findagraph::cat::multipole_closure::{close, Closure, FiveCycleDoubleCover, PetersenColouring, ThreeEdgeColouring};
     let [name, width, rest @ ..] = args else { usage_error("--closure requires <labelling> <width>") };
     let width = width.parse().unwrap_or_else(|_| usage_error("the width needs a whole number"));
     let joins = rest.first().map_or(u64::MAX, |x| x.parse().unwrap_or_else(|_| usage_error("joins needs a whole number")));
@@ -105,9 +105,10 @@ fn run_closure(args: &[String]) {
         "four_cover" => close(&FourCover, width, joins),
         "fan_raspaud" => close(&FanRaspaud, width, joins),
         "berge_fulkerson" => close(&BergeFulkerson, width, joins),
+        "petersen_colouring" => close(&PetersenColouring, width, joins),
         "five_cycle_double_cover" => close(&FiveCycleDoubleCover, width, joins),
         _ => usage_error(
-            "the labelling is one of three_edge_colouring, four_cover, fan_raspaud, berge_fulkerson, five_cycle_double_cover",
+            "the labelling is one of three_edge_colouring, four_cover, fan_raspaud, berge_fulkerson, five_cycle_double_cover, petersen_colouring",
         ),
     };
     match closure.unwrap_or_else(|e| usage_error(&e)) {

@@ -1530,6 +1530,15 @@ status = "claimed"
 answer = "Proof claimed."
 
 [[unnumbered]]
+title = "Is the minimum degree of minimally t-tough graphs at most c·t for some constant c?"
+status = "solved"
+answer = "No. Proved in Lean by this project."
+sources = [
+  { text = "our result T24", url = "https://squishytiramisu.github.io/findagraph/results/t24/" },
+  { text = "arXiv 2505.08131, the conjecture", url = "https://arxiv.org/abs/2505.08131" },
+]
+
+[[unnumbered]]
 title = "Petersen colouring conjecture"
 status = "solved"
 answer = "Disproved."
