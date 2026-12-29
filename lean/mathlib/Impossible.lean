@@ -1,5 +1,6 @@
 module
 
+public import Impossible.BergeFulkerson
 public import Impossible.ConnectedMatching
 public import Impossible.EdgeDom
 public import Impossible.Feedback
@@ -17,7 +18,8 @@ public import Impossible.TotalDomination
 The theorems behind rows 200 to 206 of `docs/impossible-graphs.md`; `docs/domination-case-study.md`
 is a guide to them. The files in `Impossible/Joint` prove the rules of
 `docs/parameter-combinations.md`, which say exactly which values one, two or three parameters can have
-together. `PerfectMatchingCovers.lean` belongs to `docs/cubic-multipoles.md`. The checks
+together. `PerfectMatchingCovers.lean`,
+`KempeSwap.lean` and the `BergeFulkerson` files belong to `docs/cubic-multipoles.md`. The checks
 below fail the build if a proof uses anything but the three standard
 axioms of Lean.
 -/
@@ -71,3 +73,4 @@ open Impossible in
   CubicMultigraph.loopless_of_bridgeless CubicMultigraph.digon_reduction
   CubicMultigraph.triangle_reduction CubicMultigraph.fourCycle_reduction
   CubicMultigraph.smallest_fanRaspaud_counterexample_girth_ge_5
+  smallest_bergeFulkerson_counterexample_petersen_free

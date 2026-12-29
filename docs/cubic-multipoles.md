@@ -153,9 +153,10 @@ This writes a table and one certificate for each reduction to `research/snark-cl
 
 - `lean/Findagraph/Multipole.lean`: label and triple counts, the parity lemma, empty 1-poles, soundness and completeness of a single join and a single self-glue, the containment theorem, the Kempe theorem, the containments for the digon, triangle and 4-cycle, and that the Petersen graph has no cover by four perfect matchings.
 - `lean/mathlib/Impossible/PerfectMatchingCovers.lean`: how the three conjectures relate, and `smallest_fanRaspaud_counterexample_girth_ge_5`: a smallest bridgeless cubic multigraph without a Fan-Raspaud triple has no cycle shorter than 5.
+- `lean/mathlib/Impossible/BergeFulkerson.lean`: `smallest_bergeFulkerson_counterexample_petersen_free`: a smallest bridgeless cubic multigraph without a Berge-Fulkerson cover does not contain the Petersen graph minus 3 disjoint edges. The proof replaces the piece by a 5-cycle with one more vertex. `KempeSwap.lean` proves the exchange of two matchings along a path, and `BergeFulkersonCheck.lean` proves that a checker for tables of such exchanges is correct. The kernel runs it on the four tables in `BergeFulkersonTables.lean`, which `research/snark-cluster/reduce/make_lean_tables.py` writes.
 
 ## 8. Limits
 
-- The containment and Kempe theorems in Lean state that two pieces glued along all their legs have compatible relations. No theorem yet links this to the glued graph itself for more than one join or self-glue at a time. The relations that the Rust engine computes are not proved in Lean, except for the small pieces named above.
+- The containment and Kempe theorems in `Multipole.lean` state that two pieces glued along all their legs have compatible relations. No general theorem yet links this to the glued graph itself for more than one join or self-glue at a time; `BergeFulkerson.lean` does it for the pieces it uses. The relations that the Rust engine computes are not proved in Lean, except for the small pieces named in the first line of section 7.
 - Only closed graphs use the contraction in section 3.3. A large open piece with a frontier wider than 6 uses the slower vertex-by-vertex method.
 - `witness_with_limit` keeps its states unpacked, and was not tried on `W34` under #98.

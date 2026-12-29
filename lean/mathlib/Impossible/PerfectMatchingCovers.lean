@@ -689,7 +689,7 @@ theorem two_le_card_verts (G : CubicMultigraph V E) (hV : Nonempty V) : 2 ≤ Fi
 
 /-- Every half-edge at a vertex `v` is the unique other half-edge when the remaining two are
 given. -/
-private lemma exists_third_incHalf (v : V) {h₁ h₂ : E × Bool}
+lemma exists_third_incHalf (v : V) {h₁ h₂ : E × Bool}
     (hh₁ : G.endPt h₁ = v) (hh₂ : G.endPt h₂ = v) (hne : h₁ ≠ h₂) :
     ∃ h₃ : E × Bool, G.endPt h₃ = v ∧ h₃ ≠ h₁ ∧ h₃ ≠ h₂ ∧
       G.incHalf v = {h₁, h₂, h₃} := by
@@ -777,14 +777,14 @@ private lemma card_filter_eq_of_bij {A B : Type*} [Fintype A] [Fintype B]
     obtain ⟨a, ha, hfa⟩ := hsurj b (mem_filter.1 hb).2
     exact ⟨a, mem_filter.2 ⟨mem_univ _, ha⟩, hfa⟩
 
-private lemma rtg_symm {α : Type*} {r : α → α → Prop}
+lemma rtg_symm {α : Type*} {r : α → α → Prop}
     (hr : ∀ a b, r a b → r b a) {a b : α} (h : Relation.ReflTransGen r a b) :
     Relation.ReflTransGen r b a := by
   induction h with
   | refl => exact .refl
   | tail _ hstep ih => exact .head (hr _ _ hstep) ih
 
-private lemma rtg_mono {α : Type*} {r s : α → α → Prop}
+lemma rtg_mono {α : Type*} {r s : α → α → Prop}
     (hrs : ∀ a b, r a b → s a b) {a b : α} (h : Relation.ReflTransGen r a b) :
     Relation.ReflTransGen s a b := by
   induction h with
@@ -794,7 +794,7 @@ private lemma rtg_mono {α : Type*} {r s : α → α → Prop}
 private lemma not_eq_of_ne_bool {a b : Bool} (h : a ≠ b) : (!a) = b := by
   cases a <;> cases b <;> first | rfl | exact absurd rfl h
 
-private lemma isLoopless_endPt_inj (hloop : G.IsLoopless)
+lemma isLoopless_endPt_inj (hloop : G.IsLoopless)
     {e : E} {b₁ b₂ : Bool} (h : G.endPt (e, b₁) = G.endPt (e, b₂)) : b₁ = b₂ := by
   cases b₁ <;> cases b₂ <;> simp [endPt] at h ⊢
   · exact absurd h (hloop e)
@@ -816,7 +816,7 @@ private lemma sym2_mem_iff {e : E} {a b : V}
 
 /-- A helper for showing a vertex `v` is unreachable from outside a closed set `S` in `G \ {e₀}`
 when `e₀` is the unique edge crossing between `S` and `Sᶜ`. -/
-private lemma not_reflTransGen_adjWithout_of_cut {e₀ : E} {S : V → Prop}
+lemma not_reflTransGen_adjWithout_of_cut {e₀ : E} {S : V → Prop}
     (hcut : ∀ e : E, e ≠ e₀ → (S (G.fst e) ↔ S (G.snd e)))
     {u v : V} (hu : S u) (hv : ¬ S v) :
     ¬ Relation.ReflTransGen (G.AdjWithout e₀) u v := by

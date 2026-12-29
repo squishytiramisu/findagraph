@@ -9,9 +9,11 @@
 
 ## How it was checked
 
-`tests/multipole_oracle.rs` shares no code with the engine. It repeats all 4 classes for #98, both Petersen classes for #99, and 3 of the 28 classes for J5, including the only 2 whose relation is not the full set. The other J5 classes and the single 6-leg class for #99 were computed by the engine only. None of these reductions is proved in Lean.
+`tests/multipole_oracle.rs` shares no code with the engine. It repeats all 4 classes for #98, both Petersen classes for #99, and 3 of the 28 classes for J5, including the only 2 whose relation is not the full set. The other J5 classes and the single 6-leg class for #99 were computed by the engine only.
+
+[berge-fulkerson.md](berge-fulkerson.md) states the #98 result with its proof and the related literature. It is also proved in Lean, as `smallest_bergeFulkerson_counterexample_petersen_free` in `lean/mathlib/Impossible/BergeFulkerson.lean`. That proof does not use the certificates of the engine. It has its own tables, written by [make_lean_tables.py](make_lean_tables.py) and checked by Lean, and it uses one replacement with 6 vertices for all 4 classes. The reductions for #99 are not proved in Lean.
 
 ## What this does not show
 
 - "Not reduced" means that no replacement below the order given in the table works. A larger replacement might.
-- A short literature search found no earlier statement of the #98 result, but the main paper on small cuts, by Máčajová, Mazzuoccolo and Tabarelli ([Ars Math. Contemp. 26](https://amc-journal.eu/index.php/amc/article/view/3409)), was read only as an abstract. Do not call the result new before reading it and the papers it cites.
+- The literature was searched for the #98 result only. [berge-fulkerson.md](berge-fulkerson.md) says what was known before and what was read.

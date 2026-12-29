@@ -6,7 +6,7 @@ Work on snarks without a cover by four perfect matchings (#57), the Berge-Fulker
 | --- | --- | --- |
 | A smallest bridgeless cubic multigraph without a Fan-Raspaud triple (#99) has no cycle shorter than 5 | Proved in Lean | `smallest_fanRaspaud_counterexample_girth_ge_5` in `lean/mathlib/Impossible/PerfectMatchingCovers.lean` |
 | The Petersen graph has no cover by four perfect matchings | Proved in Lean | `petersen_not_fourCoverable` in `lean/Findagraph/Multipole.lean` |
-| A smallest counterexample to #98 does not contain the Petersen graph minus 3 disjoint edges | Two independent computations | [reduce](reduce/README.md) |
+| A smallest counterexample to #98 does not contain the Petersen graph minus 3 disjoint edges | Proved in Lean | `smallest_bergeFulkerson_counterexample_petersen_free` in `lean/mathlib/Impossible/BergeFulkerson.lean`, two independent computations, and a [written proof with references](reduce/berge-fulkerson.md) |
 | A smallest counterexample to #99 does not contain the Petersen graph minus 2 disjoint edges | Two independent computations | [reduce](reduce/README.md) |
 | A smallest counterexample to #99 does not contain the flower snark J5 minus 2 disjoint edges | Two independent computations for 3 of 28 classes, one for the rest | [reduce](reduce/README.md) |
 | The search for a snark on 40 vertices without a cover by four perfect matchings (#57) found none | Partial search, not a proof | [search](search/report.md) |
