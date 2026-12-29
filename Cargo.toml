@@ -3,6 +3,8 @@ name = "findagraph"
 version = "0.1.0"
 edition = "2021"
 description = "Novel generative engine for synthesizing graphs matching arbitrary property constraints"
+license = "Apache-2.0"
+repository = "https://github.com/squishytiramisu/findagraph"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -12,3 +14,6 @@ crate-type = ["cdylib", "rlib"]
 [profile.release]
 # The web page downloads the release build, which is a quarter smaller without symbol names.
 strip = true
+
+[workspace]
+members = ["site", "site/search"]

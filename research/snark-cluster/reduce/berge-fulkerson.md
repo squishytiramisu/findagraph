@@ -14,14 +14,14 @@ The theorem is stated for multigraphs, but it also holds for a smallest countere
 
 ## What was known
 
-- **Small edge cuts.** Máčajová and Mazzuoccolo [3] proved that a smallest counterexample is cyclically 5-edge-connected. Máčajová, Mazzuoccolo and Tabarelli [4] showed that if it has a 5-edge cut that separates two cycles, the two sides must behave in one of 13 ways. A preprint of Li [5] reports that 9 of these 13 are impossible.
+- **Small edge cuts.** Máčajová and Mazzuoccolo [3] proved that a smallest counterexample is cyclically 5-edge-connected. The proof treats edge cuts with at most 4 edges. Máčajová, Mazzuoccolo and Tabarelli [4] showed that if it has a 5-edge cut that separates two cycles, the two sides must behave in one of 13 ways. A preprint of Li [5] reports that 9 of these 13 are impossible.
 - **An excluded subgraph.** Hägglund and Steffen [6, Theorem 4.2] proved that a smallest counterexample does not contain a certain subdivision of K₃,₃ with 12 vertices. Like our piece, it is joined to the rest of the graph by 6 edges. Neither piece contains the other. Theirs has more vertices than ours, which has 10. Ours has 12 edges, while deleting any two vertices from theirs leaves at most 11 of its 15 edges.
 - **Small orders.** Brinkmann, Goedgebeur, Hägglund and Markström [7] report from a computer search that there is no counterexample with at most 36 vertices.
 - **A related conjecture.** Gao [8] proved that a smallest counterexample to the Petersen colouring conjecture is cyclically 4-edge-connected. The proof treats edge cuts with 2 and 3 edges only.
 
 The theorem does not follow from [3]. For each of the 4 classes there is a cyclically 5-edge-connected cubic graph with 20 vertices and girth 5 that contains the piece. [check_examples.py](check_examples.py) lists these graphs and checks them. They are 3-edge-colourable, so they are not counterexamples themselves.
 
-**What is new here.** We found no earlier statement of the theorem. The search was made on 29 December 2026 and covered the papers below and web searches for work that cites [3], [4] and [6]. We read [4], [6] and [8] in full. We know [3] only through its descriptions in [4], which shares two of its authors, and in [8]. We read [5] and [7] only in part, and we cite [1] and [2] only as the sources of the conjecture. The method is not new. Exchanging matchings along paths, and replacing one side of a cut by a smaller piece, are the tools of [3] and [4].
+**What is new here.** We found no earlier statement of the theorem. The search was made on 29 December 2026 and covered the papers below and web searches for work that cites [3], [4] and [6]. We read [3], [4], [6] and [8] in full. We read [5] and [7] only in part, and we cite [1] and [2] only as the sources of the conjecture. The method is not new. Exchanging matchings along paths, and replacing one side of a cut by a smaller piece, are the tools of [3] and [4].
 
 ## Proof
 
@@ -78,6 +78,10 @@ lake build --wfail
 ```
 
 The build fails if the theorem uses any axiom other than the three named above.
+
+## Citing and reusing
+
+This note and the proofs are the work of [squishytiramisu](https://github.com/squishytiramisu). They are under the [Apache License 2.0](../../../LICENSE). If you use them in a publication, please cite them.
 
 ## References
 

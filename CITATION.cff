@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: findagraph
+version: 0.1.0
+authors:
+  - family-names: squishytiramisu
+    website: "https://github.com/squishytiramisu"
+abstract: >-
+  Theorems about finite graphs, many of them proved in Lean 4, with a permanent number for each, and a
+  Rust engine that finds a graph with given properties or proves that none exists.
+keywords:
+  - graph theory
+  - formal proof
+  - Lean 4
+  - graph parameters
+  - domination in graphs
+  - cubic graphs
+  - snarks
+  - Berge-Fulkerson conjecture
+url: "https://squishytiramisu.github.io/findagraph/results/"
+repository-code: "https://github.com/squishytiramisu/findagraph"
+license: Apache-2.0

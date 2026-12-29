@@ -1,0 +1,241 @@
+\documentclass[11pt]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\repo}{https://github.com/squishytiramisu/findagraph}
+
+\title[A 6-pole not in a smallest Berge--Fulkerson counterexample]{A 6-pole that a smallest counterexample to the Berge--Fulkerson conjecture cannot contain}
+% arXiv shows the real name of each author.
+\author{squishytiramisu}
+\date{29 December 2026}
+\subjclass[2020]{Primary 05C70; Secondary 05C15, 68V20}
+\keywords{Berge--Fulkerson conjecture, cubic graph, perfect matching, snark, Petersen graph, Lean}
+
+\begin{document}
+
+\begin{abstract}
+The Berge--Fulkerson conjecture says that every bridgeless cubic graph has six perfect matchings that
+together contain each edge exactly twice. We prove that a counterexample with the fewest vertices does
+not contain the Petersen graph minus three pairwise disjoint edges as a subgraph. The proof exchanges
+matchings along paths and replaces the subgraph, which has 10 vertices, by a graph with 6 vertices. The
+theorem is formally verified in Lean~4, including its finite case checks. The conjecture remains open.
+\end{abstract}
+
+\maketitle
+
+\section{Result}
+
+The Berge--Fulkerson conjecture \cite{Fulkerson,Seymour} says that every bridgeless cubic graph has six
+perfect matchings that together contain each edge exactly twice. We call six such matchings a
+\emph{cover}. The conjecture is open, and this note does not settle it.
+
+\begin{theorem}\label{thm:main}
+Let $G$ be a counterexample with the fewest vertices among all bridgeless cubic multigraphs. Then $G$
+does not contain the Petersen graph minus three pairwise disjoint edges as a subgraph.
+\end{theorem}
+
+The subgraph need not be induced. The three edges can be chosen in 145 ways, which fall into 4 classes
+under the symmetries of the Petersen graph. The theorem covers all of them.
+
+The theorem is proved in Lean~4 with Mathlib. The proof uses only the axioms \texttt{propext},
+\texttt{Classical.choice} and \texttt{Quot.sound}. Section~\ref{sec:lean} gives the details.
+
+The theorem is stated for multigraphs, but it also holds for a smallest counterexample among simple
+graphs. If two vertices $u$ and $v$ are joined by two edges, let $x$ and $y$ be their other neighbours.
+Replace $u$ and $v$ by one edge $xy$. A cover of the smaller graph extends to the larger one: the two
+matchings that contain $xy$ get $xu$ and $vy$, and of the other four, two get each of the parallel
+edges. So a smallest counterexample among multigraphs is simple, and the smallest orders for simple
+graphs and for multigraphs agree. This remark is not part of the Lean proof.
+
+\section{What was known}
+
+\emph{Small edge cuts.} M\'a\v{c}ajov\'a and Mazzuoccolo \cite{MM} proved that a smallest
+counterexample is cyclically 5-edge-connected. The proof treats edge cuts with at most 4 edges.
+M\'a\v{c}ajov\'a, Mazzuoccolo and Tabarelli \cite{MMT} showed that if it has a 5-edge cut that
+separates two cycles, the two sides must behave in one of 13 ways. A preprint of Li \cite{Li} reports
+that 9 of these 13 are impossible.
+
+\emph{An excluded subgraph.} H\"agglund and Steffen \cite[Theorem 4.2]{HS} proved that a smallest
+counterexample does not contain a certain subdivision of $K_{3,3}$ with 12 vertices. Like our piece, it
+is joined to the rest of the graph by 6 edges. Neither piece contains the other. Theirs has more
+vertices than ours, which has 10. Ours has 12 edges, while deleting any two vertices from theirs leaves
+at most 11 of its 15 edges.
+
+\emph{Small orders.} Brinkmann, Goedgebeur, H\"agglund and Markstr\"om \cite{BGHM} report from a
+computer search that there is no counterexample with at most 36 vertices.
+
+\emph{A related conjecture.} Gao \cite{Gao} proved that a smallest counterexample to the Petersen
+colouring conjecture is cyclically 4-edge-connected. The proof treats edge cuts with 2 and 3 edges only.
+
+Theorem~\ref{thm:main} does not follow from \cite{MM}. For each of the 4 classes there is a cyclically
+5-edge-connected cubic graph with 20 vertices and girth 5 that contains the piece. The repository lists
+these graphs and a program that checks them. They are 3-edge-colourable, so they are not
+counterexamples themselves.
+
+We found no earlier statement of Theorem~\ref{thm:main} in the papers cited here or in a search, made
+on 29 December 2026, for work that cites \cite{MM}, \cite{MMT} and \cite{HS}. The method is not new.
+Exchanging matchings along paths, and replacing one side of a cut by a smaller piece, are the tools of
+\cite{MM} and \cite{MMT}.
+
+\section{Proof}
+
+Label the Petersen graph with the outer cycle 0-1-2-3-4, the spokes $i$ to $i+5$, and the inner edges
+5-7, 7-9, 9-6, 6-8, 8-5. Let $N$ be the graph without three disjoint edges. Six vertices of $N$ have
+degree 2. In $G$ each of them has one more edge, which we call a \emph{leg}. Let $O$ be the rest of $G$
+together with the legs. A leg may also join two vertices of $N$ directly.
+
+Six perfect matchings that contain each edge twice meet the legs in six sets $S_1,\dots,S_6$, and each
+leg lies in exactly two of them. We call this list, up to order, a \emph{state}. A piece \emph{allows} a
+state if six matchings of the piece, using each of its edges twice, produce it. So $G$ has a cover if
+and only if $N$ and $O$ allow a common state.
+
+\begin{lemma}[Exchange]\label{lem:exchange}
+Suppose $O$ allows $S_1,\dots,S_6$ and $S_i\neq S_j$. Then the legs in exactly one of $S_i$ and $S_j$
+can be split into pairs so that, for each pair $\{a,b\}$, $O$ also allows the state in which $a$ and $b$
+are exchanged between $S_i$ and $S_j$.
+\end{lemma}
+
+\begin{proof}
+Let $M_i$ and $M_j$ be the two matchings in $O$. The edges in exactly one of them form disjoint cycles
+and paths, and each path ends in two legs. These paths give the pairs. Exchanging $M_i$ and $M_j$ along
+one path gives two perfect matchings again, and no edge changes how often it is used.
+\end{proof}
+
+\begin{lemma}[Tables]\label{lem:tables}
+For each class there is an ordered list of states with this property: if $O$ allows any state in the
+list, then $G$ has a cover.
+\end{lemma}
+
+\begin{proof}
+Each state $T$ in the list satisfies one of two conditions. Either $N$ allows $T$, and then $G$ has a
+cover. Or there are $i$ and $j$ such that every way to pair up the legs in Lemma~\ref{lem:exchange}
+contains a pair whose exchange leads to a state earlier in the list. The claim follows by induction
+along the list.
+\end{proof}
+
+The lists have 194, 184, 275 and 231 states. They are in the file \texttt{BergeFulkersonTables.lean} of
+the repository, with six matchings of $N$ for each state of the first kind.
+
+\subsection*{The replacement}
+Let $Q$ be the 5-cycle $q_0q_1q_2q_3q_4$ with one more vertex $q_5$ joined to $q_0$. It has 6 vertices
+and 6 places for legs: one at each of $q_1,q_2,q_3,q_4$ and two at $q_5$. Table~\ref{tab:ways} shows two
+ways to attach $Q$ for each class. A leg is named by its vertex in $N$, and the legs are listed in the
+order $q_1,q_2,q_3,q_4,q_5,q_5$.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Removed edges & First way & Second way \\
+\midrule
+0-1, 2-3, 4-9 & 0, 4, 3, 9, 2, 1 & 0, 4, 3, 1, 2, 9 \\
+0-1, 2-3, 7-9 & 3, 1, 2, 7, 9, 0 & 0, 1, 2, 7, 9, 3 \\
+0-1, 2-3, 5-8 & 2, 1, 3, 8, 5, 0 & 0, 3, 1, 2, 5, 8 \\
+0-1, 3-8, 7-9 & 0, 1, 3, 7, 9, 8 & 0, 1, 3, 8, 9, 7 \\
+\bottomrule
+\end{tabular}
+\medskip
+\caption{Two ways to attach the smaller piece $Q$, for each class of removed edges.}\label{tab:ways}
+\end{table}
+
+\begin{lemma}\label{lem:replacement}
+In both ways, every state that $Q$ allows is in the list of Lemma~\ref{lem:tables}.
+\end{lemma}
+
+\begin{proof}
+This is a finite check, which Lean carries out.
+\end{proof}
+
+\begin{lemma}\label{lem:bridgeless}
+At least one of the two ways gives a connected bridgeless graph.
+\end{lemma}
+
+\begin{proof}
+In each row both ways place the same leg $a$ fifth. The sixth leg differs: it is $b$ in the first way
+and $b'$ in the second. Since $G$ has no bridge, a path in $O$ joins $a$ to some other leg $c$. If
+$c\neq b$, use the first way, and otherwise the second. Now $q_5$ has legs $a$ and $d$ with
+$c\neq a,d$, so the path leads from $q_5$ to a leg at one of $q_1,\dots,q_4$. Hence $q_0q_5$ is not a
+bridge. No other edge of $Q$ is a bridge, since it lies on the 5-cycle. For an edge outside $Q$,
+contract $N$ in $G$ and $Q$ in the new graph to one vertex each. This gives the same graph twice.
+Contraction does not create bridges, so the edge is not a bridge there. Since $Q$ is connected, the edge
+is not a bridge in the new graph either. The same contraction shows that the new graph is connected.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+Suppose $G$ contains $N$. Replace $N$ by $Q$ in the way that Lemma~\ref{lem:bridgeless} gives. The new
+graph $G'$ is cubic, connected and bridgeless, and has 4 vertices fewer than $G$. Since $G$ is a
+smallest counterexample, $G'$ has a cover. So $Q$ and $O$ allow a common state. By
+Lemma~\ref{lem:replacement} this state is in the list, and by Lemma~\ref{lem:tables} $G$ has a cover.
+This is a contradiction.
+\end{proof}
+
+\section{The formal proof}\label{sec:lean}
+
+The proof is in the folder \texttt{lean/mathlib/Impossible} of the repository
+\begin{center}\url{\repo}\end{center}
+The final theorem, for finite cubic multigraphs, is
+
+\smallskip
+\noindent\hfil\texttt{smallest\_bergeFulkerson\_counterexample\_petersen\_free}\hfil
+\smallskip
+
+\noindent in the file \texttt{BergeFulkerson.lean}. The lemmas are in these places:
+\begin{itemize}
+\item Lemma~\ref{lem:exchange}: \texttt{Outer.exists\_swap} in \texttt{KempeSwap.lean}.
+\item Lemmas~\ref{lem:tables} and~\ref{lem:replacement}: a checker, proved correct in
+\texttt{BergeFulkersonCheck.lean}. The kernel of Lean runs it on the four tables, without
+\texttt{native\_decide}.
+\item Lemma~\ref{lem:bridgeless}: \texttt{small\_isBridgeless} in \texttt{BergeFulkerson.lean}.
+\end{itemize}
+The program that found the lists does not have to be trusted, because Lean checks its output. Two
+separate Rust programs also found that $N$ is reducible in all 4 classes.
+
+\subsection*{Use of AI}
+The program code, the Lean proofs and the text were written with the help of AI systems (Claude, by
+Anthropic, and Google Antigravity).
+
+\begin{thebibliography}{9}
+
+\bibitem{BGHM} G.~Brinkmann, J.~Goedgebeur, J.~H\"agglund and K.~Markstr\"om, \emph{Generation and
+properties of snarks}, J. Combin. Theory Ser. B \textbf{103} (2013), 468--488.
+\href{https://arxiv.org/abs/1206.6690}{arXiv:1206.6690}.
+
+\bibitem{Fulkerson} D.~R. Fulkerson, \emph{Blocking and anti-blocking pairs of polyhedra}, Math.
+Programming \textbf{1} (1971), 168--194.
+\href{https://doi.org/10.1007/BF01584085}{doi:10.1007/BF01584085}.
+
+\bibitem{Gao} Y.~Gao, \emph{The possible minimum counterexample of Petersen colouring conjecture},
+Advances in Applied Mathematics (Hans Publishers) \textbf{15} (2026), no.~4, 163--169 (in Chinese).
+\href{https://doi.org/10.12677/aam.2026.154146}{doi:10.12677/aam.2026.154146}.
+
+\bibitem{HS} J.~H\"agglund and E.~Steffen, \emph{Petersen-colorings and some families of snarks}, Ars
+Math. Contemp. \textbf{7} (2014), 161--173.
+
+\bibitem{Li} H.~Li, \emph{Route-coherent Kempe closure and cycle-separating 5-cuts in a minimum
+counterexample to the Berge--Fulkerson conjecture}, preprint, 2026.
+\href{https://doi.org/10.5281/zenodo.24054897}{doi:10.5281/zenodo.24054897}.
+
+\bibitem{MM} E.~M\'a\v{c}ajov\'a and G.~Mazzuoccolo, \emph{Reduction of the Berge--Fulkerson conjecture
+to cyclically 5-edge-connected snarks}, Proc. Amer. Math. Soc. \textbf{148} (2020), 4643--4652.
+\href{https://doi.org/10.1090/proc/15057}{doi:10.1090/proc/15057}.
+
+\bibitem{MMT} E.~M\'a\v{c}ajov\'a, G.~Mazzuoccolo and G.~Tabarelli, \emph{Cycle separating cuts in
+possible counterexamples to the cycle double cover and the Berge--Fulkerson conjectures}, Ars Math.
+Contemp. \textbf{26} (2026), \#P2.03.
+\href{https://doi.org/10.26493/1855-3974.3409.c13}{doi:10.26493/1855-3974.3409.c13}.
+
+\bibitem{Seymour} P.~D. Seymour, \emph{On multi-colourings of cubic graphs, and conjectures of Fulkerson
+and Tutte}, Proc. London Math. Soc. (3) \textbf{38} (1979), 423--460.
+\href{https://doi.org/10.1112/plms/s3-38.3.423}{doi:10.1112/plms/s3-38.3.423}.
+
+\end{thebibliography}
+
+\end{document}

@@ -24,10 +24,13 @@ python3 -m http.server 8000 --directory web
 
 Then open `http://localhost:8000/`.
 
-Alternatives:
+The **Results** link leads to pages that are not in this folder. [`site/`](../site) writes them from [`results/catalog.toml`](../results/catalog.toml), the tables in `docs/`, and the Lean files. To preview the whole site as it is published, run this from the repository root:
 
 ```sh
-npx serve web
+cargo run --release -p findagraph-site -- pages /tmp/findagraph-site
+cargo build --release -p findagraph-search --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/findagraph_search.wasm /tmp/findagraph-site/results/search.wasm
+python3 -m http.server 8000 --directory /tmp/findagraph-site
 ```
 
 ## Solver threading
@@ -82,7 +85,7 @@ cp target/wasm32-unknown-unknown/release/findagraph.wasm web/
 
 1. Push the repository to GitHub with `main` as the default branch.
 2. In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
-3. The workflow at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) deploys `./web` on pushes to `main` and via manual `workflow_dispatch`, only after the Rust tests and Lean proofs pass.
+3. The workflow at [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) adds the results pages to `./web` and deploys them on pushes to `main` and via manual `workflow_dispatch`, only after the Rust tests and Lean proofs pass.
 
 All asset references use relative paths (`./styles.css`, `./app.js`, etc.) so the site works cleanly under project subpaths (`https://<user>.github.io/<repo>/`).
 

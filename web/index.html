@@ -4,9 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Find graphs with given properties, inspect them, and browse graph families and Lean 4 proofs. Also for directed, signed, weighted, edge-colored, multi-, hyper- and temporal graphs.">
-  <title>findagraph</title>
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <meta name="description" content="Find graphs with given properties, inspect them, and browse graph families. Also for directed, signed, weighted, edge-colored, multi-, hyper- and temporal graphs.">
+  <title>findagraph: find a graph with given properties, or a proof that there is none</title>
+  <link rel="canonical" href="https://squishytiramisu.github.io/findagraph/">
+  <link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body data-view="synthesize">
   <a class="skip-link" href="#main-workbench">Skip to workspace</a>
@@ -35,7 +36,7 @@
       <button type="button" class="nav-btn" id="nav-kinds" data-view-btn="kinds">Kinds</button>
       <button type="button" class="nav-btn" id="nav-families" data-view-btn="families">Families</button>
       <button type="button" class="nav-btn" id="nav-combinations" data-view-btn="combinations">Combinations</button>
-      <button type="button" class="nav-btn" id="nav-proofs" data-view-btn="proofs">Proofs</button>
+      <a class="nav-btn" href="./results/">Results</a>
     </nav>
 
     <div class="topbar-controls">
@@ -109,7 +110,7 @@
       <div id="unsat-conflicting" class="unsat-chips" aria-label="Conflicting constraints"></div>
       <ol id="unsat-derivation" class="unsat-derivation mono tabular"></ol>
       <div class="unsat-footer">
-        <button type="button" class="btn-text unsat-lean-link" id="unsat-lean-link" hidden>Open Lean 4 proofs →</button>
+        <a class="btn-text unsat-page-link" id="unsat-page-link" href="./results/" hidden>Read about this result →</a>
       </div>
     </section>
   </section>
@@ -734,304 +735,6 @@
       </div>
     </section>
 
-    <!-- Proofs View: Verified Lean 4 Theorem Index -->
-    <section id="view-proofs" class="atlas-view" aria-labelledby="proofs-title" hidden>
-      <div class="atlas-container atlas-container-narrow">
-        <header class="atlas-header">
-          <div>
-            <h1 id="proofs-title" class="atlas-title">Verified Lean 4 Theorems</h1>
-            <p class="atlas-subtitle">
-              Self-contained formalization in <code>lean/Findagraph/</code> checking feasibility rules, degree-sequence invariance and the engine that computes the parameters.
-            </p>
-          </div>
-          <dl class="atlas-meta mono tabular">
-            <div>
-              <dt>Toolchain</dt>
-              <dd>Lean 4.37.1</dd>
-            </div>
-            <div>
-              <dt>Build</dt>
-              <dd>lake build · 0 errors</dd>
-            </div>
-            <div>
-              <dt>Trust</dt>
-              <dd>0 sorry · 0 axiom</dd>
-            </div>
-            <div>
-              <dt>Listed</dt>
-              <dd id="proofs-count">40 theorems</dd>
-            </div>
-          </dl>
-        </header>
-
-        <div class="atlas-toolbar">
-          <div class="filter-pills" role="group" aria-label="Filter by module">
-            <button type="button" class="pill-btn" data-proof-module="all" aria-pressed="true">All (40)</button>
-            <button type="button" class="pill-btn" data-proof-module="SimpleGraph.lean" aria-pressed="false">SimpleGraph.lean (16)</button>
-            <button type="button" class="pill-btn" data-proof-module="Bounds.lean" aria-pressed="false">Bounds.lean (16)</button>
-            <button type="button" class="pill-btn" data-proof-module="Fold.lean" aria-pressed="false">Fold.lean (8)</button>
-          </div>
-          <label class="sr-only" for="proofs-filter">Filter theorems</label>
-          <input id="proofs-filter" type="search" class="input-search" placeholder="Filter by theorem name or statement...">
-        </div>
-
-        <div tabindex="0" role="region" aria-labelledby="proofs-table-caption" class="table-wrapper">
-          <table class="proofs-table" id="proofs-table">
-            <caption id="proofs-table-caption" class="sr-only">Lean 4 theorems verified in the modules of lean/Findagraph</caption>
-            <thead>
-              <tr>
-                <th scope="col">Theorem</th>
-                <th scope="col">Module</th>
-                <th scope="col">Statement</th>
-                <th scope="col">Role</th>
-              </tr>
-            </thead>
-            <tbody id="proofs-tbody">
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>deg_lt_n</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.deg v &lt; n</code></td>
-                <td>Simple graph degree bound</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>upperEdges_eq_lowerEdges</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.upperEdges = G.lowerEdges</code></td>
-                <td>Adjacency symmetry</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>handshaking_upper</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.degSum = 2 * G.upperEdges</code></td>
-                <td>Handshaking parity</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>handshaking</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.degSum = 2 * G.numEdges</code></td>
-                <td>Handshaking lemma</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>numEdges_eq_upperEdges</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.numEdges = G.upperEdges</code></td>
-                <td>Edge counting identity</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>degSum_even</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.degSum % 2 = 0</code></td>
-                <td>Degree-sum parity</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>regular_degSum</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.IsRegular k → G.degSum = n * k</code></td>
-                <td>Regular degree sum</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>regular_handshaking_parity</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.IsRegular k → (n * k) % 2 = 0</code></td>
-                <td>Propagator rule 2</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>regular_lt_n</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>0 &lt; n → G.IsRegular k → k &lt; n</code></td>
-                <td>Propagator rule 2</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>max_degree_edge_bound</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>(∀ v, G.deg v ≤ Δ) → 2 * G.numEdges ≤ n * Δ</code></td>
-                <td>Propagator rule 11</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>max_edges_bound</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>2 * G.numEdges ≤ n * (n - 1)</code></td>
-                <td>Propagator rule 4</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>max_edges_div_two</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.numEdges ≤ n * (n - 1) / 2</code></td>
-                <td>Simple edge ceiling</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>twoSwitch_deg_eq</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>(G.twoSwitch …).deg w = G.deg w</code></td>
-                <td>2-switch local invariance</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>twoSwitch_degSum_eq</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>(G.twoSwitch …).degSum = G.degSum</code></td>
-                <td>2-switch sum invariance</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>twoSwitch_numEdges_eq</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>(G.twoSwitch …).numEdges = G.numEdges</code></td>
-                <td>2-switch edge invariance</td>
-              </tr>
-              <tr data-module="SimpleGraph.lean">
-                <th scope="row"><code>twoSwitch_regular_preserved</code></th>
-                <td><code>SimpleGraph.lean</code></td>
-                <td><code>G.IsRegular k → (G.twoSwitch …).IsRegular k</code></td>
-                <td>Regular move soundness</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>bipartite_triangle_free</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsBipartiteWith side → G.IsTriangleFree</code></td>
-                <td>Bipartite implication</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>bipartite_two_colorable</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>∃ col : Fin n → Fin 2, G.IsProperColoring 2 col</code></td>
-                <td>χ ≤ 2</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>bipartite_degSum_eq</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>∑_{u∈A} deg u = ∑_{v∈B} deg v</code></td>
-                <td>Part balance</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>bipartite_regular_even_n</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>1 ≤ k → G.IsRegular k → n % 2 = 0</code></td>
-                <td>Propagator rule 8</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>triangle_free_deg_add_le_n</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.adj u v → G.deg u + G.deg v ≤ n</code></td>
-                <td>Disjoint neighborhoods</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>triangle_free_clique_le_two</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsTriangleFree → G.IsClique C → C.length ≤ 2</code></td>
-                <td>Propagator rule 15</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>degSum_delete_one</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.degSum = (G - a).degSum + 2 * G.deg a</code></td>
-                <td>Mantel induction step</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>mantel_theorem</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsTriangleFree → 4 * G.numEdges ≤ n * n</code></td>
-                <td>Propagator rule 9</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>mantel_div_four</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsTriangleFree → G.numEdges ≤ (n * n) / 4</code></td>
-                <td>Mantel edge ceiling</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>clique_le_colors</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsProperColoring c col → G.IsClique C → C.length ≤ c</code></td>
-                <td>Propagator rule 15 (ω ≤ χ)</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>greedy_coloring_bound</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>∃ col : Fin n → Fin (Δ + 1), G.IsProperColoring (Δ + 1) col</code></td>
-                <td>Propagator rule 16 (χ ≤ Δ+1)</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>euler_planar_bound</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>3 ≤ n ∧ n + f = m + 2 ∧ 3f ≤ 2m → m ≤ 3n - 6</code></td>
-                <td>Propagator rule 6</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>euler_planar_triangle_free_bound</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>3 ≤ n ∧ n + f = m + 2 ∧ 4f ≤ 2m → m ≤ 2n - 4</code></td>
-                <td>Propagator rule 7</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>benchmark2_unsat</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>10 + f = 17 + 2 ∧ 4f ≤ 34 → False</code></td>
-                <td>UNSAT certificate</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>moore_diam_two_bound</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.WithinDistTwo r → n ≤ 1 + d * d</code></td>
-                <td>Propagator rule 11</td>
-              </tr>
-              <tr data-module="Bounds.lean">
-                <th scope="row"><code>moore_girth5_bound</code></th>
-                <td><code>Bounds.lean</code></td>
-                <td><code>G.IsRegular k ∧ TF ∧ C4-free → 1 + k * k ≤ n</code></td>
-                <td>Propagator rule 10</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>value_eq_sum_solutions</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>value os s = Σ over solutions of Π of choices</code></td>
-                <td>The fold is the sum over all solutions</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>fold_counts</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>value ℕ os s = (solutions os s).length</code></td>
-                <td>In the natural numbers it counts them</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>fold_decides</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>value Bool os s = true ↔ solutions os s ≠ []</code></td>
-                <td>In the Booleans it says whether there is one</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>value_change</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>h (value K os s) = value L os s</code></td>
-                <td>Homomorphisms of semirings commute with the fold</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>total_advance</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>total os (advance o t) = total (o :: os) t</code></td>
-                <td>The table of states can be computed forwards</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>total_merge</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>total ((s,a) :: (s,b) :: t) = total ((s,a+b) :: t)</code></td>
-                <td>Equal states can be merged</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>value_reorder</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>Reorder x y → value x = value y</code></td>
-                <td>The order of the vertices does not matter</td>
-              </tr>
-              <tr data-module="Fold.lean">
-                <th scope="row"><code>value_symmetry</code></th>
-                <td><code>Fold.lean</code></td>
-                <td><code>value os (r s) = value os s</code></td>
-                <td>Symmetric states can be merged</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- Dialog: graph6 Import / Export -->

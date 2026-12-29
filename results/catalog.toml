@@ -1,0 +1,409 @@
+# The results of this project that are not rows of a table elsewhere.
+#
+# Everything that lists results is generated from this file and from three other places:
+#   docs/impossible-graphs.md               results I1, I2, ...  (one per row, same number)
+#   lean/mathlib/Impossible/Joint/*.lean    results rule-n-c, ... (one per exact rule)
+#   docs/graph-parameters.md                names and definitions of the parameters
+# After a change, run `cargo run --release -p findagraph-site -- lists`. results/README.md explains
+# the fields.
+
+# The order in which the README and the results page show the best results.
+featured = ["T1", "I205", "I204", "I202", "T3", "T4", "T5", "T2", "T6"]
+
+[[result]]
+id = "T1"
+title = "A smallest counterexample to the Berge-Fulkerson conjecture does not contain the Petersen graph minus three disjoint edges"
+statement = "Let G be a counterexample to the Berge-Fulkerson conjecture with the fewest vertices among all bridgeless cubic multigraphs. Then G does not contain the Petersen graph minus three pairwise disjoint edges as a subgraph, induced or not."
+about = "The conjecture (1971) says that every bridgeless cubic graph has six perfect matchings that together contain each edge exactly twice. It is open, and this result does not settle it. It says that a certain piece with 10 vertices cannot occur in a smallest counterexample, for all 145 ways to choose the three edges."
+status = "lean"
+origin = "new"
+origin_note = "No earlier statement was found in a search made on 29 December 2026. The write-up says which papers were read and what was known before."
+evidence = "The whole theorem is proved in Lean 4 with Mathlib. Two separate Rust programs also found that the piece can be replaced by a smaller one in all 4 symmetry classes."
+lean = ["smallest_bergeFulkerson_counterexample_petersen_free"]
+docs = ["research/snark-cluster/reduce/berge-fulkerson.md", "docs/cubic-multipoles.md"]
+parameters = [32, 52, 71, 232]
+keywords = "Fulkerson conjecture, Berge conjecture, perfect matching cover, double cover by perfect matchings, snark, cubic graph, reducible configuration, 6-pole, multipole, minimal counterexample, Kempe chain, 6-edge cut"
+
+[[result]]
+id = "T2"
+title = "A smallest counterexample to the Fan-Raspaud conjecture has girth at least 5"
+statement = "Let G be a counterexample to the Fan-Raspaud conjecture with the fewest vertices among all connected bridgeless cubic multigraphs. Then G has no loop, no parallel edges, no triangle and no 4-cycle."
+about = "The conjecture says that every bridgeless cubic graph has three perfect matchings with no edge common to all three. It is open. The proof replaces a double edge, a triangle or a 4-cycle by something smaller."
+status = "lean"
+origin = "unsearched"
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["CubicMultigraph.smallest_fanRaspaud_counterexample_girth_ge_5", "CubicMultigraph.digon_reduction", "CubicMultigraph.triangle_reduction", "CubicMultigraph.fourCycle_reduction"]
+docs = ["docs/cubic-multipoles.md", "research/snark-cluster/README.md"]
+parameters = [32, 39, 52, 71]
+keywords = "Fan Raspaud conjecture, three perfect matchings with empty intersection, snark, cubic graph, minimal counterexample, reducible configuration"
+
+[[result]]
+id = "T3"
+title = "The connected domination number is at most 2γ + im − 2"
+statement = "Every connected graph with at least two vertices satisfies γ_c ≤ 2γ + im − 2, where γ is the domination number, γ_c the connected domination number and im the induced matching number."
+about = "This improves the theorem of Duchet and Meyniel, γ_c ≤ 3γ − 2, for every graph with im < γ. It follows from I205 and I206."
+status = "lean"
+origin = "new"
+origin_note = "No published statement was found for general im. For im = 1 it follows from a theorem of Camby and Schaudt, and for im = 2 it appears to follow from a conjecture of theirs whose proof has been announced."
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["connDomNum_add_two_le_two_mul_domNum_add"]
+docs = ["docs/domination-case-study.md"]
+parameters = [72, 82, 84]
+keywords = "Duchet Meyniel theorem, price of connectivity, connected dominating set, upper bound"
+
+[[result]]
+id = "T4"
+title = "In a forest, the smallest maximal matching and the largest induced matching have the same size"
+statement = "Every finite forest satisfies γ′ = im, where γ′ is the edge domination number (the smallest size of a maximal matching) and im the induced matching number."
+about = "Matsuda, Sato and Yoshida asked in 2025 whether this holds for all trees (Question 4.1). The Lean proof answers yes."
+status = "lean"
+origin = "follows"
+origin_note = "It also follows from the known duality between packing and domination in block graphs, although it was asked as an open question."
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["edgeDomNum_eq_inducedMatchingNum_of_isAcyclic", "exists_matching_edgeDomNum"]
+docs = ["docs/domination-case-study.md"]
+parameters = [72, 86, 211]
+keywords = "tree, forest, minimum maximal matching, induced matching, open question"
+sources = [{ text = "Matsuda, Sato and Yoshida, 2025, Question 4.1", url = "https://arxiv.org/abs/2503.01500" }]
+
+[[result]]
+id = "T5"
+title = "Exact rules for 94 choices among nine graph parameters"
+statement = "For all 9 single parameters, all 36 pairs and 49 of the 84 triples of order, components, minimum and maximum degree, clique, chromatic, independence, domination and matching number, there is a condition on the values that holds exactly when some graph has them."
+about = "Each rule covers graphs of every size and is proved in both directions: values that break it are impossible, and values that satisfy it occur. Each rule is also listed as a result of its own."
+status = "lean"
+origin = "unsearched"
+origin_note = "Most of the single laws are well known. No claim is made that the exact rules are new."
+evidence = "All 94 rules are proved in Lean 4 with Mathlib. The program reads them from the Lean statements."
+lean = ["n_c", "ω_γ_ν"]
+docs = ["docs/parameter-combinations.md"]
+parameters = [1, 4, 18, 19, 64, 94, 65, 82, 69]
+keywords = "matrix of parameter combinations, feasible region, realizable values, which values can occur together, joint range"
+
+[[result]]
+id = "T6"
+title = "All combinations of nine parameters for graphs with up to 10 vertices"
+statement = "The graphs with at most 10 vertices have exactly 4,042 different combinations of order, components, minimum and maximum degree, clique, chromatic, independence, domination and matching number. The table gives a graph for each of them."
+about = "Any other combination is impossible for graphs of these sizes. This settles all 511 choices of the nine parameters up to 10 vertices."
+status = "computed"
+origin = "unsearched"
+evidence = "Computed from all graphs with up to 10 vertices. A test recomputes the parameters of every graph in the table and checks that the table contains all graphs with up to 7 vertices. There is no Lean proof."
+files = ["src/joint_table.txt", "tests/parameter_combinations.rs"]
+docs = ["docs/parameter-combinations.md"]
+parameters = [1, 4, 18, 19, 64, 94, 65, 82, 69]
+keywords = "small graphs, enumeration, table, exhaustive"
+
+[[result]]
+id = "T7"
+title = "Five triples of parameters whose exact rule would settle an open problem"
+statement = "An exact rule for (n, ω, α) or for (Δ, ω, α) would give all Ramsey numbers. One for (Δ, ω, χ) would settle the Borodin-Kostochka conjecture, one for (n, ω, χ) the order of the smallest triangle-free graph with chromatic number 6, and one for (n, δ, γ) the best bound on the domination number for minimum degree 4."
+about = "An exact rule for a choice of parameters gives one for every part of it. So 184 of the 511 choices of nine parameters need one of these open problems."
+status = "paper"
+origin = "unsearched"
+origin_note = "The literature was searched for the state of the open problems, not for this observation."
+evidence = "The reasons are short and given in the write-up."
+docs = ["docs/parameter-combinations.md"]
+parameters = [1, 18, 19, 64, 65, 82, 94]
+keywords = "Ramsey numbers, R(5,5), Borodin Kostochka conjecture, triangle-free 6-chromatic graph, open problem"
+
+[[result]]
+id = "T8"
+title = "A smallest counterexample to the Fan-Raspaud conjecture does not contain the Petersen graph minus two disjoint edges"
+statement = "A counterexample to the Fan-Raspaud conjecture with the fewest vertices does not contain the Petersen graph minus any two disjoint edges."
+about = "The 75 pairs of edges fall into 2 symmetry classes. In each class the piece can be replaced by a smaller one."
+status = "computed"
+origin = "unsearched"
+evidence = "Two independent programs agree on both classes. The step from the computation to the theorem is argued in the write-up. It is not proved in Lean."
+docs = ["research/snark-cluster/reduce/README.md", "docs/cubic-multipoles.md", "research/snark-cluster/reduce/results.md"]
+files = ["research/snark-cluster/reduce/certificates.json", "tests/multipole_oracle.rs"]
+parameters = [32, 52, 71]
+keywords = "Fan Raspaud conjecture, reducible configuration, 4-pole, snark, cubic graph, minimal counterexample"
+
+[[result]]
+id = "T9"
+title = "A smallest counterexample to the Fan-Raspaud conjecture does not contain the flower snark J5 minus two disjoint edges"
+statement = "A counterexample to the Fan-Raspaud conjecture with the fewest vertices does not contain the flower snark J5 minus any two disjoint edges."
+about = "The pairs of edges fall into 28 symmetry classes, and the piece has 20 vertices."
+status = "computed"
+origin = "unsearched"
+evidence = "Two independent programs agree on 3 of the 28 classes, including the only 2 whose boundary relation is not the full set. One program did the other 25. It is not proved in Lean."
+docs = ["research/snark-cluster/reduce/README.md", "docs/cubic-multipoles.md", "research/snark-cluster/reduce/results.md"]
+files = ["research/snark-cluster/reduce/certificates.json", "tests/multipole_oracle.rs"]
+parameters = [32, 52, 71]
+keywords = "Fan Raspaud conjecture, Isaacs graph, flower snark, reducible configuration, 4-pole, cubic graph, minimal counterexample"
+
+[[result]]
+id = "T10"
+title = "One way to remove three edges from the Petersen graph gives a reducible piece for the Fan-Raspaud conjecture"
+statement = "A counterexample to the Fan-Raspaud conjecture with the fewest vertices does not contain the Petersen graph minus three disjoint edges of which no two lie on a common 5-cycle."
+about = "This is 1 of the 4 symmetry classes of three disjoint edges. For the other 3 classes no replacement with fewer than 6 vertices was found, which does not exclude a larger one."
+status = "computed"
+origin = "unsearched"
+evidence = "Computed by one program only. It is not proved in Lean."
+docs = ["research/snark-cluster/reduce/README.md", "research/snark-cluster/reduce/results.md"]
+files = ["research/snark-cluster/reduce/certificates.json"]
+parameters = [32, 52, 71]
+keywords = "Fan Raspaud conjecture, reducible configuration, 6-pole, snark, cubic graph"
+
+[[result]]
+id = "T11"
+title = "No 40-vertex snark that four perfect matchings cannot cover was found"
+statement = "A partial computer search for a snark with 40 vertices whose edges cannot be covered by four perfect matchings found none."
+about = "This is not a proof that none exists. The search glued pieces of known snarks along cuts of 4 or 5 edges and compared about 11 million pairs of pieces."
+status = "partial"
+origin = "unsearched"
+evidence = "The report gives the runs, the checks and the limits of the search."
+docs = ["research/snark-cluster/search/report.md"]
+files = ["examples/snark_glue.rs"]
+parameters = [32, 71, 232]
+keywords = "perfect matching index 5, excessive index, snark, cubic graph, order 40, computer search"
+
+[[result]]
+id = "T12"
+title = "Four perfect matchings cannot cover the Petersen graph"
+statement = "The edges of the Petersen graph cannot be covered by four perfect matchings."
+about = "The Petersen graph has exactly six perfect matchings, and any two different ones share exactly one edge. The Lean file proves these facts as well."
+status = "lean"
+origin = "known"
+evidence = "Proved in Lean 4 without Mathlib."
+lean = ["petersen_not_fourCoverable", "petersen_no_four_pm_cover", "petersenPM_classify", "petersenPM_inter_one"]
+docs = ["docs/cubic-multipoles.md"]
+parameters = [32, 71]
+keywords = "perfect matching index 5, excessive index, Berge conjecture, six perfect matchings"
+
+[[result]]
+id = "T13"
+title = "The Berge-Fulkerson conjecture implies the Fan-Raspaud conjecture"
+statement = "If six perfect matchings of a graph contain each edge exactly twice, then no edge lies in any three of them. So a graph that satisfies the Berge-Fulkerson conjecture satisfies the Fan-Raspaud conjecture."
+status = "lean"
+origin = "known"
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["hasFanRaspaud_of_hasBergeFulkerson", "bergeFulkerson_triple_inter_empty", "bergeFulkerson_implies_fanRaspaud"]
+docs = ["docs/cubic-multipoles.md"]
+parameters = [32, 71]
+keywords = "perfect matchings with empty intersection, cubic graph, snark"
+
+[[result]]
+id = "T14"
+title = "Four perfect matchings that cover a cubic graph give three with no common edge"
+statement = "If four perfect matchings cover all edges of a cubic graph, then each edge lies in one or two of them. So any three of the four have no common edge, and the graph satisfies the Fan-Raspaud conjecture."
+about = "Every cubic graph whose edges can be colored with 3 colors has such a cover, which is proved as well."
+status = "lean"
+origin = "unsearched"
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["fourPMCover_implies_fanRaspaud", "fourPMCover_triple_inter_empty", "fourPMCoverCount_eq_one_or_two", "threeEdgeColorable_hasFourPMCover"]
+docs = ["docs/cubic-multipoles.md"]
+parameters = [32, 71, 98]
+keywords = "Fan Raspaud conjecture, perfect matching index 4, cubic graph, snark"
+
+[[result]]
+id = "T15"
+title = "Four perfect matchings that cover a cubic graph give a cycle cover of length 4m/3"
+statement = "If four perfect matchings cover all edges of a cubic graph with m edges, then the graph has four subgraphs in which every degree is 0 or 2, which together contain every edge and have 4m/3 edges in total."
+status = "lean"
+origin = "known"
+origin_note = "This is part of Theorem 3.1 of Steffen."
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["fourPMEvenPart_three_mul_sum_card", "fourPMEvenPart_covers_edges", "fourPMEvenPart_deg_zero_or_two", "fourPMEvenPart_sum_card_eq_two_mul_card_verts"]
+docs = ["docs/cubic-multipoles.md"]
+parameters = [32, 71]
+keywords = "shortest cycle cover, even subgraph, Alon Tarsi conjecture, cubic graph, snark"
+sources = [{ text = "Steffen, 1-factor and cycle covers of cubic graphs", url = "https://arxiv.org/abs/1209.4510" }]
+
+[[result]]
+id = "T16"
+title = "The theorem of Duchet and Meyniel: the connected domination number is at most 3γ − 2"
+statement = "Every connected graph with at least two vertices satisfies γ_c ≤ 3γ − 2, where γ is the domination number and γ_c the connected domination number."
+status = "lean"
+origin = "known"
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["connDomNum_add_two_le"]
+docs = ["docs/domination-case-study.md"]
+parameters = [82, 84]
+keywords = "Duchet Meyniel, connected dominating set, formalization"
+
+[[result]]
+id = "T17"
+title = "Some smallest edge dominating set is a matching"
+statement = "Every finite graph has an edge dominating set of least size that is a matching. So the edge domination number is the smallest size of a maximal matching."
+status = "lean"
+origin = "known"
+origin_note = "This is due to Yannakakis and Gavril."
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["exists_matching_edgeDomNum"]
+docs = ["docs/domination-case-study.md"]
+parameters = [86]
+keywords = "Yannakakis Gavril, minimum maximal matching, formalization"
+
+[[result]]
+id = "T18"
+title = "A connected graph can have any clique number ω ≥ 2 and any chromatic number χ ≥ ω"
+statement = "For all ω ≥ 2 and χ ≥ ω there is a connected finite graph with clique number ω and chromatic number χ."
+status = "lean"
+origin = "known"
+origin_note = "The proof uses Zykov's construction."
+evidence = "Proved in Lean 4 with Mathlib."
+lean = ["exists_ω_χ"]
+docs = ["docs/parameter-combinations.md"]
+parameters = [4, 64, 94]
+keywords = "Zykov graph, triangle-free graph with large chromatic number, formalization"
+
+[[result]]
+id = "T19"
+title = "One fold computes counts, optima and decisions for every graph parameter given by an algebra"
+statement = "The fold of a finite automaton over the steps that build a graph equals the sum, over all solutions, of the product of their choices, in every commutative semiring. Merging equal states, reordering commuting steps and merging symmetric states do not change it."
+about = "This is why one engine can compute many different parameters. With numbers it counts solutions, with Booleans it decides whether there is one."
+status = "lean"
+origin = "unsearched"
+origin_note = "The change of semiring is the theorem that provenance semirings rest on. The rest was not compared with the literature."
+evidence = "Proved in Lean 4 without Mathlib. The Lean file models the method and does not verify the Rust code. For each algebra in Rust, the hypotheses are tested and not proved."
+lean = ["value_eq_sum_solutions", "fold_counts", "fold_decides", "value_change", "total_advance", "total_merge", "value_reorder", "value_symmetry"]
+docs = ["docs/categorical-engine.md"]
+parameters = []
+keywords = "semiring, dynamic programming, treewidth, provenance semirings, tree automaton, Courcelle"
+
+[[result]]
+id = "T20"
+title = "Cospans of labelled hypergraphs with injective right leg form a free symmetric monoidal category"
+statement = "Cospans of labelled hypergraphs whose right leg is injective form the free symmetric monoidal category generated by a commutative monoid, one arrow for forgetting a vertex with no equation, and one arrow for each edge label."
+about = "So a graph parameter may choose any states for a vertex, any commutative way to merge them and any rule for closing a vertex, and its value does not depend on how the graph was cut up."
+status = "paper"
+origin = "new"
+origin_note = "We have not found this statement in print."
+evidence = "The proof is in the write-up. It is not proved in Lean."
+docs = ["docs/categorical-engine.md"]
+parameters = []
+keywords = "category theory, cospan, hypergraph, free symmetric monoidal category, Frobenius algebra, string diagram, compositional"
+
+[[result]]
+id = "T21"
+title = "Pieces of cubic graphs can be replaced by containment or by Kempe swaps"
+statement = "Let C and D be two pieces of a cubic graph that are glued along all their legs, and let C′ be another piece with the same legs. If every boundary labelling of C′ is one of C, then a labelling of C′ with D gives one of C with D. If C with D has no labelling, then every boundary labelling of D lies in the Kempe closure of the labellings that C lacks."
+about = "This is the method behind T8 to T10. A labelling can stand for a cover by four perfect matchings, a Fan-Raspaud triple or a Berge-Fulkerson cover."
+status = "lean"
+origin = "unsearched"
+origin_note = "Exchanging matchings along paths and replacing one side of a cut are known tools."
+evidence = "Proved in Lean 4 without Mathlib, for the relation of two glued pieces. That a replaced graph has no bridge is not part of these theorems."
+lean = ["containment_glued", "kempe_sound", "kempe_empty_reducible", "kempe_disjoint_reduces", "parity_lemma"]
+docs = ["docs/cubic-multipoles.md"]
+parameters = [32]
+keywords = "reducible configuration, multipole, Kempe chain, parity lemma, snark, transfer matrix"
+
+[[result]]
+id = "T22"
+title = "A 2-switch keeps every degree"
+statement = "Replacing the edges uv and xy by uy and xv, when this is allowed, keeps the degree of every vertex. So it also keeps the number of edges and regularity."
+about = "The search for graphs with fixed degrees moves by 2-switches."
+status = "lean"
+origin = "known"
+evidence = "Proved in Lean 4 without Mathlib."
+lean = ["twoSwitch_deg_eq", "twoSwitch_numEdges_eq", "twoSwitch_regular_preserved"]
+docs = ["ARCHITECTURE.md"]
+parameters = [22, 31]
+keywords = "edge switching, degree sequence, Havel Hakimi"
+
+# Rows of docs/impossible-graphs.md that this project proved or found. `statement` says the result in
+# a positive form.
+
+[rows.200]
+title = "Domination number plus power domination number is at most the Roman domination number"
+statement = "Every graph without isolated vertices satisfies γ + γ_P ≤ γ_R, where γ is the domination number, γ_P the power domination number and γ_R the Roman domination number."
+about = "For example, no graph has γ = 4, γ_P = 2 and γ_R = 5. Disjoint stars with three leaves reach the bound."
+origin = "follows"
+origin_note = "Not found as a statement. It follows in a few lines from the 2004 description of minimum Roman dominating functions by Cockayne, Dreyer, Hedetniemi and Hedetniemi."
+docs = ["docs/domination-case-study.md"]
+
+[rows.201]
+title = "Domination number plus connected domination number is at most twice the Roman domination number minus 2"
+statement = "Every connected graph with at least two vertices satisfies γ + γ_c + 2 ≤ 2γ_R, where γ is the domination number, γ_c the connected domination number and γ_R the Roman domination number."
+about = "For example, no graph has γ = 4, γ_c = 9 and γ_R = 7. The path on 3k vertices reaches the bound."
+origin = "follows"
+origin_note = "Not found as a statement. It follows in a few lines from the 2004 description of minimum Roman dominating functions by Cockayne, Dreyer, Hedetniemi and Hedetniemi."
+docs = ["docs/domination-case-study.md"]
+
+[rows.202]
+title = "The Roman domination number is at most the independent domination number plus the edge domination number"
+statement = "Every graph satisfies γ_R ≤ i + γ′, where γ_R is the Roman domination number, i the independent domination number and γ′ the edge domination number."
+about = "For example, no graph has i = 5, γ′ = 3 and γ_R = 9. Disjoint stars with three leaves reach the bound."
+origin = "new"
+origin_note = "No published statement or proof was found in two searches of the literature."
+docs = ["docs/domination-case-study.md"]
+
+[rows.203]
+title = "The edge domination number lies between the induced matching number and that number plus the feedback vertex number"
+statement = "Every graph satisfies im ≤ γ′ ≤ im + f, where im is the induced matching number, γ′ the edge domination number and f the feedback vertex number."
+about = "For example, no graph has im = 2, f = 1 and γ′ = 4. Disjoint 4-cycles reach the upper bound."
+origin = "follows"
+origin_note = "The lower bound is known. The upper bound was not found as a statement, and follows from the case of forests (T4)."
+docs = ["docs/domination-case-study.md"]
+
+[rows.204]
+title = "The total domination number is at most the domination number plus the induced matching number"
+statement = "Every graph without isolated vertices satisfies γ_t ≤ γ + im, where γ_t is the total domination number, γ the domination number and im the induced matching number."
+about = "For example, no graph has γ = 4, im = 2 and γ_t = 7. Disjoint stars with three leaves reach the bound."
+origin = "new"
+origin_note = "No published statement or proof was found. For im = 1 it follows from a theorem of Camby and Schaudt."
+docs = ["docs/domination-case-study.md"]
+
+[rows.205]
+title = "The connected domination number is at most the Roman domination number plus the induced matching number minus 2"
+statement = "Every connected graph with at least two vertices satisfies γ_c ≤ γ_R + im − 2, where γ_c is the connected domination number, γ_R the Roman domination number and im the induced matching number."
+about = "For example, no graph has γ_R = 8, im = 3 and γ_c = 10. The path on 3k vertices reaches the bound. With γ_R ≤ 2γ this improves the theorem of Duchet and Meyniel, see T3."
+origin = "new"
+origin_note = "No published statement or proof was found. For im = 1 it follows from a theorem of Camby and Schaudt."
+docs = ["docs/domination-case-study.md"]
+
+[rows.206]
+title = "The Roman domination number lies between the domination number and twice that number"
+statement = "Every graph satisfies γ ≤ γ_R ≤ 2γ, where γ is the domination number and γ_R the Roman domination number."
+origin = "known"
+origin_note = "This is in the 2004 paper of Cockayne, Dreyer, Hedetniemi and Hedetniemi."
+docs = ["docs/domination-case-study.md"]
+
+[rows.207]
+title = "A graph with an isolated vertex has no perfect matching"
+statement = "If a graph with n vertices has an isolated vertex, then its matching number ν satisfies 2ν < n."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+[rows.208]
+title = "A graph with c components and minimum degree δ has at least c(δ + 1) vertices"
+statement = "Every graph with n vertices, c components and minimum degree δ satisfies c(δ + 1) ≤ n."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+[rows.209]
+title = "Independence number plus domination number is less than order plus components"
+statement = "Every graph with an edge satisfies α + γ < n + c, where α is the independence number, γ the domination number, n the number of vertices and c the number of components."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+[rows.210]
+title = "The domination number is less than the matching number plus the number of components"
+statement = "Every graph with an edge satisfies γ < ν + c, where γ is the domination number, ν the matching number and c the number of components."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+[rows.211]
+title = "A graph with clique number 2ν + 1 has maximum degree 2ν"
+statement = "If the clique number ω and the matching number ν satisfy ω = 2ν + 1, then the maximum degree is 2ν."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+[rows.212]
+title = "A triangle-free graph with a dominating vertex has matching number at most 1"
+statement = "If a graph has domination number 1 and clique number at most 2, then its matching number is at most 1."
+origin = "unsearched"
+docs = ["docs/parameter-combinations.md"]
+
+# Older rows with a Lean theorem that covers only a part of the row. Rows with a Lean theorem that
+# are not listed here are proved in full.
+
+[lean_part]
+24 = "Lean proves that 2m ≤ nΔ, which excludes Δ < 2m/n. The other half has no Lean proof."
+38 = "Lean proves the case of diameter 2, n ≤ Δ² + 1."
+39 = "Lean proves the case of a regular graph without triangles and 4-cycles, n ≥ k² + 1."
+63 = "Lean proves the case of triangle-free graphs, which is Mantel's theorem."
+73 = "Lean proves that Δ + 1 colors are enough. The bound with the degeneracy has no Lean proof."
+88 = "Lean proves that the number of vertices is even. The perfect matching has no Lean proof."
+113 = "Lean proves the step from Euler's formula and the face count to the bounds 3n − 6 and 2n − 4. It takes Euler's formula as a hypothesis, and the bound for girth g has no Lean proof."

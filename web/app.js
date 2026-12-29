@@ -113,7 +113,6 @@ const state = {
   activeFormulas: [],       // { uid, src, properties }
   activePropConstraints: [], // { uid, propId, label, kind, op, target }, propId with arguments
   familyCategory: 'all',
-  proofsModule: 'all',
   uidCounter: 1,
   toastTimer: null,
 };
@@ -489,7 +488,7 @@ function handleGraph6Load() {
 }
 
 function setView(view) {
-  const valid = ['synthesize', 'inspect', 'kinds', 'families', 'combinations', 'proofs'].includes(view) ? view : 'synthesize';
+  const valid = ['synthesize', 'inspect', 'kinds', 'families', 'combinations'].includes(view) ? view : 'synthesize';
   state.activeView = valid;
   document.body.dataset.view = valid;
 
@@ -504,14 +503,12 @@ function setView(view) {
 
   const workbench = $('view-workbench');
   const families = $('view-families');
-  const proofs = $('view-proofs');
   if (workbench) workbench.hidden = valid !== 'synthesize' && valid !== 'inspect';
   $('view-kinds').hidden = valid !== 'kinds';
   if (valid === 'kinds') kindsView.show();
   $('view-combinations').hidden = valid !== 'combinations';
   if (valid === 'combinations') combinationsView.show();
   if (families) families.hidden = valid !== 'families';
-  if (proofs) proofs.hidden = valid !== 'proofs';
 
   if (valid === 'synthesize' || valid === 'inspect') {
     requestAnimationFrame(() => {
@@ -1223,7 +1220,8 @@ async function startEngine() {
   analyzeGraph();
   renderPropsRegistry();
   // The query may have been typed while the engine was loading.
-  if ($('query-input').value.trim()) readQuery();
+  if (queryFromHash()) askQueryFromHash();
+  else if ($('query-input').value.trim()) readQuery();
   else constraintsChanged();
 }
 
@@ -1236,7 +1234,7 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: `No graph has: ${result[1]}`,
       tag: `Impossible graphs · ${result[2]}`,
       statement: result[3],
-      lean: false,
+      page: `results/i${/\d+/.exec(result[2])}/`,
     };
   }
   if (reason === 'The requirements contradict each other by definition') {
@@ -1244,7 +1242,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Contradiction by definition',
       tag: 'Definitions',
       statement: 'The definitions of these properties already exclude the combination.',
-      lean: false,
     };
   }
   const hay = `${reason} ${derivation.join(' ')}`.toLowerCase();
@@ -1253,55 +1250,54 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Moore Bound',
       tag: 'Lemma · Girth',
       statement: 'A k-regular graph of girth g must contain at least M(k, g) vertices (odd g: 1 + k Σ(k−1)^i; even g: 2 Σ(k−1)^i).',
-      lean: false,
     };
   }
   if (hay.includes('mantel')) {
     return {
       title: "Mantel's Theorem",
+      page: 'results/i63/',
       tag: 'Theorem · Turán (1907)',
       statement: 'Every triangle-free simple graph on n vertices has at most ⌊n² / 4⌋ edges.',
-      lean: true,
     };
   }
   if (hay.includes('2n - 4') || hay.includes('2*n - 4')) {
     return {
       title: "Euler's Planar Formula (Triangle-Free)",
+      page: 'results/i113/',
       tag: 'Corollary · Planarity',
       statement: 'Every simple planar triangle-free (or bipartite) graph with n ≥ 3 satisfies m ≤ 2n − 4.',
-      lean: true,
     };
   }
   if (hay.includes('3n - 6') || hay.includes('3*n - 6') || hay.includes('euler')) {
     return {
       title: "Euler's Planar Formula",
+      page: 'results/i113/',
       tag: 'Theorem · Planarity',
       statement: 'Every simple planar graph with n ≥ 3 vertices satisfies m ≤ 3n − 6.',
-      lean: true,
     };
   }
   if (hay.includes('handshaking') || hay.includes('is odd') || hay.includes('2*m')) {
     return {
       title: 'Handshaking Lemma',
+      page: 'results/i21/',
       tag: 'Lemma · Degree Sum',
       statement: 'In every finite undirected graph, Σ deg(v) = 2m, so the sum of vertex degrees must be even.',
-      lean: true,
     };
   }
   if (hay.includes('erdős–gallai') || hay.includes('erdos-gallai') || hay.includes('not graphical')) {
     return {
       title: 'Erdős–Gallai Theorem',
+      page: 'results/i3/',
       tag: 'Theorem · Graphicality',
       statement: 'A sorted degree sequence d₁ ≥ … ≥ dₙ is realizable by a simple graph iff its sum is even and every prefix satisfies the EG inequality.',
-      lean: false,
     };
   }
   if (hay.includes('bipartite') && hay.includes('regular') && hay.includes('even')) {
     return {
       title: 'Regular Bipartite Parity Lemma',
+      page: 'results/i88/',
       tag: 'Lemma · Bipartite',
       statement: 'For a k-regular bipartite graph with k ≥ 1, |A|·k = |B|·k forces |A| = |B|, so n must be even.',
-      lean: false,
     };
   }
   if (hay.includes('connected') && (hay.includes('n - 1') || hay.includes('0-regular'))) {
@@ -1309,7 +1305,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Connectivity Edge Bound',
       tag: 'Lemma · Trees',
       statement: 'Every connected graph on n ≥ 2 vertices contains a spanning tree and therefore requires at least m ≥ n − 1 edges.',
-      lean: true,
     };
   }
   if (hay.includes('vizing') || hay.includes('kőnig') || hay.includes('chromatic index')) {
@@ -1317,7 +1312,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: "Vizing's / Kőnig's Theorem",
       tag: 'Theorem · Edge Coloring',
       statement: "The chromatic index χ′(G) lies in {Δ, Δ + 1}, and equals Δ for all bipartite graphs.",
-      lean: false,
     };
   }
   if (hay.includes('bridgeless') && hay.includes('1-regular')) {
@@ -1325,7 +1319,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Bridgeless Matching Lemma',
       tag: 'Lemma · Connectivity',
       statement: 'Every edge of a 1-regular graph (a disjoint union of K₂ components) is a bridge, so it cannot be bridgeless for n ≥ 2.',
-      lean: false,
     };
   }
   if (hay.includes('hamiltonian')) {
@@ -1333,7 +1326,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Hamiltonian Necessary Condition',
       tag: 'Lemma · Cycles',
       statement: 'Any Hamiltonian graph on n ≥ 3 vertices must be 2-connected, bridgeless, and have minimum degree δ ≥ 2.',
-      lean: false,
     };
   }
   if (hay.includes('chromatic')) {
@@ -1341,7 +1333,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Chromatic Number Bound',
       tag: 'Theorem · Coloring',
       statement: 'A simple graph satisfies ω(G) ≤ χ(G) ≤ Δ(G) + 1 (and χ(G) ≤ 2 for bipartite graphs).',
-      lean: false,
     };
   }
   if (hay.includes('clique')) {
@@ -1349,7 +1340,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Clique Number Bound',
       tag: 'Lemma · Subgraphs',
       statement: 'A graph with clique number ω satisfies ω ≤ Δ + 1, ω ≤ 2 if triangle-free/bipartite, and ω ≤ 4 if planar.',
-      lean: false,
     };
   }
   if (hay.includes('spectral gap')) {
@@ -1357,7 +1347,6 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Spectral Gap Upper Bound',
       tag: 'Theorem · Spectral',
       statement: 'Eigenvalue interlacing and trace identities bound the spectral gap of simple regular graphs.',
-      lean: false,
     };
   }
   if (hay.includes('exceeds maximum simple graph edges') || hay.includes('strictly less than n')) {
@@ -1365,14 +1354,12 @@ function classifyUnsatTheorem(reason = '', derivation = []) {
       title: 'Simple Graph Degree / Edge Bound',
       tag: 'Lemma · Simple Graph',
       statement: 'A simple graph on n vertices has max degree Δ ≤ n − 1 and at most n(n − 1) / 2 edges.',
-      lean: true,
     };
   }
   return {
     title: 'Necessary-Condition Contradiction',
     tag: 'Propagator · UNSAT',
     statement: reason || 'These constraints are mutually inconsistent for all simple graphs.',
-    lean: false,
   };
 }
 
@@ -1389,7 +1376,7 @@ function renderUnsatProofCard(unsat) {
   const stmtEl = $('unsat-theorem-statement');
   const chipsEl = $('unsat-conflicting');
   const derivEl = $('unsat-derivation');
-  const leanBtn = $('unsat-lean-link');
+  const pageLink = $('unsat-page-link');
 
   if (titleEl) titleEl.textContent = info.title;
   if (tagEl) tagEl.textContent = info.tag;
@@ -1417,8 +1404,9 @@ function renderUnsatProofCard(unsat) {
     }
   }
 
-  if (leanBtn) {
-    leanBtn.hidden = !info.lean;
+  if (pageLink) {
+    pageLink.hidden = !info.page;
+    if (info.page) pageLink.href = `./${info.page}`;
   }
   card.hidden = false;
 }
@@ -2280,27 +2268,6 @@ function setLayoutMode(layout) {
   canvasCtrl?.setLayout(valid, { animate: true, canonicalCoords: coords || undefined });
 }
 
-function filterProofs() {
-  const query = ($('proofs-filter')?.value || '').trim().toLowerCase();
-  const mod = state.proofsModule;
-  const rows = document.querySelectorAll('#proofs-tbody tr[data-module]');
-  let visible = 0;
-
-  rows.forEach((tr) => {
-    const rowMod = tr.getAttribute('data-module') || '';
-    const matchMod = mod === 'all' || rowMod === mod;
-    const matchQuery = !query || tr.textContent.toLowerCase().includes(query);
-    const show = matchMod && matchQuery;
-    tr.hidden = !show;
-    if (show) visible++;
-  });
-
-  const countEl = $('proofs-count');
-  if (countEl) {
-    countEl.textContent = `${visible} theorem${visible === 1 ? '' : 's'}`;
-  }
-}
-
 /* -------------------------------------------------------------------------- */
 /*  Event Wiring & Startup                                                    */
 /* -------------------------------------------------------------------------- */
@@ -2440,7 +2407,6 @@ function bindEvents() {
     }
     constraintsChanged();
   });
-  $('unsat-lean-link')?.addEventListener('click', () => setView('proofs'));
   $('synth-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     startSynthesizer();
@@ -2550,18 +2516,6 @@ function bindEvents() {
   $('btn-export-svg')?.addEventListener('click', exportSVGFile);
   $('btn-export-png')?.addEventListener('click', exportPNGFile);
 
-  // Proofs filter
-  $('proofs-filter')?.addEventListener('input', filterProofs);
-  document.querySelectorAll('[data-proof-module]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.proofsModule = btn.getAttribute('data-proof-module') || 'all';
-      document.querySelectorAll('[data-proof-module]').forEach((b) => {
-        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
-      });
-      filterProofs();
-    });
-  });
-
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2601,6 +2555,7 @@ function bindEvents() {
   });
 
   window.addEventListener('hashchange', () => {
+    askQueryFromHash();
     const hashGraph = loadFromHash();
     if (hashGraph) {
       stopSynthesizer();
@@ -2615,9 +2570,29 @@ function bindEvents() {
   });
 }
 
+/** The query of a link such as `#q=n%3D10%2C%20regular%3D3`, or null. */
+function queryFromHash() {
+  const match = window.location.hash.match(/^#q=(.+)$/);
+  try {
+    return match && decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+/** Show the query of a link and answer it. */
+function askQueryFromHash() {
+  const query = queryFromHash();
+  if (!query || !isWasmReady()) return;
+  setView('synthesize');
+  $('query-input').value = query;
+  readQuery();
+  startSynthesizer();
+}
+
 function loadFromHash() {
   const hash = window.location.hash || '';
-  const match = hash.match(/g6=([^&]+)/);
+  const match = hash.match(/^#g6=([^&]+)/);
   if (!match) return null;
   try {
     const raw = decodeURIComponent(match[1]);
@@ -2685,7 +2660,6 @@ function init() {
   setupDialogs();
   bindEvents();
   updateBaseConstraintHint();
-  filterProofs();
 
   const fromHash = loadFromHash();
   if (fromHash) {

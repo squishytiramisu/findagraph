@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Run tests
-        run: cargo test --locked --all-targets
+        run: cargo test --locked --workspace --all-targets
 
   lean:
     name: Lean proofs
@@ -88,6 +88,14 @@ jobs:
             echo "::notice::Skipping deploy: main has moved on to $tip"
           fi
 
+      - name: Write the results pages
+        if: steps.latest.outputs.deploy == 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo run --locked --release -p findagraph-site -- pages _site
+          cargo build --locked --release -p findagraph-search --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/findagraph_search.wasm _site/results/search.wasm
+
       - name: Configure Pages
         if: steps.latest.outputs.deploy == 'true'
         uses: actions/configure-pages@v6
@@ -98,7 +106,7 @@ jobs:
         with:
           # A second attempt needs its own name: the artifact of the first one still exists.
           name: github-pages-${{ github.run_attempt }}
-          path: ./web
+          path: ./_site
 
       - name: Deploy to GitHub Pages
         id: deployment
