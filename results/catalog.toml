@@ -302,6 +302,19 @@ docs = ["ARCHITECTURE.md"]
 parameters = [22, 31]
 keywords = "edge switching, degree sequence, Havel Hakimi"
 
+[[result]]
+id = "T23"
+title = "Three conjectures on cubic graphs hold for small carving width"
+statement = "Every bridgeless cubic graph with carving width at most 5 satisfies the Berge-Fulkerson conjecture and the Fan-Raspaud conjecture. Every bridgeless cubic graph with carving width at most 6 has a 5-cycle double cover."
+about = "A graph has carving width at most w if it can be built from single vertices by joining two pieces at a time, so that at most w edges leave each piece. There are infinitely many such graphs, and the Petersen graph is one with width 5. The computation lists what the open edges of all pieces can look like, which is a finite list, and finds that no two pieces contradict each other."
+status = "computed"
+origin = "unsearched"
+evidence = "Two programs give the same lists. Run on 3-edge-colourings and on covers by four perfect matchings, the method finds a counterexample by itself, as it should. The step from the lists to the theorem uses a theorem of Seymour and Thomas and is argued in the write-up. It is not proved in Lean. A short search found no earlier statement about carving width."
+docs = ["docs/cubic-multipoles.md", "research/counterexample-hunt.md"]
+files = ["src/cat/multipole_closure.rs"]
+parameters = [32, 71, 232]
+keywords = "Berge Fulkerson conjecture, Fan Raspaud conjecture, five cycle double cover, carving width, branch decomposition, snark, cubic graph, multipole, boundary relation"
+
 # Rows of docs/impossible-graphs.md that this project proved or found. `statement` says the result in
 # a positive form.
 

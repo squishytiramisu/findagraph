@@ -149,14 +149,46 @@ This writes a table and one certificate for each reduction to `research/snark-cl
 
 `examples/snark_glue.rs` uses the engine to search for snarks that four perfect matchings cannot cover. Results and their scope are in [research/snark-cluster](../research/snark-cluster/README.md).
 
-## 7. Lean proofs
+## 7. All graphs of small carving width
+
+`src/cat/multipole_closure.rs` decides a labelling question for every bridgeless cubic graph up to a carving width at once.
+
+A carving takes a graph apart into two pieces, each of them into two again, and so on down to single vertices. Its width is the largest number of edges that leave a piece. The program goes the other way: it starts with one vertex and joins two pieces in every possible way, as long as at most `w` edges stay open. It keeps only the relation of each piece, up to the order of its open edges.
+
+**Why the list is finite.** There are finitely many relations. A piece can be dropped if another one allows a subset of its labels, because joining pieces keeps this order: if the larger piece leads to a contradiction, the smaller one does as well.
+
+**Why connected pieces are enough.** A 2-connected graph has a carving of smallest width in which both sides of every cut are connected (Seymour and Thomas, *Call routing and the ratcatcher*, Combinatorica 14, 1994). A connected bridgeless cubic graph is 2-connected. The parts of a disconnected graph can be labelled one by one.
+
+**Bridges.** A graph with a bridge has no labelling in these systems, and this must not count as a counterexample. So a piece also records how its own bridges divide its open edges, and a piece can only be dropped for one whose bridges are among its own. A join after which some edge has no open edge on one side is skipped, because that edge is a bridge of every graph that contains the piece.
+
+**Conclusion.** Suppose that the list is complete and no two pieces with the same number of open edges contradict each other. Let `G` be a bridgeless cubic graph with a carving of width at most `w`. By induction, each piece of the carving allows at least the labels of some piece in the list. The last two pieces share a labelling of their common edges, so `G` has a labelling.
+
+| Labelling | Width | Pieces with 2, 3, 4, ... open edges | Answer |
+| --- | ---: | --- | --- |
+| 3-edge-colouring | 4 | 1, 1, 3 | Always exists |
+| 3-edge-colouring | 5 | | Counterexample |
+| Four perfect matchings (#57) | 5 | | The Petersen graph is a counterexample |
+| Berge-Fulkerson (#98) | 5 | 1, 1, 5, 20 | Always exists |
+| Fan-Raspaud (#99) | 5 | 1, 1, 5, 20 | Always exists |
+| 5-cycle double cover | 6 | 1, 1, 3, 6, 31 | Always exists |
+
+A separate program, with its own tables, gave the same lists. The first five rows take less than a second, and the last one about 40 s.
+
+```
+cargo run --release -- --closure berge_fulkerson 5
+cargo test --release --lib closure -- --include-ignored
+```
+
+For the 5-cycle double cover, the result may also follow from the known lower bounds on the girth of a smallest counterexample. This was not checked.
+
+## 8. Lean proofs
 
 - `lean/Findagraph/Multipole.lean`: label and triple counts, the parity lemma, empty 1-poles, soundness and completeness of a single join and a single self-glue, the containment theorem, the Kempe theorem, the containments for the digon, triangle and 4-cycle, and that the Petersen graph has no cover by four perfect matchings.
 - `lean/mathlib/Impossible/PerfectMatchingCovers.lean`: how the three conjectures relate, and `smallest_fanRaspaud_counterexample_girth_ge_5`: a smallest bridgeless cubic multigraph without a Fan-Raspaud triple has no cycle shorter than 5.
 - `lean/mathlib/Impossible/BergeFulkerson.lean`: `smallest_bergeFulkerson_counterexample_petersen_free`: a smallest bridgeless cubic multigraph without a Berge-Fulkerson cover does not contain the Petersen graph minus 3 disjoint edges. The proof replaces the piece by a 5-cycle with one more vertex. `KempeSwap.lean` proves the exchange of two matchings along a path, and `BergeFulkersonCheck.lean` proves that a checker for tables of such exchanges is correct. The kernel runs it on the four tables in `BergeFulkersonTables.lean`, which `research/snark-cluster/reduce/make_lean_tables.py` writes.
 
-## 8. Limits
+## 9. Limits
 
-- The containment and Kempe theorems in `Multipole.lean` state that two pieces glued along all their legs have compatible relations. No general theorem yet links this to the glued graph itself for more than one join or self-glue at a time; `BergeFulkerson.lean` does it for the pieces it uses. The relations that the Rust engine computes are not proved in Lean, except for the small pieces named in the first line of section 7.
+- The containment and Kempe theorems in `Multipole.lean` state that two pieces glued along all their legs have compatible relations. No general theorem yet links this to the glued graph itself for more than one join or self-glue at a time; `BergeFulkerson.lean` does it for the pieces it uses. The relations that the Rust engine computes are not proved in Lean, except for the small pieces named in the first line of section 8.
 - Only closed graphs use the contraction in section 3.3. A large open piece with a frontier wider than 6 uses the slower vertex-by-vertex method.
 - `witness_with_limit` keeps its states unpacked, and was not tried on `W34` under #98.

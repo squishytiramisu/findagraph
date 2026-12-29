@@ -38,6 +38,8 @@ The known records are made by putting pieces in place of the vertices of a small
 
 **Vizing (3).** A first program changed two graphs with 8 to 14 vertices and domination number at least 4, and a set of 15 vertices of their product, all at once. At least one vertex of the product was always left undominated. With 16 vertices the same program dominates products of graphs with 8 and 9 vertices within seconds, as Vizing's conjecture allows. This program is not part of the engine yet.
 
+**Berge–Fulkerson, 5-cycle double cover and Fan–Raspaud (5, 6 and 10).** These were not searched at random. The engine lists what the open edges of all pieces of cubic graphs can look like, as long as only a few edges are open at a time. The list is finite, so the answer is exact: Berge–Fulkerson and Fan–Raspaud hold for all bridgeless cubic graphs with carving width at most 5, and 5-cycle double covers exist up to width 6. The method and its proof are in [Cubic multipoles](../docs/cubic-multipoles.md#7-all-graphs-of-small-carving-width). A counterexample has a larger width. For the first and the last conjecture with width 6 the list was still growing after several minutes.
+
 ## What the engine needs for them
 
 The aim is not code for one conjecture, but abilities that the next query can use as well.
@@ -47,6 +49,7 @@ The aim is not code for one conjecture, but abilities that the next query can us
 | Search among unions of planar graphs | 1 |
 | Keep the number of independent sets and cliques up to date while edges change | 1, and Ramsey graphs (58 to 60) |
 | Forbid a set of cycle lengths, including long ones (`no_cycles=`) | 2 |
+| All pieces of cubic graphs with few open edges (`--closure`) | 5, 6 and 10 |
 | Search among graphs with a rotation (`rotation=`) | 2 and 4 |
 | Search among graphs made of small pieces | 2, and snarks (5, 6 and 10) |
 | Domination of large products | 3 |

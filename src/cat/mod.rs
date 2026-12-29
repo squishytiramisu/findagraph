@@ -14,6 +14,7 @@ pub mod kinds;
 pub mod local;
 pub mod minimum;
 pub mod multipole;
+pub mod multipole_closure;
 pub mod multipole_reduce;
 pub mod parameter;
 pub mod partition;

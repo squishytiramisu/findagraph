@@ -93,9 +93,38 @@ fn run_bench() {
         tutte.n(), tutte.m(), is_k_vertex_connected(&tutte, 3), is_planar(&tutte), frag_bc_ham);
 }
 
+/// Decide a labelling question for all bridgeless cubic graphs up to a carving width.
+fn run_closure(args: &[String]) {
+    use findagraph::cat::multipole::{BergeFulkerson, FanRaspaud, FourCover};
+    use findagraph::cat::multipole_closure::{close, Closure, FiveCycleDoubleCover, ThreeEdgeColouring};
+    let [name, width, rest @ ..] = args else { usage_error("--closure requires <labelling> <width>") };
+    let width = width.parse().unwrap_or_else(|_| usage_error("the width needs a whole number"));
+    let joins = rest.first().map_or(u64::MAX, |x| x.parse().unwrap_or_else(|_| usage_error("joins needs a whole number")));
+    let closure = match name.as_str() {
+        "three_edge_colouring" => close(&ThreeEdgeColouring, width, joins),
+        "four_cover" => close(&FourCover, width, joins),
+        "fan_raspaud" => close(&FanRaspaud, width, joins),
+        "berge_fulkerson" => close(&BergeFulkerson, width, joins),
+        "five_cycle_double_cover" => close(&FiveCycleDoubleCover, width, joins),
+        _ => usage_error(
+            "the labelling is one of three_edge_colouring, four_cover, fan_raspaud, berge_fulkerson, five_cycle_double_cover",
+        ),
+    };
+    match closure.unwrap_or_else(|e| usage_error(&e)) {
+        Closure::Complete { pieces, joins } => {
+            println!("Every bridgeless cubic graph with carving width at most {width} has a {name} labelling.");
+            println!("Pieces by open edges: {pieces:?}, after {joins} joins");
+        }
+        Closure::Counterexample(edges) => println!("No {name} labelling, and no bridge: {edges:?}"),
+        Closure::Stopped { pieces, joins } => {
+            println!("Not decided after {joins} joins. Pieces by open edges so far: {pieces:?}");
+        }
+    }
+}
+
 fn usage_error(msg: &str) -> ! {
     eprintln!("Query error: {}", msg);
-    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
+    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --closure <labelling> <width> [<joins>] | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
     std::process::exit(1);
 }
 
@@ -332,6 +361,11 @@ fn run() {
             .unwrap_or_else(|e| usage_error(&format!("invalid graph6: {e}")));
         require_vertex_count(n);
         with_row_type!(n, B => run_eval::<B>(&args[1], &args[2..].join(",")));
+        return;
+    }
+
+    if args[0] == "--closure" {
+        run_closure(&args[1..]);
         return;
     }
 
