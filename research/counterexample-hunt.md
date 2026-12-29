@@ -17,6 +17,23 @@ These ten are where the search for counterexamples starts. For each one a single
 
 A single graph refutes numbers 1 to 8 and 10. Number 9 is refuted only by a sequence of graphs, so a single graph can only raise the record.
 
+## Searches so far
+
+All were made on 29 December 2026. None found a counterexample, and none proves that there is none: these are random searches, not exhaustive ones.
+
+**Earth–Moon (1).** The best known unions of two planar graphs have at most 2 independent vertices for every 17 vertices. A union on 26 vertices without 4 independent ones, or on 35 without 5, would have a smaller share. That is a step towards 10 colours, not a counterexample yet: both need 9. Neither was found.
+
+| Vertices | Sets to avoid | Steps | Fewest sets left |
+|---|---|---|---|
+| 26 | 4 independent vertices | 3.6 · 10¹⁰ | 2 |
+| 35 | 5 independent vertices | 8 · 10⁹ | 327; an earlier program with another cooling schedule reached 18 |
+
+The same search finds graphs with 25 vertices and no 4 independent ones, but only in some runs. They need 9 colours, which was known.
+
+**Erdős–Gyárfás (2).** Let f(k) be the smallest number of vertices of a cubic graph without cycles of length 4, 8, ..., 2^k. The conjecture is false for cubic graphs exactly if f(k) < 2^(k+1) for some k. Known are f(3) = 24, 54 ≤ f(4) ≤ 78 ([2609.04686](https://arxiv.org/abs/2609.04686)) and f(5) ≤ 370 ([preprint](https://doi.org/10.5281/zenodo.23886386), not refereed). Without the condition that the graph is cubic, 72 vertices are enough for k = 4 ([data](https://doi.org/10.5281/zenodo.24649874), not refereed). So a counterexample is far from anything known, and a smaller graph for one k would be progress.
+
+Cubic graphs with a rotation were searched on 54 to 78 vertices, for 40 pairs of a number of vertices and a block size, with 170 s of processor time for each, after a two-hour search of processor time with an earlier program. None without cycles of length 4, 8 and 16 was found. With 90 vertices and blocks of 6 there is one, which takes 0.6 s, and with 96 vertices and blocks of 12 another. The known graph with 78 vertices was not found again, so the result for smaller graphs is weak evidence. That graph is made by putting pieces in place of the vertices of a small graph, which is the next thing to search among.
+
 ## What the engine needs for them
 
 The aim is not code for one conjecture, but abilities that the next query can use as well.

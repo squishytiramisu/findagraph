@@ -52,6 +52,10 @@ It is NP-hard to tell whether a graph is a union of two planar graphs, so it can
 
 Together with the counts of independent sets below, one thread tries 9 to 25 million steps per second on 17 to 25 vertices. A union of two planar graphs on 24 vertices with no four independent ones takes 0.05 s. It needs at least 8 colours.
 
+### Regular graphs with a rotation
+
+If all degrees are the same and the query has one of the two words below, the symmetric search exchanges the ends of whole orbits of edges, so that the degrees and the rotation both stay ([lifts.rs](../src/lifts.rs)). `rotation=6` asks for a rotation that divides the vertices into blocks of 6, and `no_cycles=4+8+16` forbids cycles of these lengths. Their number is kept up to date: a changed edge closes the paths between its ends, and each path is put together from two halves. A cubic graph on 24 vertices without cycles of length 4 or 8 takes less than 0.1 s, and one on 90 vertices without cycles of length 4, 8 or 16 takes 0.6 s.
+
 ### 4. Decide first, then measure
 
 Simulated annealing accepts a worse graph with a probability that depends on how much worse it is. Usually one measures the graph and then draws a random number. Drawing the number first gives the same distribution, and turns it into the largest penalty that would pass. Requirements are checked from cheap to expensive, and the step ends as soon as the sum passes the limit (`src/anneal.rs`).

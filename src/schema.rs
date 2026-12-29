@@ -47,6 +47,10 @@ pub struct Spec {
     pub planar: bool,
     /// Largest number of planar graphs that the graph may be a union of.
     pub max_thickness: Option<usize>,
+    /// Lengths of cycles that the graph must not have.
+    pub no_cycles: Vec<usize>,
+    /// Moving every vertex one step along its block of this many consecutive vertices is a symmetry.
+    pub rotation: Option<usize>,
     pub triangle_free: bool,
     pub min_girth: Option<usize>,
     pub max_diameter: Option<usize>,

@@ -544,8 +544,8 @@ Every numbered problem here could be settled, or its known bound improved, by on
 
 - **Question:** Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?
 - **To settle it, find:** a graph with minimum degree 3 and no such cycle.
-- **Known so far:** Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50.
-- **Source:** [arXiv 2609.28594](https://arxiv.org/abs/2609.28594), [arXiv 2609.04686](https://arxiv.org/abs/2609.04686), [MathWorld](https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html), [Erdős Problem 64](https://www.erdosproblems.com/64)
+- **Known so far:** Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50. The smallest known graph of minimum degree 3 without cycles of length 4, 8 and 16 has 72 vertices, and the smallest cubic one 78.
+- **Source:** [arXiv 2609.28594](https://arxiv.org/abs/2609.28594), [arXiv 2609.04686](https://arxiv.org/abs/2609.04686), [72 vertices](https://doi.org/10.5281/zenodo.24649874), [MathWorld](https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html), [Erdős Problem 64](https://www.erdosproblems.com/64)
 
 ### 71. Tuza’s conjecture
 

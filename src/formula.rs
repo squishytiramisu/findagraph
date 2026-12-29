@@ -1009,17 +1009,29 @@ pub struct FormulaConstraint {
     forbidden: Option<Forbidden>,
 }
 
-/// What a bound on the clique number or the independence number forbids: cliques or independent sets
-/// with this many vertices. Their number tells much better than the largest size how far a graph is
-/// from the bound, and a search can keep it up to date.
+/// What a requirement forbids, if it is something that can be counted. The count tells much better
+/// than the largest size or a yes or no how far a graph is from it, and a search can keep it up to
+/// date.
 #[derive(Clone, Copy, Debug)]
-struct Forbidden {
-    size: usize,
-    independent: bool,
+enum Forbidden {
+    /// Cliques or independent sets with this many vertices.
+    Sets { size: usize, independent: bool },
+    /// Cycles of this length.
+    Cycles(usize),
 }
 
 impl Forbidden {
     fn of(expr: &BoolExpr) -> Option<Self> {
+        let length = |name: &str, of: &str| name.strip_prefix(of)?.strip_suffix(')')?.parse().ok().map(Forbidden::Cycles);
+        if let BoolExpr::Not(inner) = expr {
+            let BoolExpr::BoolProp(name) = &**inner else { return None };
+            return length(name, "has_cycle_length(");
+        }
+        if let BoolExpr::Cmp { op: CmpOp::Eq | CmpOp::Le, lhs: NumExpr::Prop(name), rhs: NumExpr::Lit(0.0) } = expr {
+            if let Some(cycles) = length(name, "num_cycles(") {
+                return Some(cycles);
+            }
+        }
         let BoolExpr::Cmp { op, lhs: NumExpr::Prop(name), rhs: NumExpr::Lit(value) } = expr else { return None };
         let independent = match name.as_str() {
             "clique_number" => false,
@@ -1031,7 +1043,14 @@ impl Forbidden {
             CmpOp::Lt => value.ceil(),
             _ => return None,
         };
-        (2.0..=1e6).contains(&size).then_some(Forbidden { size: size as usize, independent })
+        (2.0..=1e6).contains(&size).then_some(Forbidden::Sets { size: size as usize, independent })
+    }
+
+    fn count<B: Bits>(self, g: &Graph<B>, facts: &Facts) -> Option<u64> {
+        match self {
+            Forbidden::Sets { size, independent } => facts.sets(g, size, independent),
+            Forbidden::Cycles(length) => facts.cycles_of_length(g, length),
+        }
     }
 }
 
@@ -1042,7 +1061,10 @@ impl FormulaConstraint {
             costly |= crate::cat::is_costly(name);
             effort = effort.max(crate::registry::effort(name));
         });
-        Self { source, forbidden: Forbidden::of(&expr), expr, costly, effort }
+        let forbidden = Forbidden::of(&expr);
+        // Cycles are counted from the edge that changed, which is quick even if one evaluation is not.
+        costly &= !matches!(forbidden, Some(Forbidden::Cycles(_)));
+        Self { source, expr, costly, effort, forbidden }
     }
 
     pub fn parse(input: &str) -> Result<Self, String> {
@@ -1124,7 +1146,7 @@ impl<B: Bits> Constraint<B> for FormulaConstraint {
     }
 
     fn penalty_from(&self, g: &Graph<B>, facts: &Facts) -> f64 {
-        if let Some(count) = self.forbidden.and_then(|f| facts.sets(g, f.size, f.independent)) {
+        if let Some(count) = self.forbidden.and_then(|f| f.count(g, facts)) {
             return count as f64;
         }
         penalty_formula(&Watched { graph: g, facts }, &self.expr)
@@ -1193,6 +1215,9 @@ mod tests {
             ("independence_number <= 3", 0.0),
             ("clique_number <= 1", 7.0),
             ("clique_number < 3", 0.0),
+            ("!has_cycle_length(7)", 1.0),
+            ("num_cycles(7) == 0", 1.0),
+            ("!has_cycle_length(6)", 0.0),
         ] {
             let c = FormulaConstraint::parse(text).unwrap();
             assert_eq!(c.penalty_from(&c7, &Facts::default()), sets, "{text}");

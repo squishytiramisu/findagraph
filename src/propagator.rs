@@ -144,6 +144,10 @@ fn spec_requirements(spec: &Spec) -> Vec<Requirement> {
             add(format!("{label}{x}"), compare_property(name, op, x as f64));
         }
     }
+    for k in &spec.no_cycles {
+        let has = BoolExpr::BoolProp(format!("has_cycle_length({k})"));
+        add(format!("no_cycles={k}"), BoolExpr::Not(Box::new(has)));
+    }
     if let Some(t) = spec.max_thickness {
         // By Euler's formula, t planar graphs have at most t(3n - 6) edges, so every part of the
         // graph has a vertex with fewer than 6t neighbors.
@@ -203,6 +207,14 @@ pub(crate) fn check_direct_rules(spec: &Spec) -> Option<SearchResult> {
                 );
             }
         }
+    }
+
+    if let Some(cycle) = spec.rotation.filter(|&cycle| cycle == 0 || n % cycle != 0) {
+        return unsat(
+            format!("{n} vertices cannot be divided into blocks of {cycle}"),
+            vec!["n", "rotation"],
+            vec![format!("a rotation by blocks of {cycle} needs a multiple of {cycle} vertices")],
+        );
     }
 
     // 2. Regularity bounds, handshaking parity, and agreement with degree_seq.

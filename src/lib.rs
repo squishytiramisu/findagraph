@@ -14,6 +14,7 @@ pub mod graph6;
 pub mod invariants;
 pub mod joint;
 pub mod layers;
+pub mod lifts;
 pub mod planar_moves;
 pub mod portfolio;
 pub mod propagator;

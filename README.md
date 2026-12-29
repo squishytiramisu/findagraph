@@ -76,6 +76,7 @@ Give findagraph any combination of graph properties and formulas. It answers wit
 ```sh
 cargo run --release -- "n=10, regular=3, girth>=5"
 cargo run --release -- "n=24, thickness<=2, alpha<=3, steps=50000000, threads=4"
+cargo run --release -- "n=90, regular=3, no_cycles=4+8+16, rotation=6, threads=4"
 cargo run --release -- --combination "clique_number=4, max_matching_size=1"
 ```
 

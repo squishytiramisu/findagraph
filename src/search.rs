@@ -201,6 +201,17 @@ fn verify_with_layers<B: Bits>(g: &Graph<B>, spec: &Spec, layers: Option<&[Vec<(
         });
     }
 
+    for k in &spec.no_cycles {
+        certs.push(FormulaConstraint::parse(&format!("!has_cycle_length({k})")).expect("a property").verify(g));
+    }
+    if let Some(cycle) = spec.rotation {
+        certs.push(Certificate {
+            property: format!("rotation={cycle}"),
+            satisfied: crate::lifts::has_rotation(g, cycle),
+            evidence: format!("steps along blocks of {cycle} vertices"),
+        });
+    }
+
     if let Some(count) = spec.max_thickness {
         certs.push(crate::layers::certificate(g, count, layers));
     }
@@ -555,6 +566,9 @@ fn constraints<B: Bits>(spec: &Spec) -> Vec<Box<dyn Constraint<B>>> {
     if let Some(d) = spec.exact_diameter {
         out.push(Box::new(ExactDiameterConstraint(d)));
     }
+    for k in &spec.no_cycles {
+        out.push(Box::new(FormulaConstraint::parse(&format!("!has_cycle_length({k})")).expect("a property")));
+    }
     if let Some(size) = spec.max_clique {
         out.push(Box::new(MaxCliqueConstraint(size)));
     }
@@ -690,6 +704,25 @@ mod tests {
         // Two planar graphs on 9 vertices have at most 42 edges.
         let spec = Spec { n: 9, m: Some(43), max_thickness: Some(2), ..Default::default() };
         assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
+    }
+
+    #[test]
+    fn cubic_graphs_without_chosen_cycle_lengths() {
+        // The smallest cubic graphs without cycles of length 4 and 8 have 24 vertices (Markström).
+        let spec = Spec { n: 24, regular: Some(3), no_cycles: vec![4, 8], rotation: Some(3), ..Default::default() };
+        let SearchResult::Found { graph, certificates } = solve_on_threads::<u128>(&spec, 20_000_000, 1, 1) else {
+            panic!("there is one");
+        };
+        assert!(crate::lifts::has_rotation(&graph, 3) && certificates.iter().any(|c| c.property == "rotation=3"));
+        for (length, any) in [(4, false), (8, false), (16, true)] {
+            assert_eq!(crate::registry::eval_num(&graph, &format!("num_cycles({length})")).unwrap() > 0.0, any);
+        }
+        // Blocks of 5 vertices do not fill 24.
+        let spec = Spec { rotation: Some(5), ..spec };
+        assert!(matches!(solve::<u128>(&spec, 1_000, 1), SearchResult::Unsat { .. }));
+        // Every cubic graph on 6 vertices has a triangle or a cycle of length 4.
+        let spec = Spec { n: 6, regular: Some(3), no_cycles: vec![3, 4], rotation: Some(3), ..Default::default() };
+        assert!(!matches!(solve::<u128>(&spec, 10_000, 1), SearchResult::Found { .. }));
     }
 
     #[test]

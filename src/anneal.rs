@@ -18,6 +18,7 @@ use crate::builders::Rng;
 use crate::facts::{on_short_cycle, Facts};
 use crate::graph::Graph;
 use crate::layers::{LayerMove, Layers};
+use crate::lifts;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the search may change in one step.
@@ -33,6 +34,9 @@ pub enum Moves<B: Bits> {
     /// Change one of this many planar graphs whose union is the graph. A run starts from random
     /// ones instead of the graph that it is given.
     Layers(usize),
+    /// Exchange ends of edges, together with all their copies under a rotation, so that every vertex
+    /// keeps this degree. See [`lifts`]. A run starts from a random graph of this kind.
+    Lift { cycle: usize, degree: usize },
 }
 
 impl<B: Bits> Moves<B> {
@@ -146,6 +150,7 @@ enum Lists {
     /// Positions in `on` and `off` of orbits that change places.
     Orbits(Option<usize>, Option<usize>),
     Layers(LayerMove),
+    Lift(lifts::Exchange),
 }
 
 const REWEIGHT_EVERY: usize = 200;
@@ -327,6 +332,7 @@ impl<'a, B: Bits> Annealer<'a, B> {
                 }
                 Some(Lists::Orbits(out, into))
             }
+            Moves::Lift { cycle, .. } => lifts::propose(&s.g, *cycle, &s.edges, rng, changes).map(Lists::Lift),
             Moves::Layers(_) => s.layers.as_ref()?.propose(rng, changes).map(Lists::Layers),
         }
     }
@@ -343,6 +349,11 @@ impl<'a, B: Bits> Annealer<'a, B> {
                 initial = layers.graph();
             }
         }
+        let mut orbits = Vec::new();
+        if let Moves::Lift { cycle, degree } = self.moves {
+            orbits = lifts::random(initial.n(), cycle, degree, &mut rng).unwrap_or_default();
+            initial = lifts::graph(initial.n(), cycle, &orbits);
+        }
         if let Some(memory) = self.memory.as_mut().filter(|_| self.counted) {
             memory.keys.fill(0);
         }
@@ -350,6 +361,7 @@ impl<'a, B: Bits> Annealer<'a, B> {
         let (mut current, mut next) = (vec![0.0; k], vec![0.0; k]);
         let edges = match self.moves {
             Moves::Orbits { .. } | Moves::Layers(_) => Vec::new(),
+            Moves::Lift { .. } => orbits,
             _ => initial.edge_list(),
         };
         let (mut on, mut off) = (Vec::new(), Vec::new());
@@ -440,6 +452,7 @@ impl<'a, B: Bits> Annealer<'a, B> {
                     s.on.extend(into);
                     s.off.extend(out);
                 }
+                Lists::Lift(exchange) => lifts::apply(&mut s.edges, exchange),
                 Lists::Layers(change) => s.layers.as_mut().expect("the move came from there").apply(change),
             }
             std::mem::swap(&mut current, &mut next);

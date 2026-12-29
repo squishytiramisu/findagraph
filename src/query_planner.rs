@@ -234,6 +234,13 @@ pub fn compile_plan(spec: &Spec) -> ExecutionPlan {
         soft_energies.push(format!("none: every visited graph is a union of {t} planar graphs"));
     }
 
+    for k in &spec.no_cycles {
+        soft_energies.push(format!("cycles_of_length_{k}"));
+    }
+    if let Some(cycle) = spec.rotation {
+        soft_energies.push(format!("none: every visited graph has a rotation with blocks of {cycle} vertices"));
+    }
+
     // Tier 3: lazy exact verifiers run only on near-feasible candidates or plateaus.
     if spec.planar {
         lazy_verifiers.push("planar_dmp".to_string());

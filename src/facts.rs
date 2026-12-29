@@ -41,6 +41,62 @@ pub struct Counts {
     cycles: Cycles,
     cliques: Sets,
     independent: Sets,
+    lengths: [Length; LENGTHS],
+}
+
+/// Number of cycles with exactly `length` edges.
+#[derive(Clone, Copy, Debug, Default)]
+struct Length {
+    /// 0 if nothing is counted.
+    length: usize,
+    count: u64,
+}
+
+/// Number of different cycle lengths that are counted one by one.
+const LENGTHS: usize = 8;
+/// Paths that are looked at to count the cycles through one edge. Cycles that need more are not
+/// counted this way.
+const MOST_PATHS: usize = 20_000;
+
+/// Halves of cycles, by the vertex where they end.
+struct Halves<B: Bits> {
+    /// Position of the last half that ends at each vertex, plus 1.
+    last: Vec<usize>,
+    /// Vertices of the half, and the position of the one before with the same end.
+    halves: Vec<(B, usize)>,
+}
+
+/// Number of paths with `length - 1` edges between `u` and `v`, which are not joined. Together with
+/// an edge between them each makes a cycle. Half of each path is looked up instead of walked.
+fn closing<B: Bits>(g: &Graph<B>, u: usize, v: usize, length: usize) -> u64 {
+    fn walk<B: Bits>(g: &Graph<B>, at: usize, used: B, left: usize, visit: &mut impl FnMut(usize, B)) {
+        if left == 0 {
+            return visit(at, used);
+        }
+        let mut next = g.row(at) & !used;
+        while next != B::ZERO {
+            let w = next.trailing_zeros() as usize;
+            next.clear_lowest();
+            walk(g, w, used | B::bit(w), left - 1, visit);
+        }
+    }
+    let (from_u, from_v) = ((length - 1) / 2, length / 2);
+    let mut known = Halves { last: vec![0; g.n()], halves: Vec::new() };
+    walk(g, u, B::bit(u) | B::bit(v), from_u, &mut |end, used| {
+        known.halves.push((used, known.last[end]));
+        known.last[end] = known.halves.len();
+    });
+    let mut count = 0;
+    walk(g, v, B::bit(u) | B::bit(v), from_v, &mut |end, used| {
+        let other = used & !(B::bit(end) | B::bit(u) | B::bit(v));
+        let mut i = known.last[end];
+        while i > 0 {
+            let (half, before) = known.halves[i - 1];
+            count += u64::from(half & other == B::ZERO);
+            i = before;
+        }
+    });
+    count
 }
 
 /// Number of cliques, or of independent sets, with `size` vertices.
@@ -185,6 +241,10 @@ impl Facts {
         let counts = self.counts.get_mut();
         counts.cliques.toggled(g_without, u, v, added, false);
         counts.independent.toggled(g_without, u, v, added, true);
+        for Length { length, count } in counts.lengths.iter_mut().filter(|l| l.length > 0) {
+            let change = closing(g_without, u, v, *length);
+            if added { *count += change } else { *count -= change }
+        }
         let cycles = &mut counts.cycles;
         if cycles.longest > 0 {
             let change = closing_paths(g_without, u, v, cycles.longest);
@@ -192,6 +252,32 @@ impl Facts {
                 *count += if added { change } else { -change };
             }
         }
+    }
+
+    /// Number of cycles with `length` edges, or `None` if keeping count would take too long.
+    pub(crate) fn cycles_of_length<B: Bits>(&self, g: &Graph<B>, length: usize) -> Option<u64> {
+        if length < 3 || length > g.n() {
+            return Some(0);
+        }
+        let mut counts = self.counts.get();
+        if let Some(known) = counts.lengths.iter().find(|l| l.length == length) {
+            return Some(known.count);
+        }
+        let free = counts.lengths.iter_mut().find(|l| l.length == 0)?;
+        let degree = (2 * g.m()).div_ceil(g.n()).max(2);
+        // The first step has one choice less than the degree, as all others do.
+        if (degree as f64 - 1.0).powi((length / 2) as i32) > MOST_PATHS as f64 {
+            return None;
+        }
+        let mut rest = g.clone();
+        let mut count = 0;
+        for (u, v) in g.edge_list() {
+            rest.remove_edge(u, v);
+            count += closing(&rest, u, v, length);
+        }
+        *free = Length { length, count };
+        self.counts.set(counts);
+        Some(count)
     }
 
     /// Number of cycles with fewer than `girth` edges, or `None` if keeping count costs more than
@@ -270,6 +356,32 @@ impl<B: Bits> Subject for Watched<'_, B> {
 mod tests {
     use super::*;
     use crate::builders::Rng;
+
+    #[test]
+    fn counts_of_long_cycles_stay_right_while_edges_change() {
+        let mut rng = Rng::new(9);
+        let mut g: Graph<u128> = Graph::empty(11);
+        let mut facts = Facts::default();
+        for _ in 0..200 {
+            let (u, v) = (rng.next_usize(11), rng.next_usize(11));
+            if u == v || !g.has_edge(u, v) && g.m() >= 19 {
+                continue;
+            }
+            if g.has_edge(u, v) {
+                g.remove_edge(u, v);
+                facts.toggled(&g, u, v, false);
+            } else {
+                facts.toggled(&g, u, v, true);
+                g.add_edge(u, v);
+            }
+            for length in [3, 4, 8, 9, 11] {
+                let want = crate::registry::eval_num(&g, &format!("num_cycles({length})")).map(|x| x as u64);
+                assert_eq!(facts.cycles_of_length(&g, length), want, "{length}");
+                assert_eq!(Facts::default().cycles_of_length(&g, length), want, "{length}");
+            }
+            assert_eq!(facts.cycles_of_length(&g, 12), Some(0));
+        }
+    }
 
     #[test]
     fn counts_of_sets_stay_right_while_edges_change() {

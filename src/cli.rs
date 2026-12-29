@@ -59,6 +59,10 @@ pub fn parse_spec(input: &str) -> Result<Spec, String> {
             .or_else(|| token.strip_prefix("max_thickness="))
         {
             spec.max_thickness = Some(parse_usize(val, "thickness")?);
+        } else if let Some(val) = token.strip_prefix("no_cycles=") {
+            spec.no_cycles = val.split('+').map(|k| parse_usize(k, "no_cycles")).collect::<Result<_, _>>()?;
+        } else if let Some(val) = token.strip_prefix("rotation=") {
+            spec.rotation = Some(parse_usize(val, "rotation")?);
         } else if token == "triangle_free" || token == "triangle-free" || token == "c3-free" {
             spec.triangle_free = true;
         } else if let Some(val) = token

@@ -78,6 +78,8 @@ enum Space {
     Symmetric { cycle: usize, fixed: usize },
     /// Unions of this many planar graphs.
     Layers(usize),
+    /// Regular graphs with the symmetry of [`Space::Symmetric`], without fixed vertices.
+    Lift { cycle: usize, degree: usize },
 }
 
 /// What a search in one space needs, from the bounds that hold for it.
@@ -203,6 +205,7 @@ impl<'a, B: Bits> Arm<'a, B> {
                 Moves::Orbits { orbits: orbits(n, cycle, fixed), size: guide.size }
             }
             Space::Layers(count) => Moves::Layers(count),
+            Space::Lift { cycle, degree } => Moves::Lift { cycle, degree },
         };
         Arm { space, guide, annealer: Annealer::new(constraints, moves).stop_when(stop), runs: 0 }
     }
@@ -230,7 +233,7 @@ impl<'a, B: Bits> Arm<'a, B> {
             },
             Space::Degrees(None) => seed_for_spec(spec, rng),
             // The search makes its own.
-            Space::Layers(_) => Some(Graph::empty(n)),
+            Space::Layers(_) | Space::Lift { .. } => Some(Graph::empty(n)),
             Space::Symmetric { .. } => {
                 let Moves::Orbits { orbits, size } = self.annealer.moves() else { return None };
                 let most = size.1.min(3 * usual).max(size.0);
@@ -316,7 +319,7 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
     let mut rng = Rng::new(query.seed);
     let own: Vec<&dyn Constraint<B>> = query.constraints.iter().map(|c| c.as_ref()).collect();
     let keeps_degrees = spec.regular.is_some() || spec.degree_seq.is_some();
-    let start = if layers.is_some() {
+    let start = if layers.is_some() || spec.rotation.is_some() {
         None
     } else if keeps_degrees {
         seed_for_spec(spec, &mut rng)
@@ -377,8 +380,24 @@ pub fn find<B: Bits>(query: &Query<B>) -> Answer<B> {
             plans.push((Space::Ordinary, guide));
         }
     }
+    let fixed_degree = (lowest == highest).then_some(lowest);
     if spec.degree_seq.is_none() && layers.is_none() {
-        plans.extend(symmetries(n).into_iter().map(|space| (space, Guide::new(n, &bounds, &names))));
+        let mut spaces = match spec.rotation {
+            Some(cycle) if cycle > 0 && n % cycle == 0 => {
+                plans.clear();
+                vec![Space::Symmetric { cycle, fixed: 0 }]
+            }
+            _ => symmetries(n),
+        };
+        // With a fixed degree there is another way to walk through the same graphs. It is better for
+        // long cycles, but a step takes longer, which does not pay off for short girths.
+        let lifts = spec.rotation.is_some() || !spec.no_cycles.is_empty();
+        for space in spaces.iter_mut().filter(|_| lifts) {
+            if let (Space::Symmetric { cycle, fixed: 0 }, Some(degree)) = (*space, fixed_degree) {
+                *space = Space::Lift { cycle, degree };
+            }
+        }
+        plans.extend(spaces.into_iter().map(|space| (space, Guide::new(n, &bounds, &names))));
     }
     let constraints: Vec<Vec<&dyn Constraint<B>>> = plans
         .iter()
