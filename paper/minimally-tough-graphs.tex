@@ -1,0 +1,337 @@
+\documentclass[11pt]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\repo}{https://github.com/squishytiramisu/findagraph}
+
+\title[Minimally tough graphs of large minimum degree]{Minimally tough graphs of fixed toughness can have any minimum degree}
+% arXiv shows the real name of each author.
+\author{squishytiramisu}
+\date{30 December 2026. Draft}
+\subjclass[2020]{Primary 05C42; Secondary 05C40, 05C07, 68V20}
+\keywords{toughness, minimally tough graph, minimum degree, Kriesell's conjecture, Lean}
+
+\begin{document}
+
+\begin{abstract}
+A graph is minimally $t$-tough if its toughness is $t$ and deleting any edge makes the toughness
+smaller. We prove that for every rational number $t>3$ and every $d$ there is a minimally $t$-tough
+graph with minimum degree at least $d$. This proves a conjecture of Hasanvand, that no constant times
+the toughness bounds the minimum degree of these graphs. It also answers, for every rational $t>3$, his
+question whether the minimum degree is bounded by a function of~$t$. The theorem is formally verified in
+Lean~4. We also give a minimally $\frac{33}{8}$-tough graph with 82 vertices that is 28-regular.
+\end{abstract}
+
+\maketitle
+
+\section{Result}
+
+All graphs are finite and simple. Let $\omega(H)$ be the number of components of a graph $H$. The
+\emph{toughness} $\tau(G)$ of a graph $G$ that is not complete is the minimum of $|S|/\omega(G-S)$ over
+all sets $S$ of vertices with $\omega(G-S)\ge 2$ \cite{Chvatal}. The graph $G$ is \emph{minimally
+$t$-tough} if $\tau(G)=t$ and $\tau(G-e)<t$ for every edge $e$. Since toughness is rational, only
+rational $t$ matter. We write $\delta(G)$ for the minimum degree.
+
+\begin{theorem}\label{thm:main}
+For every rational number $t>3$ and every whole number $d$ there is a minimally $t$-tough graph $G$ with
+$\delta(G)\ge d$.
+\end{theorem}
+
+Hasanvand conjectured that for every $c>0$ there is a minimally tough graph $G$ with
+$\delta(G)/\tau(G)\ge c$ \cite[Conjecture 4.1]{Hasanvand}. He also asked whether for each positive real
+number $t$ there is a number $f(t)$ such that every minimally $t$-tough graph $G$ satisfies
+$\delta(G)\le f(t)$ \cite[Problem 4.2]{Hasanvand}.
+
+\begin{corollary}
+The conjecture is true, and for every rational $t>3$ there is no such number $f(t)$.
+\end{corollary}
+
+Theorem~\ref{thm:main} is proved in Lean~4 with Mathlib. Section~\ref{sec:lean} gives the details. For
+rational $t\le 3$ our construction does not answer the question.
+
+\section{What was known}
+
+A $t$-tough graph that is not complete has minimum degree at least $\lceil 2t\rceil$. Kriesell
+conjectured that every minimally $1$-tough graph has a vertex of degree $2$ (see \cite{Kaiser}). The
+generalized conjecture of Katona and Varga \cite{KV} says that every minimally $t$-tough graph has a
+vertex of degree $\lceil 2t\rceil$.
+
+\emph{Upper bounds.} Katona, Solt\'esz and Varga \cite{KSV} proved $\delta(G)\le n/3+1$ for minimally
+$1$-tough graphs with $n$ vertices. Ma, Hu and Yang \cite{MHY1,MHY2} proved the generalized conjecture
+for claw-free graphs with $t=3/2$, and $\delta(G)\le\lceil(10t-5)/3\rceil$ for claw-free graphs with
+$t\ge 2$. The conjecture is also known for split graphs, for chordal graphs and claw-free graphs with
+$t\le 1$ \cite{KV}, and for some other classes with $t\le 1$ (see \cite{CCFZ} and the references there).
+
+\emph{Counterexamples.} Zheng and Sun \cite{ZS} disproved the generalized conjecture with $4$-regular
+graphs whose toughness tends to $1$. Cheng, Li and Liu \cite{CLL} found further $4$-regular examples,
+and $6$-regular ones of toughness $2k/(k-1)$ for $k\ge 3$. Hasanvand \cite{Hasanvand} gave claw-free
+examples whose minimum degree is close to $3t$. By a computer search he found two graphs with $70$
+vertices for which $\delta(G)/\tau(G)=6$. One is $24$-regular of toughness $4$, the other $36$-regular
+of toughness $6$. This is the largest ratio that we found in the literature. A recent preprint of Luo
+and Wu \cite{LW} reports minimally $1$-tough graphs with minimum degree $3$, which would disprove
+Kriesell's conjecture itself.
+
+We found no earlier proof of Theorem~\ref{thm:main} or of Hasanvand's conjecture in the papers cited
+here, or in a search made on 29 and 30 December 2026.
+
+\emph{The method.} We do not describe the minimally tough graph itself. We give a graph of toughness $t$
+in which every vertex is on many edges whose deletion lowers the toughness, and delete other edges.
+Katona, Solt\'esz and Varga \cite{KSV} use the same argument to embed any graph as an induced subgraph
+in a minimally $t$-tough graph. Graphs with two copies of each vertex also occur in \cite{Hasanvand},
+where they are called $2$-solid.
+
+\section{Proof}
+
+\subsection*{The graph}
+Let $a\ge 2$ be a whole number for which $n=(t+1)(a+1)$ is a whole number. The graph $G$ has two copies
+of each of the numbers $0,1,\dots,n-1$. Two vertices are joined if their numbers differ by $a$ or by
+more than $2a$. So the two copies of a number are not joined, and they have the same neighbours. We say
+that a set of numbers is \emph{independent} if no two of them differ by $a$ or by more than $2a$.
+
+\begin{lemma}\label{lem:tough}
+If $t\ge 3$, then $G$ has toughness $t$.
+\end{lemma}
+
+\begin{proof}
+The $a+1$ numbers $0,a+1,a+2,\dots,2a$ are independent. Deleting all copies of the other numbers leaves
+$2(a+1)$ isolated vertices. The number of deleted vertices is $2n-2(a+1)=2t(a+1)$. So
+$\tau(G)\le t$.
+
+Now delete a set $S$ of vertices such that $k\ge 2$ components are left, and let $T$ be the set of
+vertices that are left. We show that
+\begin{equation}\label{eq:two}
+k\le 2(a+1)\qquad\text{and}\qquad 3k+|T|\le 8(a+1).
+\end{equation}
+This is enough, since it gives
+\[
+tk+|T|=(t-3)k+3k+|T|\le 2(t-3)(a+1)+8(a+1)=2(t+1)(a+1)=2n=|S|+|T|,
+\]
+so $|S|\ge tk$.
+
+Vertices in different components are not joined, so their numbers differ by at most $2a$, and not by
+$a$. We use the following count.
+
+\medskip
+\noindent\textbf{Claim.} \emph{Let $T'$ be the union of $k'$ of the components. Suppose that the numbers
+of the vertices in $T'$ are sorted into $c$ classes, and that two numbers in the same class always
+differ by $0$ or $a$. Then $k'\le 2c$ and $3k'+|T'|\le 8c$.}
+
+\medskip
+\noindent\emph{Proof of the claim.} Each class has two \emph{places}, one for each copy. A component
+with only one vertex takes one place: that of its class and its copy. A larger component takes both
+places of each class that it uses. No place is taken twice. For suppose that two components use the same
+class. Then they use it at the same number, since numbers in different components do not differ by $a$.
+So they contain the two copies of one number. These have the same neighbours, and are in different
+components, so none of their neighbours is left. Hence both components are single vertices, and they take
+different places.
+
+A component with $m$ vertices and $p$ places satisfies $3+m\le 4p$. For a single vertex this says
+$4\le 4$. A larger component uses $p/2\ge 1$ classes, and each class contains at most two different
+numbers, since two numbers in it differ by $0$ or $a$. So $m\le 4\cdot p/2=2p$, and
+$3+2p\le 4p$ because $p\ge 2$. There are $2c$ places. So $k'\le 2c$, and the sum of the inequalities
+$3+m\le 4p$ is $3k'+|T'|\le 8c$. This proves the claim.
+\medskip
+
+\emph{Case 1: no component contains two numbers that differ by more than $2a$.} Then no two numbers in
+$T$ differ by more than $2a$. So there is at most one number $x$ such that $x$ and $x+2a$ are both
+numbers of $T$. Indeed, if $x<x'$ were two of them, then $x$ and $x'+2a$ would differ by more than $2a$.
+Sort the numbers by their remainder modulo $a$, but put $x+2a$ in a class of its own if $x$ exists. Two
+numbers in the same class differ by $0$ or $a$. There are at most $a+1$ classes, so the claim gives
+\eqref{eq:two}.
+
+\emph{Case 2: a component $P$ contains two numbers $x<y$ with $y-x>2a$.} Let $R$ be the set of the
+vertices of $T$ outside $P$. It is not empty since $k\ge 2$. Every number $r$ in $R$ differs from $x$
+and from $y$ by at most $2a$, so
+\[
+y-2a\le r\le x+2a .
+\]
+The ends of this interval differ by less than $2a$. Sort the numbers in $R$ by their remainder modulo
+$a$. Two numbers in the same class then differ by $0$ or $a$. If there are $c$ classes, the claim gives
+$k-1\le 2c$ and $3(k-1)+|R|\le 8c$. Clearly $1\le c\le a$, so $k\le 2a+1$.
+
+It remains to count the vertices in $P$.
+\begin{itemize}
+\item Let $p$ be a number in $P$ that has the same remainder as some number $r$ in $R$. Then $p$ and $r$
+differ by $0$ or $2a$, since they are in different components. They are not equal: otherwise both
+components would be single vertices, as in the proof of the claim, but $P$ contains $x$ and $y$. If
+$p=r+2a$, then $r$ is the smallest number in $R$, because $p$ differs by at most $2a$ from this number
+too. If $p=r-2a$, then $r$ is the largest number in $R$. So there are at most two such numbers $p$, and
+at most $4$ such vertices.
+\item Fix one number $r$ in $R$. All numbers in $P$ are among $r-2a,\dots,r+2a$. Each remainder other
+than that of $r$ occurs $4$ times there. So $P$ has at most $8$ vertices with a given remainder that $R$
+does not use, and there are $a-c$ such remainders.
+\end{itemize}
+Hence $|P|\le 4+8(a-c)$, and
+\[
+3k+|T|=3+\bigl(3(k-1)+|R|\bigr)+|P|\le 3+8c+4+8(a-c)<8(a+1).\qedhere
+\]
+\end{proof}
+
+\begin{lemma}\label{lem:critical}
+Let $u$ and $w$ be vertices of $G$ whose numbers differ by $2a+j$ with $1\le j\le a-1$. Let $G'$ be a
+subgraph of $G$ that contains all vertices of $G$ but not the edge $uw$. Then $\tau(G')<t$.
+\end{lemma}
+
+\begin{proof}
+We write $u$ and $w$ for the numbers as well, and let $w=u+2a+j$. Let $I$ consist of $u$, $u+j$ and the
+numbers $u+a+m$ for $1\le m\le a$ with $m\ne j$. These are $a+1$ numbers between $u$ and $u+2a$, and no
+two of them differ by $a$. So $I$ is independent. The number $w$ differs from $u+j$ by $2a$, and from
+$u+a+m$ by $a+j-m$, which is between $1$ and $2a-1$ and is not $a$. So $u$ is the only number in $I$
+that is joined to $w$.
+
+Delete all vertices of $G'$ except the $2(a+1)$ copies of the numbers in $I$ and the vertex $w$. The
+only possible edge that is left joins $w$ to the other copy of $u$. So at least $2(a+1)$ components are
+left, and the number of deleted vertices is $2n-2(a+1)-1<2t(a+1)$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+Let $t>3$. We may assume $d\ge 1$. The numbers $a$ for which $(t+1)(a+1)$ is a whole number are not
+bounded. Since $t+1>4$, we can choose such an $a$ with $a>d$ and
+\[
+n=(t+1)(a+1)\ge 4a+2d .
+\]
+Among the subgraphs of $G$ that contain all vertices of $G$ and have toughness at least $t$, let $G'$ be
+one with the fewest edges. It exists by Lemma~\ref{lem:tough}. As in the proof of that lemma, deleting
+all copies of the numbers other than $0,a+1,\dots,2a$ leaves $2(a+1)$ isolated vertices of $G'$, so
+$\tau(G')=t$. Deleting any edge makes the toughness smaller than $t$, by the choice of $G'$. So $G'$ is
+minimally $t$-tough.
+
+By Lemma~\ref{lem:critical}, $G'$ contains every edge of $G$ between numbers that differ by $2a+j$ with
+$1\le j\le d$. Let $u$ be a number. If $u+2a+d\le n-1$, then $u$ is joined to the $d$ numbers
+$u+2a+j$. Otherwise $u\ge n-2a-d\ge 2a+d$, and $u$ is joined to the $d$ numbers $u-2a-j$. So every vertex
+of $G'$ has at least $2d$ neighbours.
+\end{proof}
+
+\subsection*{Remark}
+For whole $t\ge 5$ and any $a\ge 2$ we can take $d=a-1$, because $n\ge 6(a+1)$. This gives
+$\delta(G')\ge 2(a-1)=|V(G')|/(t+1)-4$. So for fixed $t$ the minimum degree can grow linearly with the
+number of vertices. This remark is not part of the Lean proof.
+
+\section{Small examples}
+
+The graphs of Theorem~\ref{thm:main} are not the smallest ones. For $a\ge 4$ let $H_a$ be the graph on
+the integers modulo $6a-1$ in which two vertices are joined if their cyclic distance is $a$ or one of
+$2a+1,\dots,3a-1$. Let $G_a$ be the graph with two copies of each vertex of $H_a$, in which copies of
+joined vertices are joined. It has $12a-2$ vertices and is $4a$-regular. Table~\ref{tab:small}
+lists the first ones.
+
+\begin{proposition}\label{prop:small}
+For $4\le a\le 7$ the graph $G_a$ is minimally $\frac{5a-2}{a+1}$-tough.
+\end{proposition}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$a$ & Vertices & Degree & Toughness & Degree / toughness \\
+\midrule
+4 & 46 & 16 & $18/5$ & 4.44 \\
+5 & 58 & 20 & $23/6$ & 5.22 \\
+6 & 70 & 24 & $4$ & 6 \\
+7 & 82 & 28 & $33/8$ & 6.79 \\
+\bottomrule
+\end{tabular}
+\medskip
+\caption{The graphs of Proposition~\ref{prop:small}. The third one has the same order, degree and
+toughness as one of Hasanvand's graphs.}\label{tab:small}
+\end{table}
+
+\begin{proof}
+\emph{The toughness} was computed from all vertex sets, up to rotation. Only sets that contain both
+copies of a vertex or none have to be considered. For suppose that exactly one copy of $v$ is deleted,
+and do not delete it. If a neighbour of $v$ is left, the number of components stays the same. If not,
+there is one more component. In both cases the ratio gets smaller. For $a=7$ there are about
+$5.4\cdot 10^{10}$ sets. The program is \texttt{tests/tough\_family.rs} in the repository.
+
+\emph{Every edge is needed.} Let $uw$ be an edge of $H_a$, and let $I$ be an independent set of $a+1$
+vertices of $H_a$ in which $u$ is the only neighbour of $w$. As in Lemma~\ref{lem:critical}, delete the
+edge between one copy of $u$ and one copy of $w$, and all vertices except this copy of $w$ and the
+copies of $I$. This leaves $2(a+1)$ components, and $2(5a-2)-1$ vertices were deleted. So the toughness
+is smaller than before. By symmetry it is enough to give $I$ for one edge of each distance.
+\begin{itemize}
+\item Distance $2a+j$ with $1\le j\le a-1$: take $u=0$, $w=2a+j$ and
+$I=\{0,j,2a\}\cup\{a+m:1\le m\le a-1,\ m\ne j\}$.
+\item Distance $a$: take $u=1$, $w=a+1$ and $I=\{0,1,2a\}\cup\{a+m:2\le m\le a-1\}$.\qedhere
+\end{itemize}
+\end{proof}
+
+The proposition is not part of the Lean proof. It does not hold for $a=3$, where the toughness is
+$22/7$ and not $13/4$. We believe that it holds for all $a\ge 4$. The repository contains a proof in
+words for $a\ge 7$, which uses a program for $a\le 15$ and has not been checked by others.
+
+\section{The formal proof}\label{sec:lean}
+
+The proof is in the file \texttt{lean/mathlib/Impossible/MinimallyTough.lean} of the repository
+\begin{center}\url{\repo}\end{center}
+It uses only the axioms \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}.
+\begin{itemize}
+\item Theorem~\ref{thm:main} is \texttt{exists\_minimallyTough\_degree\_ge}.
+\item Hasanvand's conjecture is \texttt{no\_constant\_bounds\_minDegree}.
+\item The bound $\tau(G)\ge t$ of Lemma~\ref{lem:tough} is \texttt{isTough\_toughGraph}. The claim in its
+proof is \texttt{count\_of\_classes}, and the two cases are in \texttt{count\_parts}.
+\item Lemma~\ref{lem:critical} is \texttt{adj\_of\_isTough}.
+\end{itemize}
+The definitions \texttt{HasToughness} and \texttt{IsMinimallyTough} in the same file state the notions of
+this paper: the number of components is that of the graph induced on the vertices that are left, and the
+toughness has to be attained by some set.
+
+\subsection*{Use of AI}
+The program code, the Lean proofs and the text were written with the help of an AI system (Claude, by
+Anthropic). It also found the graphs and the proofs.
+
+\begin{thebibliography}{99}
+
+\bibitem{CCFZ} S.-Y.~Cao, J.~Chen, G.-H.~Fan and W.~Zheng, \emph{On the minimum and maximum degrees of
+minimally $t$-tough graphs}, J. Oper. Res. Soc. China (2026).
+\href{https://doi.org/10.1007/s40305-026-00726-z}{doi:10.1007/s40305-026-00726-z}.
+
+\bibitem{CLL} K.~Cheng, C.~Li and F.~Liu, \emph{Constructions of minimally $t$-tough regular graphs},
+Discrete Math. \textbf{349} (2026), 114993.
+\href{https://doi.org/10.1016/j.disc.2026.114993}{doi:10.1016/j.disc.2026.114993}.
+
+\bibitem{Chvatal} V.~Chv\'atal, \emph{Tough graphs and Hamiltonian circuits}, Discrete Math. \textbf{5}
+(1973), 215--228.
+\href{https://doi.org/10.1016/0012-365X(73)90138-6}{doi:10.1016/0012-365X(73)90138-6}.
+
+\bibitem{Hasanvand} M.~Hasanvand, \emph{On the existence of minimally tough graphs having large minimum
+degrees}, preprint, 2025. \href{https://arxiv.org/abs/2505.08131}{arXiv:2505.08131}.
+
+\bibitem{Kaiser} T.~Kaiser, \emph{Problems from the workshop on dominating cycles}, H\'ajek, 2003.
+\url{https://iti.zcu.cz/history/2003/Hajek/}.
+
+\bibitem{KSV} G.~Y. Katona, D.~Solt\'esz and K.~Varga, \emph{Properties of minimally $t$-tough graphs},
+Discrete Math. \textbf{341} (2018), 221--231.
+\href{https://doi.org/10.1016/j.disc.2017.08.033}{doi:10.1016/j.disc.2017.08.033}.
+
+\bibitem{KV} G.~Y. Katona and K.~Varga, \emph{Minimal toughness in special graph classes}, Discrete Math.
+Theor. Comput. Sci. \textbf{25}:3 (2023), \#1.
+\href{https://doi.org/10.46298/dmtcs.10180}{doi:10.46298/dmtcs.10180}.
+
+\bibitem{LW} L.~Luo and B.~Wu, \emph{Minimally 1-tough graphs of minimum degree three}, preprint, 2026.
+\href{https://arxiv.org/abs/2612.38255}{arXiv:2612.38255}.
+
+\bibitem{MHY1} H.~Ma, X.~Hu and W.~Yang, \emph{On the minimum degree of minimally $1$-tough,
+triangle-free graphs and minimally $3/2$-tough, claw-free graphs}, Discrete Math. \textbf{346} (2023),
+113352. \href{https://doi.org/10.1016/j.disc.2023.113352}{doi:10.1016/j.disc.2023.113352}.
+
+\bibitem{MHY2} H.~Ma, X.~Hu and W.~Yang, \emph{On the minimum degree of minimally $t$-tough, claw-free
+graphs}, J. Graph Theory \textbf{110} (2025), 366--373.
+\href{https://doi.org/10.1002/jgt.23278}{doi:10.1002/jgt.23278}.
+
+\bibitem{ZS} W.~Zheng and L.~Sun, \emph{Disproof of a conjecture on minimally $t$-tough graphs}, Discrete
+Math. \textbf{347} (2024), 113982.
+\href{https://doi.org/10.1016/j.disc.2024.113982}{doi:10.1016/j.disc.2024.113982}.
+
+\end{thebibliography}
+
+\end{document}

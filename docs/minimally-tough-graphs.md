@@ -1,31 +1,33 @@
 # Minimally tough graphs with large minimum degree
 
-A graph that is not complete has **toughness** t(G) = min |S| / ω(G − S), over all vertex sets S for which G − S has ω(G − S) ≥ 2 components. It is **minimally t-tough** if its toughness is t and deleting any edge makes it smaller. Hasanvand asked whether some constant c bounds the minimum degree by ⌈c·t⌉, and conjectured that none does ([arXiv 2505.08131](https://arxiv.org/abs/2505.08131), Conjecture 4.1). The largest ratio of minimum degree to toughness given there is 6, for graphs with 70 vertices. A search of the literature on 29 December 2026 found no earlier proof of the conjecture.
+A graph that is not complete has **toughness** t(G) = min |S| / ω(G − S), over all vertex sets S for which G − S has ω(G − S) ≥ 2 components. It is **minimally t-tough** if its toughness is t and deleting any edge makes it smaller. Hasanvand asked whether some constant c bounds the minimum degree by ⌈c·t⌉, and conjectured that none does ([arXiv 2505.08131](https://arxiv.org/abs/2505.08131), Conjecture 4.1). The largest ratio of minimum degree to toughness given there is 6, for graphs with 70 vertices. A search of the literature on 29 and 30 December 2026 found no earlier proof of the conjecture.
 
-**Theorem 1.** For every whole number t ≥ 9 and every d there is a minimally t-tough graph with minimum degree at least d.
+A draft of a paper is in [`paper/minimally-tough-graphs.tex`](../paper/minimally-tough-graphs.tex).
 
-So **no constant c works**, and the conjecture is true. Even with a fixed toughness the minimum degree is not bounded. Lean proves this, in [`MinimallyTough.lean`](../lean/mathlib/Impossible/MinimallyTough.lean): `exists_minimallyTough_degree_ge` is Theorem 1 and `no_constant_bounds_minDegree` is the conjecture.
+**Theorem 1.** For every rational number t > 3 and every d there is a minimally t-tough graph with minimum degree at least d.
+
+So **no constant c works**, and the conjecture is true. Even with a fixed toughness t > 3 the minimum degree is not bounded. This answers Problem 4.2 of the same paper for these t: no function f(t) bounds the minimum degree. For t ≤ 3 this construction does not answer it. Lean proves this, in [`MinimallyTough.lean`](../lean/mathlib/Impossible/MinimallyTough.lean): `exists_minimallyTough_degree_ge` is Theorem 1 and `no_constant_bounds_minDegree` is the conjecture.
 
 Theorem 1 does not name the graph exactly, and its graphs are larger than necessary. Theorem 2 below gives small ones. It is proved in words only.
 
 ## Proof of Theorem 1
 
-Let a ≥ 2 and n = (t + 1)(a + 1). Take two copies of each number from 0 to n − 1, and join two different vertices if their numbers differ by a or by more than 2a. Call this graph G.
+Let a ≥ 2 be such that n = (t + 1)(a + 1) is a whole number. Take two copies of each number from 0 to n − 1, and join two different vertices if their numbers differ by a or by more than 2a. Call this graph G.
 
 **G has toughness at most t.** The numbers 0, a + 1, ..., 2a are independent. Deleting the copies of all others leaves 2(a + 1) isolated vertices, and 2n − 2(a + 1) = t · 2(a + 1).
 
-**G has toughness at least t.** Delete a set S so that k ≥ 2 components are left, and let T be the set of vertices that are left. We show (t + 1)k + |T| ≤ 2(t + 1)(a + 1) + k. Since |T| = 2n − |S|, this says that t·k ≤ |S|.
+**G has toughness at least t, if t ≥ 3.** Delete a set S so that k ≥ 2 components are left, and let T be the set of vertices that are left. We show k ≤ 2(a + 1) and 3k + |T| ≤ 8(a + 1). Then tk + |T| ≤ 2(t − 3)(a + 1) + 8(a + 1) = 2n = |S| + |T|, so tk ≤ |S|.
 
-Two numbers in different components differ by at most 2a, but not by a. So if two components use the same remainder modulo a, they use it at two numbers that differ by exactly 2a, or at the two copies of one number. In the second case both copies are single vertices, because the copies of a number have the same neighbours.
+Two numbers in different components differ by at most 2a, but not by a.
 
-A component K is within distance 2a of a vertex outside it, so it has at most 5 numbers, or 10 vertices, with the same remainder. Give K one place, (remainder, copy), if it is a single vertex, and otherwise both places of each remainder that it uses. If K has m vertices and p places, then (t + 1) + m ≤ (t + 1)p + 1: for a single vertex this is clear, and otherwise m ≤ 5p, p ≥ 2 and t + 1 ≥ 10.
+*The count.* Take k′ of the components, with vertex set T′. Sort their numbers into c classes so that two numbers in one class always differ by 0 or a. Then k′ ≤ 2c and 3k′ + |T′| ≤ 8c. To see this, give each class two places, one for each copy. A single vertex takes the place of its class and copy, and a larger component takes both places of each class that it uses. If two components use the same class, they contain the two copies of one number. These have the same neighbours, so both are single vertices and take different places. A component with m vertices and p places has 3 + m ≤ 4p: for a single vertex this is clear, and otherwise m ≤ 2p and p ≥ 2. Adding this up gives the claim.
 
-- *At most one number x such that x and x + 2a are in different components.* Treat x + 2a as if it had a remainder of its own. Then no place is given twice, and there are at most 2(a + 1). Adding up the inequalities gives the claim.
-- *Two such numbers x < x'.* Then x and x' + 2a differ by more than 2a, so they are in one component P. All other components lie between x' and x + 2a, which is less than 2a. So they never share a place. If they use r remainders, their inequalities add up to (t + 1)(k − 1) + |T ∖ P| ≤ 2(t + 1)r + (k − 1). A number in P with one of these r remainders is 2a more than the smallest or 2a less than the largest number of the other components, so there are at most 4 such vertices. For the other a − r remainders P has at most 10 vertices each. So |P| ≤ 10(a − r) + 4, and this gives the claim.
+- *No component has two numbers that are more than 2a apart.* Then no two numbers in T are. So there is at most one x such that x and x + 2a are both used. Sort by the remainder modulo a, and give x + 2a a class of its own. There are at most a + 1 classes, and the count gives both bounds.
+- *A component P has numbers x and y > x + 2a.* All other components, with vertex set R, lie between y − 2a and x + 2a, which are less than 2a apart. Sort R by the remainder modulo a. If there are c classes, then 3(k − 1) + |R| ≤ 8c and k − 1 ≤ 2c ≤ 2a. A number in P with one of these c remainders is the smallest number of R plus 2a or the largest minus 2a, so there are at most 4 such vertices. For each of the other a − c remainders P has at most 4 numbers within 2a of a fixed number in R, so at most 8 vertices. Together 3k + |T| ≤ 3 + 8c + 4 + 8(a − c) < 8(a + 1).
 
-**Many edges are needed.** Let 1 ≤ k ≤ a − 1, and let u and w = u + 2a + k be numbers. The numbers u, u + k and u + a + m for 1 ≤ m ≤ a with m ≠ k are independent, and u is the only one joined to w. Delete all vertices except the copies of these a + 1 numbers and one copy of w, and also the edge from this copy to one copy of u. This leaves 2(a + 1) components, but only t · 2(a + 1) − 1 vertices were deleted. So the toughness drops.
+**Many edges are needed.** Let 1 ≤ j ≤ a − 1, and let u and w = u + 2a + j be numbers. The numbers u, u + j and u + a + m for 1 ≤ m ≤ a with m ≠ j are independent, and u is the only one joined to w. Delete all vertices except the copies of these a + 1 numbers and one copy of w, and also the edge from this copy to one copy of u. This leaves 2(a + 1) components, but only t · 2(a + 1) − 1 vertices were deleted. So the toughness drops.
 
-**The minimal graph.** Delete edges from G as long as the toughness stays t. The result is minimally t-tough, and it still contains every edge whose deletion from G lowers the toughness, since deleting other edges as well does not raise it again. Every number has at least a − 1 neighbours at distance 2a + k on one side, since n ≥ 10(a + 1). So the minimum degree is at least a − 1. ∎
+**The minimal graph.** Delete edges from G as long as the toughness stays t. The result is minimally t-tough, and it still contains every edge whose deletion from G lowers the toughness, since deleting other edges as well does not raise it again. Since t > 3, we can choose a > d so large that n ≥ 4a + 2d. Then each number u has the d partners u + 2a + j or the d partners u − 2a − j, with 1 ≤ j ≤ d, in both copies. So the minimum degree is at least 2d. ∎
 
 ## Small graphs
 
@@ -88,7 +90,7 @@ In both cases I is independent: it contains 0 and 2a, and exactly one of m and a
 
 ## What was checked by computer
 
-- `tests/tough_family.rs` computes the toughness of G for a = 4 to 6 from all vertex sets of H up to rotation, without using the proof, and checks that every edge is needed. The case a = 7 was run once with a separate program (5.4 · 10¹⁰ sets), and gave 33/8. So the graph with 82 vertices and ratio 6.79 does not depend on the proof.
+- `tests/tough_family.rs` computes the toughness of G for a = 4 to 6 from all vertex sets of H up to rotation, without using the proof, and checks that every edge is needed. The case a = 7 has 5.4 · 10¹⁰ sets and takes some minutes on 12 threads (`cargo test --release --test tough_family -- --ignored graph_with_82_vertices`). It gives 33/8. So the graph with 82 vertices and ratio 6.79 does not depend on the proof.
 - For a = 3 the toughness is 22/7, less than the formula. The theorem does not hold there.
 - Step 3 was checked on every edge of G for a = 6 to 20, by deleting the edge and counting components.
 

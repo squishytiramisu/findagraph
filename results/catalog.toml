@@ -318,13 +318,14 @@ keywords = "Berge Fulkerson conjecture, Fan Raspaud conjecture, five cycle doubl
 [[result]]
 id = "T24"
 title = "Minimally tough graphs can have any minimum degree"
-statement = "For every whole number t ≥ 9 and every d there is a minimally t-tough graph with minimum degree at least d. So no constant times the toughness bounds the minimum degree of minimally tough graphs."
-about = "The toughness of a graph is the smallest ratio of the number of deleted vertices to the number of components that are left, if at least two are left. A graph is minimally t-tough if its toughness is t and deleting any edge makes it smaller. Hasanvand conjectured in 2025 that no constant works."
+statement = "For every rational number t > 3 and every d there is a minimally t-tough graph with minimum degree at least d. So no constant times the toughness bounds the minimum degree of minimally tough graphs."
+about = "The toughness of a graph is the smallest ratio of the number of deleted vertices to the number of components that are left, if at least two are left. A graph is minimally t-tough if its toughness is t and deleting any edge makes it smaller. Hasanvand conjectured in 2025 that no constant works, and asked whether the minimum degree is bounded for fixed t. It is not for t > 3."
 status = "lean"
 origin = "new"
 evidence = "Proved in Lean 4 with Mathlib. A search of the literature found the conjecture but no earlier proof."
 lean = ["exists_minimallyTough_degree_ge", "no_constant_bounds_minDegree"]
 docs = ["docs/minimally-tough-graphs.md", "research/counterexample-hunt.md"]
+files = ["paper/minimally-tough-graphs.tex"]
 parameters = [58]
 keywords = "toughness, minimally tough graph, minimum degree, Kriesell conjecture, Hasanvand conjecture, critical edge, independence number"
 
@@ -335,7 +336,7 @@ statement = "For a ≥ 7, a graph with 12a − 2 vertices, all of degree 4a, is 
 about = "The graph doubles every vertex of a circulant graph. For a = 7 it has 82 vertices, degree 28 and toughness 33/8, so the degree is 6.79 times the toughness. The best factor known before was 6."
 status = "paper"
 origin = "new"
-evidence = "A proof in words, which is not refereed. In one step a program covers a = 7 to 15. For a = 7 the toughness was also computed from all vertex sets, without the proof."
+evidence = "A proof in words, which is not refereed. In one step a program covers a = 7 to 15. For a = 4 to 7 the toughness was also computed from all vertex sets, without the proof."
 docs = ["docs/minimally-tough-graphs.md"]
 files = ["tests/tough_family.rs"]
 parameters = [58]

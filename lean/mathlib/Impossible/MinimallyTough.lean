@@ -22,23 +22,27 @@ The toughness of a graph is the minimum of `|S| / ω(G - S)` over the vertex set
 leaves `ω(G - S) ≥ 2` components. A graph is minimally `t`-tough if its toughness is `t` and deleting
 any edge makes it smaller. Hasanvand conjectured that no constant times `t` bounds the minimum degree
 of these graphs (arXiv 2505.08131, Conjecture 4.1). `no_constant_bounds_minDegree` proves this.
-`exists_minimallyTough_degree_ge` says more: for every whole number `t ≥ 9`, minimally `t`-tough
-graphs can have any minimum degree.
+`exists_minimallyTough_degree_ge` says more: for every rational number `t > 3`, minimally `t`-tough
+graphs can have any minimum degree. This also answers Problem 4.2 there for these `t`.
 
 The graph. Take two copies of each number below `n = (t + 1)(a + 1)`, and join two different ones if
 the numbers differ by `a` or by more than `2a`. It need not be minimally tough. But its toughness is
 `t`, so some subgraph on the same vertices is minimally `t`-tough, and it contains every edge whose
-deletion lowers the toughness. Every vertex has at least `a - 1` of them.
+deletion lowers the toughness. Every vertex has many of them if `a` is large.
 
 The toughness is at most `t`: the numbers `0, a + 1, ..., 2a` are independent, and deleting all other
 vertices leaves `2(a + 1)` components. `count_parts` shows that it is not smaller. Suppose that at
-least two parts are left. Numbers in different parts differ by at most `2a`, but not by `a`. So parts
-that use the same remainder modulo `a` use it at two numbers that differ by `2a`. Also a part has at
-most 10 vertices with the same remainder. If only one pair of numbers in different parts differs by
-`2a`, then counting two places for each remainder and two more gives the bound. If there are two such
-pairs, one part contains two numbers that are more than `2a` apart, and all others lie between them.
-These use each remainder once, and the large part has at most 4 vertices with a remainder that they
-use.
+least two parts are left. Numbers in different parts differ by at most `2a`, but not by `a`.
+
+If no part has two numbers that are more than `2a` apart, then no two of all numbers are. So at most
+one number `x` is left together with `x + 2a`. Sort the numbers by their remainder modulo `a`, and put
+`x + 2a` in a class of its own. Two numbers in a class then differ by `0` or `a`, so different parts
+share a class only if they are the two copies of one number. Counting two places for each of the
+`a + 1` classes gives the bound.
+
+If a part has two numbers that are more than `2a` apart, then all others lie between them, in less
+than `2a`. The same count works for them. The large part has at most 4 vertices with a remainder that
+the others use, and at most 8 with any other remainder.
 
 An edge between `u` and `u + 2a + k` with `1 ≤ k < a` is needed, because `u`, `u + k` and `u + a + m`
 for the other `m` from `1` to `a` are independent, and `u` is the only one joined to `u + 2a + k`.
@@ -123,14 +127,18 @@ section Count
 
 variable {a n N : ℕ} {ι : Type*} [DecidableEq ι] {κ : Fin n × Bool → ι}
 
-/-- At most 5 numbers that are close to `z` have the same remainder. -/
+/-- At most 4 numbers that are close to `z` have the same remainder, if it is not that of `z`. -/
 theorem card_fiber (z : ℕ) (F : Finset (Fin n × Bool)) (r : ℕ)
     (near : ∀ p ∈ F, z ≤ p.1 + 2 * a ∧ (p.1 : ℕ) ≤ z + 2 * a) (hr : ∀ p ∈ F, (p.1 : ℕ) % a = r)
-    (ha : 0 < a) : F.card ≤ 10 := by
-  have : F.card ≤ (range 5 ×ˢ (univ : Finset Bool)).card := by
+    (ha : 0 < a) (hz : z % a ≠ r) : F.card ≤ 8 := by
+  have : F.card ≤ (range 4 ×ˢ (univ : Finset Bool)).card := by
     apply card_le_card_of_injOn fun p => (((p.1 : ℕ) + 2 * a - z) / a, p.2)
     · intro p hp
       have := near p hp
+      have hne : (p.1 : ℕ) ≠ z + 2 * a := by
+        intro e
+        apply hz
+        rw [← hr p hp, e, Nat.add_mul_mod_self_right]
       simp only [coe_product, coe_range, coe_univ, Set.mem_prod, Set.mem_Iio, Set.mem_univ, and_true]
       rw [Nat.div_lt_iff_lt_mul ha]; omega
     · intro p hp q hq h
@@ -148,6 +156,29 @@ theorem card_fiber (z : ℕ) (F : Finset (Fin n × Bool)) (r : ℕ)
       rw [h.1, h2, Nat.div_add_mod] at h3
       exact Prod.ext (Fin.ext (by omega)) h.2
   simpa using this
+
+/-- Numbers that pairwise differ by `0` or `a` are at most two. -/
+theorem card_pair (F : Finset (Fin n × Bool))
+    (h : ∀ p ∈ F, ∀ q ∈ F, (p.1 : ℕ) = q.1 ∨ (p.1 : ℕ) + a = q.1 ∨ (q.1 : ℕ) + a = p.1) :
+    F.card ≤ 4 := by
+  rcases F.eq_empty_or_nonempty with rfl | hF
+  · simp
+  obtain ⟨lo, hlo, hlo'⟩ := exists_min_image F (fun r => (r.1 : ℕ)) hF
+  have : F.card ≤ (({(lo.1 : ℕ), (lo.1 : ℕ) + a} : Finset ℕ) ×ˢ (univ : Finset Bool)).card := by
+    apply card_le_card_of_injOn fun r => ((r.1 : ℕ), r.2)
+    · intro r hr
+      have h1 := h r hr lo hlo
+      have h2 := hlo' r hr
+      simp only [coe_product, coe_univ, Set.mem_prod, Set.mem_univ, and_true, mem_coe, mem_insert,
+        mem_singleton]
+      omega
+    · intro r _ s _ e
+      simp only [Prod.mk.injEq] at e
+      exact Prod.ext (Fin.ext e.1) e.2
+  refine this.trans ?_
+  rw [card_product, card_univ, Fintype.card_bool]
+  have := card_le_two (a := (lo.1 : ℕ)) (b := (lo.1 : ℕ) + a)
+  omega
 
 /-- What is used of the components: joined vertices have the same one, and a vertex that is not
 alone has a neighbour. -/
@@ -169,11 +200,10 @@ theorem Parts.alone {T : Finset (Fin n × Bool)} (h : Parts a T κ) {p q s} (hp 
   rw [hv] at hr2
   exact h.apart hq hr (by rw [hr1]; exact hne.symm) hr2
 
-/-- The count if no remainder, or class `ρ`, is used by two parts at different numbers. -/
-theorem count_of_classes (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h : Parts a T κ)
-    (ρ : ℕ → ℕ) (hρ : ∀ x y, ρ x = ρ y → x % a = y % a)
-    (hclass : ∀ p ∈ T, ∀ q ∈ T, κ p ≠ κ q → ρ p.1 = ρ q.1 → (p.1 : ℕ) = q.1)
-    (near : ∀ p ∈ T, ∃ z : ℕ, ∀ q ∈ T, κ q = κ p → z ≤ q.1 + 2 * a ∧ (q.1 : ℕ) ≤ z + 2 * a) :
+/-- The count if two numbers of the same class `ρ` always differ by `0` or `a`. -/
+theorem count_of_classes (hN : 4 ≤ N) {T : Finset (Fin n × Bool)} (h : Parts a T κ) (ρ : ℕ → ℕ)
+    (hρ : ∀ p ∈ T, ∀ q ∈ T, ρ p.1 = ρ q.1 →
+      (p.1 : ℕ) = q.1 ∨ (p.1 : ℕ) + a = q.1 ∨ (q.1 : ℕ) + a = p.1) :
     N * (T.image κ).card + T.card ≤ 2 * N * (T.image fun p => ρ p.1).card + (T.image κ).card := by
   classical
   let part (c : ι) := T.filter fun p => κ p = c
@@ -197,17 +227,13 @@ theorem count_of_classes (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool
     split_ifs with h1
     · obtain ⟨q, hq⟩ := card_eq_one.1 h1
       simp [hq]
-    · obtain ⟨z, hz⟩ := near p hp
-      have hm : (part (κ p)).card ≤ 10 * ((part (κ p)).image fun p => ρ p.1).card := by
+    · have hm : (part (κ p)).card ≤ 4 * ((part (κ p)).image fun p => ρ p.1).card := by
         apply card_le_mul_card_image
-        intro r hr
-        obtain ⟨q, -, rfl⟩ := mem_image.1 hr
-        refine card_fiber (a := a) z _ ((q.1 : ℕ) % a) ?_ ?_ ha
-        · intro s hs
-          have := (mem_filter.1 (mem_filter.1 hs).1)
-          exact hz s this.1 this.2
-        · intro s hs
-          exact hρ _ _ (mem_filter.1 hs).2
+        intro r _
+        refine card_pair (a := a) _ ?_
+        intro s hs s' hs'
+        exact hρ s (mem_filter.1 (mem_filter.1 hs).1).1 s' (mem_filter.1 (mem_filter.1 hs').1).1
+          ((mem_filter.1 hs).2.trans (mem_filter.1 hs').2.symm)
       have hpos : 0 < ((part (κ p)).image fun p => ρ p.1).card := card_pos.2 ⟨_, mem_image_of_mem _ hpp⟩
       rw [card_product, card_univ, Fintype.card_bool]
       generalize ((part (κ p)).image fun p => ρ p.1).card = m at *
@@ -218,7 +244,10 @@ theorem count_of_classes (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool
     intro s hs hs'
     obtain ⟨p, hp, rfl, hps, hp1⟩ := mem_slots c s hs
     obtain ⟨q, hq, rfl, hqs, hq1⟩ := mem_slots d s hs'
-    have hv := hclass p hp q hq hcd (hps.trans hqs.symm)
+    have hv : (p.1 : ℕ) = q.1 := by
+      have h1 := hρ p hp q hq (hps.trans hqs.symm)
+      have h2 := h.apart hp hq hcd
+      unfold Joined at h2; omega
     have c1 : ∀ u v, u ∈ T → v ∈ T → κ u ≠ κ v → (u.1 : ℕ) = v.1 → (part (κ u)).card = 1 := by
       intro u v hu hv huv e
       refine card_eq_one.2 ⟨u, ?_⟩
@@ -243,7 +272,7 @@ theorem count_of_classes (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool
   nlinarith [Nat.mul_le_mul_left N total]
 
 /-- The main inequality. -/
-theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h : Parts a T κ)
+theorem count_parts (hN : 4 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h : Parts a T κ)
     (two : 2 ≤ (T.image κ).card) :
     N * (T.image κ).card + T.card ≤ 2 * N * (a + 1) + (T.image κ).card := by
   classical
@@ -251,19 +280,37 @@ theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h
     intro p hp q hq hne
     have := h.apart hp hq hne
     unfold Joined at this; omega
-  have near : ∀ p ∈ T, ∃ z : ℕ, ∀ q ∈ T, κ q = κ p → z ≤ q.1 + 2 * a ∧ (q.1 : ℕ) ≤ z + 2 * a := by
-    intro p hp
-    obtain ⟨c, hc, hne⟩ := exists_mem_ne (by omega : 1 < (T.image κ).card) (κ p)
-    obtain ⟨z, hz, rfl⟩ := mem_image.1 hc
-    exact ⟨z.1, fun q hq e => ⟨apart z hz q hq (by rw [e]; exact hne),
-      apart q hq z hz (by rw [e]; exact hne.symm)⟩⟩
-  let D (y : ℕ) : Prop := ∃ p ∈ T, ∃ q ∈ T, (p.1 : ℕ) = y ∧ (q.1 : ℕ) = y + 2 * a ∧ κ p ≠ κ q
-  by_cases hD : ∃ x, ∀ y, D y → y = x
-  · -- At most one pair at distance `2a`: give its upper end a class of its own.
-    obtain ⟨x, hx⟩ := hD
+  by_cases far : ∃ p ∈ T, ∃ q ∈ T, κ p = κ q ∧ (p.1 : ℕ) + 2 * a < q.1
+  swap
+  · -- At most one number `x` is used together with `x + 2a`. Give `x + 2a` a class of its own.
+    push Not at far
+    have close : ∀ p ∈ T, ∀ q ∈ T, (q.1 : ℕ) ≤ p.1 + 2 * a := by
+      intro p hp q hq
+      by_cases e : κ p = κ q
+      · exact far p hp q hq e
+      · exact apart q hq p hp (Ne.symm e)
+    obtain ⟨x, hx⟩ : ∃ x, ∀ p ∈ T, ∀ q ∈ T, (q.1 : ℕ) = p.1 + 2 * a → (p.1 : ℕ) = x := by
+      by_cases hD : ∃ p ∈ T, ∃ q ∈ T, (q.1 : ℕ) = p.1 + 2 * a
+      · obtain ⟨p, hp, q, hq, e⟩ := hD
+        refine ⟨p.1, fun p' hp' q' hq' e' => ?_⟩
+        have h1 := close p hp q' hq'
+        have h2 := close p' hp' q hq
+        omega
+      · push Not at hD
+        exact ⟨0, fun p hp q hq e => absurd e (hD p hp q hq)⟩
     let ρ (y : ℕ) := if y = x + 2 * a then a else y % a
     have lt : ∀ y, y % a < a := fun y => Nat.mod_lt _ ha
-    have hc := count_of_classes hN ha h ρ ?_ ?_ near
+    have diff : ∀ p ∈ T, ∀ q ∈ T, (p.1 : ℕ) % a = q.1 % a → (p.1 : ℕ) ≤ q.1 →
+        (p.1 : ℕ) = q.1 ∨ (p.1 : ℕ) + a = q.1 ∨ (q.1 : ℕ) = p.1 + 2 * a := by
+      intro p hp q hq e hle
+      obtain ⟨k, hk⟩ := (Nat.modEq_iff_dvd' hle).1 e
+      have hc := close p hp q hq
+      have hk3 : k < 3 := by
+        by_contra hk3
+        have := Nat.mul_le_mul_left a (not_lt.1 hk3)
+        omega
+      interval_cases k <;> omega
+    have hc := count_of_classes hN h ρ ?_
     · have : (T.image fun p => ρ p.1).card ≤ a + 1 := by
         rw [← card_range (a + 1)]
         apply card_le_card
@@ -272,16 +319,7 @@ theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h
         have := lt p.1
         simp only [ρ, mem_range]; split_ifs <;> omega
       nlinarith [Nat.mul_le_mul_left (2 * N) this]
-    · intro y z hyz
-      have h1 := lt y
-      have h2 := lt z
-      simp only [ρ] at hyz
-      split_ifs at hyz with h3 h4 h4
-      · rw [h3, h4]
-      · omega
-      · omega
-      · exact hyz
-    · intro p hp q hq hne hpq
+    · intro p hp q hq hpq
       have h1 := lt p.1
       have h2 := lt q.1
       simp only [ρ] at hpq
@@ -289,26 +327,26 @@ theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h
       · omega
       · omega
       · omega
-      · rcases mod_cases hpq (h.apart hp hq hne) with e | e | e
-        · exact e
-        · exact absurd (hx p.1 ⟨p, hp, q, hq, rfl, e.symm, hne⟩) (by omega)
-        · exact absurd (hx q.1 ⟨q, hq, p, hp, rfl, e.symm, hne.symm⟩) (by omega)
-  · -- Two such pairs: one part reaches around all others, which are close together.
-    push Not at hD
-    obtain ⟨x₁, hx₁, -⟩ := hD 0
-    obtain ⟨x₂, hx₂, hne⟩ := hD x₁
-    obtain ⟨x, x', hlt, ⟨p, hp, q, hq, hpx, hqx, hpq⟩, ⟨p', hp', q', hq', hpx', hqx', hpq'⟩⟩ :
-        ∃ x x', x < x' ∧ D x ∧ D x' := by
-      rcases lt_or_gt_of_ne hne with h | h
-      · exact ⟨_, _, h, hx₂, hx₁⟩
-      · exact ⟨_, _, h, hx₁, hx₂⟩
+      · rcases le_total (p.1 : ℕ) q.1 with hle | hle
+        · rcases diff p hp q hq hpq hle with e | e | e
+          · omega
+          · omega
+          · have := hx p hp q hq e; omega
+        · rcases diff q hq p hp hpq.symm hle with e | e | e
+          · omega
+          · omega
+          · have := hx q hq p hp e; omega
+  · -- One part reaches around all others, which are close together.
+    obtain ⟨p, hp, q', hq', hP, hlt⟩ := far
     have hpne : p ≠ q' := by rintro rfl; omega
-    have hP : κ p = κ q' := h.same p hp q' hq' (by unfold Joined; omega) hpne
+    obtain ⟨c, hc, hcne⟩ := exists_mem_ne (by omega : 1 < (T.image κ).card) (κ p)
+    obtain ⟨q, hq, rfl⟩ := mem_image.1 hc
+    have hpq : κ p ≠ κ q := hcne.symm
     let R := T.filter fun r => κ r ≠ κ p
     let P := T.filter fun r => κ r = κ p
     have memR : ∀ r, r ∈ R ↔ r ∈ T ∧ κ r ≠ κ p := fun r => mem_filter
     have memP : ∀ r, r ∈ P ↔ r ∈ T ∧ κ r = κ p := fun r => mem_filter
-    have hR : ∀ r ∈ R, x' ≤ (r.1 : ℕ) ∧ (r.1 : ℕ) ≤ x + 2 * a := by
+    have hR : ∀ r ∈ R, (q'.1 : ℕ) ≤ r.1 + 2 * a ∧ (r.1 : ℕ) ≤ p.1 + 2 * a := by
       intro r hr
       obtain ⟨hr, hr'⟩ := (memR r).1 hr
       have h1 := apart r hr p hp hr'
@@ -321,14 +359,23 @@ theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h
       · intro u hu v hv e e'
         obtain ⟨r, hr, hr1, hr2⟩ := h.other u ((memR u).1 hu).1 v ((memR v).1 hv).1 e e'
         exact ⟨r, (memR r).2 ⟨hr, by rw [hr1]; exact ((memR u).1 hu).2⟩, hr1, hr2⟩
-    have hcR := count_of_classes hN ha hRP (· % a) (fun _ _ h => h) (by
-      intro u hu v hv huv e
+    have hcR := count_of_classes hN hRP (· % a) (by
+      intro u hu v hv e
       have h1 := hR u hu
       have h2 := hR v hv
-      rcases mod_cases e (hRP.apart hu hv huv) with e | e | e <;> omega) (by
-      intro u hu
-      obtain ⟨z, hz⟩ := near u ((memR u).1 hu).1
-      exact ⟨z, fun v hv => hz v ((memR v).1 hv).1⟩)
+      rcases le_total (u.1 : ℕ) v.1 with hle | hle
+      · obtain ⟨k, hk⟩ := (Nat.modEq_iff_dvd' hle).1 e
+        have hk2 : k < 2 := by
+          by_contra hk2
+          have := Nat.mul_le_mul_left a (not_lt.1 hk2)
+          omega
+        interval_cases k <;> omega
+      · obtain ⟨k, hk⟩ := (Nat.modEq_iff_dvd' hle).1 e.symm
+        have hk2 : k < 2 := by
+          by_contra hk2
+          have := Nat.mul_le_mul_left a (not_lt.1 hk2)
+          omega
+        interval_cases k <;> omega)
     have hqR : q ∈ R := (memR q).2 ⟨hq, hpq.symm⟩
     obtain ⟨lo, hlo, hlo'⟩ := exists_min_image R (fun r => (r.1 : ℕ)) ⟨q, hqR⟩
     obtain ⟨hi, hhi, hhi'⟩ := exists_max_image R (fun r => (r.1 : ℕ)) ⟨q, hqR⟩
@@ -369,12 +416,15 @@ theorem count_parts (hN : 10 ≤ N) (ha : 0 < a) {T : Finset (Fin n × Bool)} (h
       rw [card_product, card_univ, Fintype.card_bool]
       have := card_le_two (a := (lo.1 : ℕ) + 2 * a) (b := (hi.1 : ℕ) - 2 * a)
       omega
-    have hP2 : (P.filter fun r => ¬ (r.1 : ℕ) % a ∈ C).card ≤ 10 * (range a \ C).card := by
+    have hP2 : (P.filter fun r => ¬ (r.1 : ℕ) % a ∈ C).card ≤ 8 * (range a \ C).card := by
       apply card_le_mul_card_image_of_maps_to (f := fun r => (r.1 : ℕ) % a)
       · intro r hr
         exact mem_sdiff.2 ⟨mem_range.2 (Nat.mod_lt _ ha), (mem_filter.1 hr).2⟩
-      · intro c _
-        refine card_fiber (a := a) (q.1 : ℕ) _ c ?_ (fun r hr => (mem_filter.1 hr).2) ha
+      · intro c hc
+        refine card_fiber (a := a) (q.1 : ℕ) _ c ?_ (fun r hr => (mem_filter.1 hr).2) ha ?_
+        swap
+        · rintro rfl
+          exact (mem_sdiff.1 hc).2 (mem_image_of_mem _ hqR)
         intro r hr
         obtain ⟨hr, hrP⟩ := (memP r).1 (mem_filter.1 (mem_filter.1 hr).1).1
         exact ⟨apart q hq r hr (by rw [hrP]; exact hpq.symm), apart r hr q hq (by rw [hrP]; exact hpq)⟩
@@ -452,12 +502,12 @@ theorem picks_apart {a n u k : ℕ} (hk : k < a) {p q} (hp : p ∈ picks a n u k
   rw [e, e']
   exact pick_apart hk hm hm'
 
-theorem isTough_toughGraph {a t : ℕ} (ha : 0 < a) (ht : 9 ≤ t) :
-    IsTough (toughGraph a ((t + 1) * (a + 1))) t := by
+theorem isTough_toughGraph {a n : ℕ} {t : ℝ} (ha : 0 < a) (ht : 3 ≤ t)
+    (hn : (n : ℝ) = (t + 1) * (a + 1)) : IsTough (toughGraph a n) t := by
   classical
   intro S two
-  set G := toughGraph a ((t + 1) * (a + 1)) with hG
-  let κ : Fin ((t + 1) * (a + 1)) × Bool → Option (G.induce {v | v ∉ S}).ConnectedComponent :=
+  set G := toughGraph a n with hG
+  let κ : Fin n × Bool → Option (G.induce {v | v ∉ S}).ConnectedComponent :=
     fun v => if h : v ∉ S then some ((G.induce {v | v ∉ S}).connectedComponentMk ⟨v, h⟩) else none
   have hκ : ∀ v (h : v ∉ S), κ v = some ((G.induce {v | v ∉ S}).connectedComponentMk ⟨v, h⟩) :=
     fun v h => dite_eq_left h
@@ -489,11 +539,25 @@ theorem isTough_toughGraph {a t : ℕ} (ha : 0 < a) (ht : 9 ≤ t) :
       simpa using h
     have := Nat.card_le_card_of_injective _ this
     rwa [Nat.card_eq_fintype_card (α := (Sᶜ.image κ : Finset _)), Fintype.card_coe] at this
-  have hc := count_parts (N := t + 1) (by omega) ha parts (two.trans hle)
+  set K := (Sᶜ.image κ).card with hK
+  have h4 := count_parts (N := 4) le_rfl ha parts (two.trans hle)
+  have hK' : K ≤ 2 * (a + 1) := by
+    have h5 := count_parts (N := K + 4) (by omega) ha parts (two.trans hle)
+    rw [← hK] at h5
+    by_contra hlt
+    have := Nat.mul_le_mul_left (K + 4) (not_le.1 hlt)
+    have e : (K + 4) * (2 * (a + 1)).succ = 2 * (K + 4) * (a + 1) + (K + 4) := by
+      rw [Nat.succ_eq_add_one]; ring
+    omega
+  rw [← hK] at h4
   have hS := card_compl_add_card S
   rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_bool] at hS
-  have : t * compCount G S ≤ S.card := by nlinarith [Nat.mul_le_mul_left t hle]
-  exact_mod_cast this
+  have h4' : 4 * (K : ℝ) + (Sᶜ.card : ℝ) ≤ 2 * 4 * (a + 1) + K := by exact_mod_cast h4
+  have hK'' : (K : ℝ) ≤ 2 * (a + 1) := by exact_mod_cast hK'
+  have hS' : (Sᶜ.card : ℝ) + S.card = n * 2 := by exact_mod_cast hS
+  have hle' : (compCount G S : ℝ) ≤ K := by exact_mod_cast hle
+  nlinarith [mul_nonneg (sub_nonneg.2 ht) (sub_nonneg.2 hK''),
+    mul_le_mul_of_nonneg_left hle' (by linarith : (0 : ℝ) ≤ t)]
 
 /-- Deleting all vertices but an independent set gives the ratio `t`. -/
 theorem le_compCount_picks {a n u k : ℕ} (hk : k < a) (hu : u + 2 * a < n)
@@ -507,20 +571,21 @@ theorem le_compCount_picks {a n u k : ℕ} (hk : k < a) (hu : u + 2 * a < n)
   exact absurd (hG h).2 (picks_apart hk hp hq)
 
 /-- Edges between numbers at distance `2a + k` with `1 ≤ k < a` are needed. -/
-theorem adj_of_isTough {a t u k : ℕ} (hk : k < a) (hk0 : 0 < k)
-    {G : SimpleGraph (Fin ((t + 1) * (a + 1)) × Bool)} (hG : G ≤ toughGraph a _) (tough : IsTough G t)
-    (p q : Fin ((t + 1) * (a + 1)) × Bool) (hp : (p.1 : ℕ) = u) (hq : (q.1 : ℕ) = u + 2 * a + k) :
+theorem adj_of_isTough {a n u k : ℕ} {t : ℝ} (hk : k < a) (hk0 : 0 < k) (ht : 0 ≤ t)
+    (hn : (n : ℝ) = (t + 1) * (a + 1))
+    {G : SimpleGraph (Fin n × Bool)} (hG : G ≤ toughGraph a n) (tough : IsTough G t)
+    (p q : Fin n × Bool) (hp : (p.1 : ℕ) = u) (hq : (q.1 : ℕ) = u + 2 * a + k) :
     G.Adj p q := by
   classical
   by_contra hpq
-  have hu : u + 2 * a < (t + 1) * (a + 1) := by have := q.1.2; omega
-  set I := picks a ((t + 1) * (a + 1)) u k with hI
+  have hu : u + 2 * a < n := by have := q.1.2; omega
+  set I := picks a n u k with hI
   have hqI : q ∉ I := by
     intro h
     obtain ⟨m, hm, e⟩ := (mem_filter.1 h).2
     have := pick_le (u := u) hk hm
     omega
-  let φ (v : Fin ((t + 1) * (a + 1)) × Bool) := if v = q then (p.1, !p.2) else v
+  let φ (v : Fin n × Bool) := if v = q then (p.1, !p.2) else v
   -- The only neighbour of `q` that is left is the other copy of `p`.
   have only : ∀ v ∈ I, G.Adj q v → v = (p.1, !p.2) := by
     intro v hv h
@@ -563,35 +628,59 @@ theorem adj_of_isTough {a t u k : ℕ} (hk : k < a) (hk0 : 0 < k)
   have h2 := card_compl_add_card (insert q I)
   rw [card_insert_of_notMem hqI, card_picks hk hu, Fintype.card_prod, Fintype.card_fin,
     Fintype.card_bool] at h2
-  have h3 : t * compCount G (insert q I)ᶜ ≤ (insert q I)ᶜ.card := by exact_mod_cast h1
-  nlinarith [Nat.mul_le_mul_left t hcard]
+  have h2' : ((insert q I)ᶜ.card : ℝ) + (2 * (a + 1) + 1) = n * 2 := by exact_mod_cast h2
+  have hcard' : 2 * ((a : ℝ) + 1) ≤ compCount G (insert q I)ᶜ := by exact_mod_cast hcard
+  nlinarith [mul_le_mul_of_nonneg_left hcard' ht]
 
-/-- **Minimally `t`-tough graphs can have any minimum degree**, for every whole number `t ≥ 9`. -/
-theorem exists_minimallyTough_degree_ge (t : ℕ) (ht : 9 ≤ t) (d : ℕ) :
+/-- **Minimally `t`-tough graphs can have any minimum degree**, for every rational number `t > 3`.
+The toughness of a graph is always rational. -/
+theorem exists_minimallyTough_degree_ge (t : ℚ) (ht : 3 < t) (d : ℕ) :
     ∃ (V : Type) (_ : Fintype V) (G : SimpleGraph V) (_ : DecidableRel G.Adj),
       Nonempty V ∧ IsMinimallyTough G t ∧ ∀ v, d ≤ G.degree v := by
   classical
-  let a := d + 1
-  let n := (t + 1) * (a + 1)
-  have hn : 10 * (a + 1) ≤ n := Nat.mul_le_mul_right _ (by omega)
+  obtain ⟨b, hb, c, hc, e⟩ : ∃ b : ℕ, 0 < b ∧ ∃ c : ℕ, 3 * b < c ∧ (t : ℝ) * b = c := by
+    have hpos : 0 < t := by linarith
+    have hnum : ((t.num.toNat : ℕ) : ℤ) = t.num := Int.toNat_of_nonneg (Rat.num_pos.2 hpos).le
+    have hq : t * t.den = (t.num.toNat : ℕ) := by
+      rw [Rat.mul_den_eq_num]; exact_mod_cast hnum.symm
+    have hden : (0 : ℚ) < t.den := by exact_mod_cast t.den_pos
+    refine ⟨t.den, t.den_pos, t.num.toNat, ?_, by exact_mod_cast hq⟩
+    have : (3 : ℚ) * t.den < (t.num.toNat : ℕ) := by rw [← hq]; nlinarith
+    exact_mod_cast this
+  let M := 2 * d + 2
+  obtain ⟨a, haM⟩ : ∃ a, a + 1 = b * M := ⟨b * M - 1, by
+    have : 0 < b * M := Nat.mul_pos hb (by omega)
+    omega⟩
+  let n := (c + b) * M
+  have had : d < a := by
+    have : 1 * M ≤ b * M := Nat.mul_le_mul_right _ hb
+    omega
+  have hn4 : 4 * a + 2 * d + 1 ≤ n := by
+    have : (4 * b + 1) * M ≤ (c + b) * M := Nat.mul_le_mul_right _ (by omega)
+    have e' : (4 * b + 1) * M = 4 * (b * M) + M := by ring
+    change _ ≤ (c + b) * M
+    omega
+  have hn : (n : ℝ) = ((t : ℝ) + 1) * (a + 1) := by
+    have h1 : ((a : ℝ) + 1) = b * M := by exact_mod_cast haM
+    rw [h1]
+    simp only [n]
+    push_cast
+    rw [← e]; ring
+  have ht' : (3 : ℝ) < t := by exact_mod_cast ht
   obtain ⟨G, hG, tough, min⟩ := exists_minimal_le_of_wellFoundedLT
     (fun G : SimpleGraph (Fin n × Bool) => IsTough G t) (toughGraph a n)
-    (isTough_toughGraph (by omega) ht)
+    (isTough_toughGraph (by omega) ht'.le hn)
   refine ⟨Fin n × Bool, inferInstance, G, inferInstance, ⟨(⟨0, by omega⟩, true)⟩, ⟨⟨tough, ?_⟩, ?_⟩, ?_⟩
-  · refine ⟨(picks a n 0 0)ᶜ, ?_, ?_⟩
-    · have := le_compCount_picks (u := 0) (k := 0) (by omega : 0 < a) (by omega : 0 + 2 * a < n) hG
-      omega
-    · have h1 := le_compCount_picks (u := 0) (k := 0) (by omega : 0 < a) (by omega : 0 + 2 * a < n) hG
-      have h2 := tough (picks a n 0 0)ᶜ (by omega)
-      have h3 := card_compl_add_card (picks a n 0 0)
-      rw [card_picks (by omega) (by omega), Fintype.card_prod, Fintype.card_fin,
-        Fintype.card_bool] at h3
-      refine le_antisymm h2 ?_
-      have h4 : (picks a n 0 0)ᶜ.card = t * (2 * (a + 1)) := by
-        have : n * 2 = t * (2 * (a + 1)) + 2 * (a + 1) := by simp only [n]; ring
-        omega
-      rw [h4]
-      exact_mod_cast Nat.mul_le_mul_left t h1
+  · have h1 := le_compCount_picks (u := 0) (k := 0) (by omega : 0 < a) (by omega : 0 + 2 * a < n) hG
+    refine ⟨(picks a n 0 0)ᶜ, by omega, ?_⟩
+    have h2 := tough (picks a n 0 0)ᶜ (by omega)
+    have h3 := card_compl_add_card (picks a n 0 0)
+    rw [card_picks (by omega) (by omega), Fintype.card_prod, Fintype.card_fin,
+      Fintype.card_bool] at h3
+    have h3' : ((picks a n 0 0)ᶜ.card : ℝ) + 2 * (a + 1) = n * 2 := by exact_mod_cast h3
+    have h1' : 2 * ((a : ℝ) + 1) ≤ compCount G (picks a n 0 0)ᶜ := by exact_mod_cast h1
+    refine le_antisymm h2 ?_
+    nlinarith [mul_le_mul_of_nonneg_left h1' (by linarith : (0 : ℝ) ≤ t)]
   · intro e he h
     have := min h (SimpleGraph.deleteEdges_le _)
     induction e using Sym2.ind with
@@ -609,14 +698,15 @@ theorem exists_minimallyTough_degree_ge (t : ℕ) (ht : 9 ≤ t) (d : ℕ) :
             obtain ⟨i, _, rfl⟩ := mem_image.1 hx
             simpa using hadj i
     have hv := v.1.2
-    by_cases hv' : (v.1 : ℕ) + 3 * a < n
+    by_cases hv' : (v.1 : ℕ) + 2 * a + d < n
     · refine deg (fun i => (⟨v.1 + 2 * a + (i + 1), by omega⟩, true)) ?_ fun i =>
-        adj_of_isTough (k := i + 1) (by omega) (by omega) hG tough _ _ rfl rfl
+        adj_of_isTough (k := i + 1) (by omega) (by omega) (by linarith) hn hG tough _ _ rfl rfl
       intro i j h
       simp only [Prod.mk.injEq, Fin.mk.injEq] at h
       exact Fin.ext (by omega)
     · refine deg (fun i => (⟨v.1 - 2 * a - (i + 1), by omega⟩, true)) ?_ fun i =>
-        (adj_of_isTough (u := v.1 - 2 * a - (i + 1)) (k := i + 1) (by omega) (by omega) hG tough _ _
+        (adj_of_isTough (u := v.1 - 2 * a - (i + 1)) (k := i + 1) (by omega) (by omega)
+          (by linarith) hn hG tough _ _
           rfl (by omega)).symm
       intro i j h
       simp only [Prod.mk.injEq, Fin.mk.injEq] at h
@@ -627,9 +717,9 @@ bounds the minimum degree of minimally tough graphs. -/
 theorem no_constant_bounds_minDegree (c : ℝ) :
     ∃ (V : Type) (_ : Fintype V) (G : SimpleGraph V) (_ : DecidableRel G.Adj) (t : ℝ),
       0 < t ∧ IsMinimallyTough G t ∧ c * t ≤ G.minDegree := by
-  obtain ⟨d, hd⟩ := exists_nat_ge (c * 9)
-  obtain ⟨V, _, G, _, _, hG, hdeg⟩ := exists_minimallyTough_degree_ge 9 le_rfl d
-  refine ⟨V, inferInstance, G, inferInstance, 9, by norm_num, by exact_mod_cast hG, hd.trans ?_⟩
+  obtain ⟨d, hd⟩ := exists_nat_ge (c * 4)
+  obtain ⟨V, _, G, _, _, hG, hdeg⟩ := exists_minimallyTough_degree_ge 4 (by norm_num) d
+  refine ⟨V, inferInstance, G, inferInstance, 4, by norm_num, by exact_mod_cast hG, hd.trans ?_⟩
   exact_mod_cast G.le_minDegree_of_forall_le_degree d hdeg
 
 end Impossible

@@ -1,5 +1,7 @@
 //! The graphs of docs/minimally-tough-graphs.md, checked without using the proof.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 /// Adjacency of the circulant graph with 6a - 1 vertices and distances a, 2a + 1, ..., 3a - 1.
 fn family(a: usize) -> Vec<u128> {
     let n = 6 * a - 1;
@@ -24,18 +26,32 @@ fn components(set: u128, rows: &[u128]) -> (u32, u32) {
     (single, larger)
 }
 
-/// Calls `f` for one set of each class of sets of n cyclic positions under rotation.
-fn necklaces(n: usize, at: usize, period: usize, set: u128, f: &mut impl FnMut(u128)) {
-    if at > n {
-        if n % period == 0 {
-            f(set);
+/// Calls `f` for one set of each class of sets of n cyclic positions under rotation. The sets whose
+/// first positions are fixed go to `later` when `at` reaches `stop`, with the arguments to go on.
+struct Necklaces<'a> {
+    n: usize,
+    stop: usize,
+    f: &'a mut dyn FnMut(u128),
+    later: Vec<(usize, usize, u128)>,
+}
+
+impl Necklaces<'_> {
+    fn go(&mut self, at: usize, period: usize, set: u128) {
+        if at == self.stop {
+            self.later.push((at, period, set));
+            return;
         }
-        return;
-    }
-    let bit = if at > period { set >> (at - 1 - period) & 1 } else { 0 };
-    necklaces(n, at + 1, period, set | bit << (at - 1), f);
-    if bit == 0 {
-        necklaces(n, at + 1, at, set | 1 << (at - 1), f);
+        if at > self.n {
+            if self.n % period == 0 {
+                (self.f)(set);
+            }
+            return;
+        }
+        let bit = if at > period { set >> (at - 1 - period) & 1 } else { 0 };
+        self.go(at + 1, period, set | bit << (at - 1));
+        if bit == 0 {
+            self.go(at + 1, at, set | 1 << (at - 1));
+        }
     }
 }
 
@@ -43,15 +59,30 @@ fn necklaces(n: usize, at: usize, period: usize, set: u128, f: &mut impl FnMut(u
 /// the vertices of which both copies are left matter. A single vertex gives two components.
 fn doubled_toughness(rows: &[u128]) -> (u32, u32) {
     let n = rows.len();
-    let mut best = (u32::MAX, 1);
-    necklaces(n, 1, 1, 0, &mut |left| {
-        let (single, larger) = components(left, rows);
-        let (removed, parts) = (2 * (n as u32 - left.count_ones()), 2 * single + larger);
-        if parts >= 2 && u64::from(removed) * u64::from(best.1) < u64::from(best.0) * u64::from(parts) {
-            best = (removed, parts);
+    let mut start = Necklaces { n, stop: n.min(16), f: &mut |_| {}, later: Vec::new() };
+    start.go(1, 1, 0);
+    let (jobs, next) = (start.later, AtomicUsize::new(0));
+    let less = |x: (u32, u32), y: (u32, u32)| u64::from(x.0) * u64::from(y.1) < u64::from(y.0) * u64::from(x.1);
+    let work = || {
+        let mut best = (u32::MAX, 1);
+        let mut f = |left: u128| {
+            let (single, larger) = components(left, rows);
+            let new = (2 * (n as u32 - left.count_ones()), 2 * single + larger);
+            if new.1 >= 2 && less(new, best) {
+                best = new;
+            }
+        };
+        let mut sets = Necklaces { n, stop: usize::MAX, f: &mut f, later: Vec::new() };
+        while let Some(&(at, period, set)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            sets.go(at, period, set);
         }
-    });
-    best
+        best
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |t| t.get().div_ceil(2));
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+        all.into_iter().map(|t| t.join().unwrap()).reduce(|x, y| if less(y, x) { y } else { x }).unwrap()
+    })
 }
 
 /// For every edge of the doubled graph, a set of deleted vertices that shows that it is needed.
@@ -104,6 +135,14 @@ fn toughness_by_all_sets() {
 fn toughness_by_all_sets_for_larger_graphs() {
     check(5);
     check(6);
+}
+
+/// The graph with 82 vertices. All 5.4 * 10^10 classes of vertex sets, which takes minutes:
+/// `cargo test --release --test tough_family -- --ignored graph_with_82_vertices`.
+#[test]
+#[ignore]
+fn graph_with_82_vertices() {
+    check(7);
 }
 
 #[test]
