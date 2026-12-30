@@ -54,6 +54,31 @@ If all vertices of both graphs have the same degree, there is little room for a 
 
 **Petersen colouring, as a test.** This conjecture is disproved, so it shows what `--closure` can find. With width 5 the engine finds a counterexample by itself within half an hour. A separate program that sorts the pieces by their number of vertices finds that a counterexample of carving width at most 5 has more than 100 vertices (one program only). The [known one](https://arxiv.org/abs/2608.10028) with 52 vertices therefore has a larger width.
 
+## Second hunt: problems by Hungarian mathematicians
+
+Made on 30 December 2026 with ten Claude agents, five that searched and five that proved, built and checked. The famous conjectures are still open. Four results came out of it, all in the [catalog](../results/README.md).
+
+| Problem | What was done | Result |
+|---|---|---|
+| Lovász 1975: some r − 1 vertices lower the matching number of an r-partite hypergraph | Search among families of words with a symmetry of the parts, then SAT | Known to be false for r = 3 and 4. **Much smaller counterexamples, and explicit ones for r = 5, 6, 7 and 9**, proved in Lean ([T26](../docs/lovasz-ryser.md)). r = 8 is impossible for the most symmetric constructions of this kind, and r = 10 gave no answer |
+| Caro, Petruševski, Škrekovski, Tuza: odd independent sets in outerplanar graphs | All pieces of outerplanar graphs, with tables of best values | **Answered: n/7 is right** ([T27](../docs/odd-independent-sets.md)) |
+| Erdős–Gyárfás | All pieces up to a carving width, described by the lengths of their paths | **No counterexample up to width 5, or 6 for cubic graphs** ([T28](../docs/cubic-multipoles.md#cycle-lengths-instead-of-labels)) |
+| Longest cycles without a common vertex | Two copies of a known graph for longest paths | **Six instead of seven** ([T29](../docs/six-longest-cycles.md)) |
+| Longest paths without a common vertex | For each small skeleton, all choices of edge lengths at once | Nothing for 3, 4 or 5 paths. No cubic skeleton with up to 16 vertices works even for 6 paths. The test is exact, except that for 6 paths it uses rounded arithmetic |
+| Tuza: all triangles can be destroyed with 2ν edges | All graphs with up to 10 vertices, circulant graphs with 11 to 24 vertices and at most 128 edges, 1.4 million random symmetric graphs with 12 to 16 vertices | Nothing. The best ratio other than edge-disjoint unions of K₄ and K₅ is 13/7, with 13 vertices |
+| Gallai: ⌈n/2⌉ paths | All connected graphs with 5 to 10 vertices | Nothing |
+| Ryser, and Gyárfás on covers by monochromatic components | Reading only | Not searched |
+
+Five more questions from recent papers were checked for small graphs with one program each, without a counterexample:
+
+- **Majority C-colourings** ([2604.20752](https://arxiv.org/abs/2604.20752)): in a graph where every edge matters, deleting an edge never lowers the number of colours for one edge and raises it for another. True for up to 10 vertices.
+- **4-crumby colourings of subcubic graphs** ([2609.30893](https://arxiv.org/abs/2609.30893)): they exist for up to 13 vertices.
+- **Components of radius 1 or 2 in cubic graphs** (same paper): true for 20 vertices. Up to 18 was known.
+- **Strong majority edge colourings of Eulerian graphs with 3 colours** ([2607.00212](https://arxiv.org/abs/2607.00212)): true for up to 10 vertices.
+- **Majority C-colourings of torus grids** ([2608.27669](https://arxiv.org/abs/2608.27669)): the formula is right for seven sizes. 7 × 9 and 7 × 14 gave no answer.
+
+**What worked.** Two of the four results came from describing small pieces completely and joining them, not from random search. Such a list ends in a counterexample or in a proof for all sizes. The engine can now do this for cycle lengths (`--closure no_cycles=...`). The same with tables of best values, as for outerplanar graphs, is not in the engine yet.
+
 ## What the engine needs for them
 
 The aim is not code for one conjecture, but abilities that the next query can use as well.
@@ -64,6 +89,8 @@ The aim is not code for one conjecture, but abilities that the next query can us
 | Keep the number of independent sets and cliques up to date while edges change | 1, and Ramsey graphs (58 to 60) |
 | Forbid a set of cycle lengths, including long ones (`no_cycles=`) | 2 |
 | All pieces of cubic graphs with few open edges (`--closure`) | 5, 6 and 10 |
+| All pieces with few open edges by the lengths of their paths (`--closure no_cycles=`) | 2 |
+| All pieces with tables of best values | domination and independence questions |
 | Search among graphs with a rotation (`rotation=`) | 2 and 4 |
 | Search among graphs made of small pieces | 2, and snarks (5, 6 and 10) |
 | Domination of large products | 3 |

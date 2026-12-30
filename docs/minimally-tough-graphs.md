@@ -10,6 +10,15 @@ So **no constant c works**, and the conjecture is true. Even with a fixed toughn
 
 Theorem 1 does not name the graph exactly, and its graphs are larger than necessary. Theorem 2 below gives small ones. It is proved in words only.
 
+## Relation to Zheng and Sun
+
+Katona and Varga conjectured that every minimally t-tough graph has a vertex of degree ⌈2t⌉. W. Zheng and L. Sun disproved this in *Disproof of a conjecture on minimally t-tough graphs*, Discrete Math. 347 (2024), 113982 ([doi](https://doi.org/10.1016/j.disc.2024.113982)). For k ≥ 2 they replace each vertex of the cycle with 2k + 1 vertices by two vertices that are not joined. This graph is 4-regular and minimally t-tough with t = 1 + 1/(2k − 1) (their Theorem 9).
+
+- **No overlap with Theorems 1 and 2.** Their graphs have toughness at most 4/3 and degree 4, which is less than 4 times the toughness. Theorems 1 and 2 are about toughness above 3 and unbounded degree.
+- **The doubling is not new.** They double odd cycles, and we double other graphs.
+- **Problem 10** asks for other regular graphs without a vertex of degree ⌈2t⌉. The graphs of Theorem 2 are such graphs: they have degree 4a ≥ 28, and ⌈2t⌉ ≤ 10. They are not the first. Cheng, Li and Liu gave 4-regular and 6-regular ones ([doi](https://doi.org/10.1016/j.disc.2026.114993)).
+- **Conjecture 3** says that every minimally t-tough graph that is not regular has a vertex of degree ⌈2t⌉. Hasanvand disproved it ([arXiv 2505.08131](https://arxiv.org/abs/2505.08131), Theorems 3.1 and 3.2). Theorem 1 does not say whether its graphs are regular, and those of Theorem 2 are regular, so neither is used against it here.
+
 ## Proof of Theorem 1
 
 Let a ≥ 2 be such that n = (t + 1)(a + 1) is a whole number. Take two copies of each number from 0 to n − 1, and join two different vertices if their numbers differ by a or by more than 2a. Call this graph G.

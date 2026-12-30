@@ -181,6 +181,55 @@ cargo test --release --lib closure -- --include-ignored
 
 For the 5-cycle double cover, the result may also follow from the known lower bounds on the girth of a smallest counterexample. This was not checked.
 
+### Cycle lengths instead of labels
+
+`src/cat/cycle_closure.rs` answers another question in the same way: is there a graph with given degrees, without cycles of chosen lengths, and with carving width at most `w`? It is not limited to cubic graphs.
+
+```
+cargo run --release -- --closure no_cycles=4+8 5 cubic
+cargo run --release -- --closure no_cycles=4+8+16+32 5 min_degree=3
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `no_cycles=<k>+<k>+...` | Forbidden lengths of cycles, each from 3 to 62. |
+| `<width>` | Largest carving width, from 1 to 7. |
+| `regular=<d>`, `cubic` | All degrees are `d`, or 3. |
+| `min_degree=<d>`, `max_degree=<d>` | Limits on the degrees. Without `max_degree`, there is none. |
+| `memory=<megabytes>` | Limit on memory. The default is 1024. |
+| `<joins>` | Limit on the pairs of pieces that are looked at. There is none by default, so a hard question can take hours. |
+
+There are three possible answers.
+
+- **Found.** A graph with the fewest vertices, as graph6. The ordinary checks of the engine confirm its degrees and cycle lengths.
+- **None, of any size.**
+- **Undecided.** A limit was reached. The answer says how many vertices such a graph must have at least.
+
+A piece is described by the lengths of the paths between its open edges. For each way to pair up some of the open edges, the *signature* has the possible total lengths of disjoint paths that join these pairs. A piece can be dropped if another one with at most as many vertices has fewer lengths everywhere. The comment at the top of the file proves that connected pieces are enough, when the list is complete, and that a smallest graph is found.
+
+Pieces are compared 64 at a time: for each pair of open edges and each length, one bit per piece says whether it has a path of that length. This is what makes the search fast.
+
+| Degrees | Forbidden | Width | Answer | Largest piece kept | Time |
+| --- | --- | ---: | --- | ---: | ---: |
+| all 3 | 4 | 5 | 10 vertices | – | below 0.1 s |
+| all 3 | 4, 8 | 5 | 24 vertices | – | below 0.1 s |
+| all 3 | 4, 8, 16 | 5 | 78 vertices | – | 6 s |
+| at least 3 | 4, 8, 16 | 5 | 72 vertices | – | 110 s |
+| at least 3 | 4, 8, 16, 32 | 4 | None, of any size | 30 | below 0.1 s |
+| all 3 | 4, 8, 16, 32 | 5 | None, of any size | 45 | 0.2 s |
+| at least 3 | 4, 8, 16, 32 | 5 | None, of any size | 45 | 3 s |
+| all 3 | 4, 8, 16, 32 | 6 | None, of any size | 90 | 47 s |
+| at least 3 | 4, 8, 16, 32 | 6 | Undecided with 100 MB; at least 31 vertices | – | 121 s |
+
+`tests/cycle_closure.rs` compares the answers with a brute-force search over all graphs with up to 7 vertices.
+
+**What this says about the Erdős–Gyárfás conjecture.** The conjecture says that every graph with minimum degree at least 3 has a cycle whose length is a power of 2.
+
+- Every graph with minimum degree at least 3 and carving width at most 5 has a cycle of length 4, 8, 16 or 32. So has every cubic graph with carving width at most 6. These graphs can have any number of vertices.
+- Among graphs with carving width at most 5, the smallest cubic graph without cycles of length 4, 8 and 16 has 78 vertices, and the smallest graph with minimum degree at least 3 without them has 72. These are the sizes of the smallest known graphs of any width. A smaller one would have a larger width.
+
+A second program, written separately, gives the same answers. It also allows pieces that are not connected, so it does not need the theorem of Seymour and Thomas. Neither proof is refereed or formalised. Shortly before, similar results appeared for treewidth, in two preprints that we have not checked: treewidth at most 5 ([Devine, 19 December 2026](https://zenodo.org/records/25435344)), and at most 7 with at most two triangles ([Prizmic, 24 December 2026](https://zenodo.org/records/25586780)). Neither statement contains the first item, because some graphs with carving width 5 have treewidth 6 and more than two triangles. No earlier statement about carving width was found.
+
 ## 8. Lean proofs
 
 - `lean/Findagraph/Multipole.lean`: label and triple counts, the parity lemma, empty 1-poles, soundness and completeness of a single join and a single self-glue, the containment theorem, the Kempe theorem, the containments for the digon, triangle and 4-cycle, and that the Petersen graph has no cover by four perfect matchings.

@@ -69,7 +69,11 @@ The engine splits constraints into three execution tiers:
 
 ### Parameters from one compositional engine
 
-`src/cat/` treats a graph of any kind as a composite of three generators, a parameter as an algebra over them, and the question (count, optimum, polynomial value, decision, witness) as a semiring. Together with a shared search for widths, one for smallest sets, and constructions as functors, it computes 72 properties of simple graphs and 38 of directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs. [docs/categorical-engine.md](docs/categorical-engine.md) explains it, and `lean/Findagraph/Fold.lean` proves the method sound. The search evaluates its slow properties only once all others hold.
+`src/cat/` treats a graph of any kind as a composite of three generators, a parameter as an algebra over them, and the question (count, optimum, polynomial value, decision, witness) as a semiring. Together with a shared search for widths, one for smallest sets, and constructions as functors, it computes 74 properties of simple graphs and 38 of directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs. [docs/categorical-engine.md](docs/categorical-engine.md) explains it, and `lean/Findagraph/Fold.lean` proves the method sound. The search evaluates its slow properties only once all others hold.
+
+### Questions about all graphs of small carving width
+
+`--closure` decides a question for graphs of every size at once. It joins small pieces with open edges in all ways and keeps only what matters about each: the labels that its open edges can have (`src/cat/multipole_closure.rs`), or the lengths of the paths between them (`src/cat/cycle_closure.rs`). A piece is dropped if another one can always take its place. If no new pieces appear, the answer holds for every graph up to that width. [docs/cubic-multipoles.md](docs/cubic-multipoles.md#7-all-graphs-of-small-carving-width) explains both.
 
 ### Four Novel Directions to Prototype First
 1. **Move-Algebra Compiler** — compiles arbitrary constraint intersections into the tightest `(Builder, MoveSet, SoftEnergies)` pipeline.

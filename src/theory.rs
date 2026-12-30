@@ -232,7 +232,7 @@ enum Cond {
 const TRACKED: &[&str] = &[
     "total_domination_number", "connected_domination_number", "independent_domination_number",
     "roman_domination_number", "edge_domination_number", "induced_matching_number",
-    "power_domination_number",
+    "power_domination_number", "triangle_packing", "triangle_cover",
 ];
 
 fn names() -> &'static [&'static str] {

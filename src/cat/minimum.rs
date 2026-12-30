@@ -336,6 +336,14 @@ fn hitting_set<B: Bits>(n: usize, sets: Vec<B>, twins: Twins) -> B {
     smallest(n, sets, 0, twins, None, &mut |s| test.iter().find(|&&t| t & s == B::ZERO).map(|&t| B::first(n) & !t))
 }
 
+/// A smallest subset of `0..n` that meets every given set, if `known` is one that does and at least
+/// `floor` elements are needed.
+pub(super) fn hitting_set_between<B: Bits>(n: usize, sets: Vec<B>, floor: usize, known: B) -> B {
+    let test = sets.clone();
+    let mut fail = |s: B| test.iter().find(|&&t| t & s == B::ZERO).map(|&t| B::first(n) & !t);
+    smallest(n, sets, floor, Twins::none(n), Some(known), &mut fail)
+}
+
 /// A smallest subset of `0..n` that meets every given set (a minimum transversal of the
 /// hypergraph), or `None` if one of them is empty.
 pub fn smallest_hitting_set(sets: &[Vec<usize>], n: usize) -> Option<Vec<usize>> {

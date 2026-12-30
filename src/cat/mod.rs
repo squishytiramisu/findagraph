@@ -6,6 +6,7 @@
 //! one algebra adds a count, an optimum, a polynomial and a certificate for every kind of graph.
 //! `docs/categorical-engine.md` explains the mathematics and what is proved about it.
 
+pub mod cycle_closure;
 pub mod exact;
 pub mod fold;
 pub mod functor;
@@ -24,6 +25,7 @@ pub mod semiring;
 pub mod structure;
 pub mod subsets;
 pub mod term;
+pub mod triangles;
 pub mod width;
 
 use crate::bits::Bits;
@@ -41,6 +43,7 @@ const TABLES: &[&[Parameter]] = &[
     paths::PARAMETERS,
     width::PARAMETERS,
     minimum::PARAMETERS,
+    triangles::PARAMETERS,
     relax::PARAMETERS,
     kinds::PARAMETERS,
 ];

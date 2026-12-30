@@ -1,6 +1,6 @@
 # The compositional engine
 
-`src/cat/` computes 72 properties of simple graphs and 38 of richer kinds of graphs. It is not 110 algorithms. It rests on one idea, that a graph is built from small pieces and a parameter can be computed from the pieces, and on four shared methods. This page explains the mathematics, says what is proved and where, and shows how to add a parameter.
+`src/cat/` computes 74 properties of simple graphs and 38 of richer kinds of graphs. It is not 112 algorithms. It rests on one idea, that a graph is built from small pieces and a parameter can be computed from the pieces, and on four shared methods. This page explains the mathematics, says what is proved and where, and shows how to add a parameter.
 
 ## 1. A graph is a composite
 

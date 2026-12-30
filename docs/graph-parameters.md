@@ -24,7 +24,7 @@ The fourth answer matters most to a generator: it says which moves keep a constr
 | [A2 Degree](#a2-degree) | How edges spread over vertices | maximum degree, degree sequence, degeneracy | 16 of 16 |
 | [A3 Distance and cycles](#a3-distance-and-cycles) | How far apart, how long | diameter, girth, circumference, metric dimension | 16 of 16 |
 | [A4 Connectivity and cuts](#a4-connectivity-and-cuts) | How hard to break apart | vertex connectivity, toughness, Cheeger constant | 14 of 14 |
-| [A5 Cliques, matchings and covers](#a5-cliques-matchings-and-covers) | Largest or smallest vertex and edge sets | clique, independence and matching numbers | 13 of 18 |
+| [A5 Cliques, matchings and covers](#a5-cliques-matchings-and-covers) | Largest or smallest vertex and edge sets | clique, independence and matching numbers | 15 of 20 |
 | [A6 Domination and processes](#a6-domination-and-processes) | How few vertices control the rest | domination, zero forcing, cop number | 12 of 13 |
 | [A7 Coloring, flows and labelings](#a7-coloring-flows-and-labelings) | How few labels avoid conflict | chromatic number, chromatic index, flow number | 16 of 21 |
 | [A8 Width and decomposition](#a8-width-and-decomposition) | How close to a tree, path or other simple shape | treewidth, clique-width, twin-width | 14 of 16 |
@@ -55,7 +55,7 @@ Many parameters outside these lists come from applying one of these recipes to a
 
 ## 4. What this means for findagraph
 
-The catalog has 279 parameters. The engine computes 246 of them, and all of these work in formulas, searches, the command line and the web app: 217 of 244 for simple graphs, through 226 registered names, and 29 of 35 for richer ones.
+The catalog has 281 parameters. The engine computes 248 of them, and all of these work in formulas, searches, the command line and the web app: 219 of 246 for simple graphs, through 228 registered names, and 29 of 35 for richer ones.
 
 - **Values with an argument.** Sequences and polynomials are read one entry or one point at a time: `degree(2)`, `adjacency_eigenvalue(3)`, `tutte(1,2)`, `num_colorings(4)`, `homs_to(Petersen)`. The names in Appendix A show example arguments; any others work too.
 - **Constructions.** Every property can be asked of a construction of the graph, such as `chromatic_number(line(G))` or `independence_number(square(G))`. This is the first recipe of section 3. `findagraph --list-props` lists them.
@@ -190,6 +190,8 @@ Appendix A holds one pipe table per family, each with the same nine columns. `te
 | 78 | odd_cycle_transversal | Odd cycle transversal | Fewest vertices whose removal leaves a bipartite graph | int | NP-hard | query | odd_cycle_transversal | HOPS |
 | 79 | hadwiger_number | Hadwiger number | Largest k such that K_k is a minor | int | NP-hard | - | - | Hadwiger |
 | 80 | ramsey_number | Ramsey number r(G) | Smallest N such that every 2-coloring of K_N's edges has a one-colored G | int | ? | - | - | Ramsey |
+| 280 | triangle_packing | Triangle packing number | Most triangles of which no two share an edge | int | NP-hard | query | triangle_packing | Tuza |
+| 281 | triangle_cover | Triangle cover number | Fewest edges whose removal leaves no triangle; Tuza's conjecture says at most twice the triangle packing number | int | NP-hard | query | triangle_cover | Tuza |
 | 81 | turan_number | Turán number ex(N, G) | Most edges in an N-vertex graph without G | int | ? | - | - | Turan |
 
 ### A6 Domination and processes
@@ -523,4 +525,5 @@ Each key points to a place that defines or surveys the parameter. Costs come fro
 | Turan | Füredi and Simonovits, The history of degenerate (bipartite) extremal graph problems | <https://arxiv.org/pdf/1306.5167> |
 | Tutte1 | Ellis-Monaghan and Merino, Graph polynomials and their applications I: the Tutte polynomial | <https://arxiv.org/abs/0803.3079> |
 | Tutte2 | Ellis-Monaghan and Merino, Graph polynomials and their applications II: interrelations and interpretations | <https://arxiv.org/abs/0806.4699> |
+| Tuza | Chapuy, DeVos, McDonald, Mohar and Scheide, Packing triangles in weighted graphs | <https://arxiv.org/abs/1012.0372> |
 | TwinWidth | Deciding twin-width at most 4 is NP-complete | <https://arxiv.org/pdf/2112.08953> |

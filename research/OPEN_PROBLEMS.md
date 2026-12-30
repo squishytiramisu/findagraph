@@ -544,7 +544,7 @@ Every numbered problem here could be settled, or its known bound improved, by on
 
 - **Question:** Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?
 - **To settle it, find:** a graph with minimum degree 3 and no such cycle.
-- **Known so far:** Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50. The smallest known graph of minimum degree 3 without cycles of length 4, 8 and 16 has 72 vertices, and the smallest cubic one 78.
+- **Known so far:** Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50. The smallest known graph of minimum degree 3 without cycles of length 4, 8 and 16 has 72 vertices, and the smallest cubic one 78. No smaller one has carving width at most 5, and up to that width there is no counterexample ([our result T28](https://squishytiramisu.github.io/findagraph/results/t28/)).
 - **Source:** [arXiv 2609.28594](https://arxiv.org/abs/2609.28594), [arXiv 2609.04686](https://arxiv.org/abs/2609.04686), [72 vertices](https://doi.org/10.5281/zenodo.24649874), [MathWorld](https://mathworld.wolfram.com/Erdos-GyarfasConjecture.html), [Erdős Problem 64](https://www.erdosproblems.com/64)
 
 ### 71. Tuza’s conjecture
@@ -920,6 +920,7 @@ Often still listed as open elsewhere. “Claimed” means announced but not refe
 | Polycirculant conjecture | Solved | Disproved. | [arXiv 2607.23423](https://arxiv.org/abs/2607.23423) |
 | Randić index and radius | Solution claimed | Proof claimed. | [arXiv 2612.21083](https://arxiv.org/abs/2612.21083) |
 | Ryser’s covering conjecture | Solution claimed | Counterexample claimed. | [OpenAI](https://github.com/openai/math/tree/main/preprints/A-Counterexample-to-Rysers-Covering-Conjecture-September-23-2026) |
+| Lovász’s strong form of Ryser’s conjecture | Solved | Disproved by Clow, Haxell and Mohar in 2025. This project has the smallest counterexamples for r = 3, 4 and 5, and explicit ones for r = 6, 7 and 9. | [arXiv 2505.05339](https://arxiv.org/abs/2505.05339), [arXiv 2506.21286](https://arxiv.org/abs/2506.21286), [our result T26](https://squishytiramisu.github.io/findagraph/results/t26/) |
 | Seymour’s second neighbourhood conjecture | Solution claimed | Proof claimed. | [OpenAI](https://github.com/openai/math/tree/main/preprints/A-proof-of-Seymours-second-neighborhood-conjecture-September-23-2026) |
 | Sidorenko’s conjecture | Solution claimed | Counterexample claimed. | [OpenAI](https://github.com/openai/math/tree/main/preprints/A-counterexample-to-Sidorenkos-conjecture-September-23-2026) |
 | Smallest graph with quantum below classical chromatic number | Solved | Proved: 14 vertices. | [arXiv 2311.08194](https://arxiv.org/abs/2311.08194) |

@@ -72,14 +72,23 @@ for claw-free graphs with $t=3/2$, and $\delta(G)\le\lceil(10t-5)/3\rceil$ for c
 $t\ge 2$. The conjecture is also known for split graphs, for chordal graphs and claw-free graphs with
 $t\le 1$ \cite{KV}, and for some other classes with $t\le 1$ (see \cite{CCFZ} and the references there).
 
-\emph{Counterexamples.} Zheng and Sun \cite{ZS} disproved the generalized conjecture with $4$-regular
-graphs whose toughness tends to $1$. Cheng, Li and Liu \cite{CLL} found further $4$-regular examples,
-and $6$-regular ones of toughness $2k/(k-1)$ for $k\ge 3$. Hasanvand \cite{Hasanvand} gave claw-free
-examples whose minimum degree is close to $3t$. By a computer search he found two graphs with $70$
+\emph{Counterexamples.} Zheng and Sun \cite[Theorem 9]{ZS} disproved the generalized conjecture. For
+$k\ge 2$ they replace each vertex of the cycle $C_{2k+1}$ by two vertices that are not joined. The
+result is $4$-regular and minimally $t$-tough with $t=1+\frac{1}{2k-1}$, so $\lceil 2t\rceil=3$. They
+asked for other regular counterexamples \cite[Problem 10]{ZS}, and conjectured that every minimally
+$t$-tough graph that is not regular has a vertex of degree $\lceil 2t\rceil$ \cite[Conjecture 3]{ZS}.
+Cheng, Li and Liu \cite{CLL} answered the question with further $4$-regular examples, and $6$-regular
+ones of toughness $2k/(k-1)$ for $k\ge 3$. Hasanvand \cite[Theorems 3.1 and 3.2]{Hasanvand} disproved
+the new conjecture with claw-free graphs whose minimum degree is close to $3t$. By a computer search he found two graphs with $70$
 vertices for which $\delta(G)/\tau(G)=6$. One is $24$-regular of toughness $4$, the other $36$-regular
 of toughness $6$. This is the largest ratio that we found in the literature. A recent preprint of Luo
 and Wu \cite{LW} reports minimally $1$-tough graphs with minimum degree $3$, which would disprove
 Kriesell's conjecture itself.
+
+The graphs of Zheng and Sun have $\delta(G)/\tau(G)<4$ and toughness at most $4/3$, so they do not
+overlap with Theorem~\ref{thm:main}. The regular graphs of Section~\ref{sec:small} are further answers
+to their Problem~10. Theorem~\ref{thm:main} does not say whether its graphs are regular, so we draw no
+conclusion from it about their Conjecture~3.
 
 We found no earlier proof of Theorem~\ref{thm:main} or of Hasanvand's conjecture in the papers cited
 here, or in a search made on 29 and 30 December 2026.
@@ -87,8 +96,8 @@ here, or in a search made on 29 and 30 December 2026.
 \emph{The method.} We do not describe the minimally tough graph itself. We give a graph of toughness $t$
 in which every vertex is on many edges whose deletion lowers the toughness, and delete other edges.
 Katona, Solt\'esz and Varga \cite{KSV} use the same argument to embed any graph as an induced subgraph
-in a minimally $t$-tough graph. Graphs with two copies of each vertex also occur in \cite{Hasanvand},
-where they are called $2$-solid.
+in a minimally $t$-tough graph. Taking two copies of each vertex is not new either: Zheng and Sun
+\cite{ZS} do this with odd cycles, and Hasanvand \cite{Hasanvand} calls such graphs $2$-solid.
 
 \section{Proof}
 
@@ -217,7 +226,7 @@ For whole $t\ge 5$ and any $a\ge 2$ we can take $d=a-1$, because $n\ge 6(a+1)$. 
 $\delta(G')\ge 2(a-1)=|V(G')|/(t+1)-4$. So for fixed $t$ the minimum degree can grow linearly with the
 number of vertices. This remark is not part of the Lean proof.
 
-\section{Small examples}
+\section{Small examples}\label{sec:small}
 
 The graphs of Theorem~\ref{thm:main} are not the smallest ones. For $a\ge 4$ let $H_a$ be the graph on
 the integers modulo $6a-1$ in which two vertices are joined if their cyclic distance is $a$ or one of

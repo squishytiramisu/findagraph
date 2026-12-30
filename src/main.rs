@@ -17,8 +17,8 @@ use findagraph::portfolio::{find, Answer, Query};
 use findagraph::propagator::{check_feasibility, check_feasibility_with};
 use findagraph::query_planner::{compile_plan, explain_plan};
 use findagraph::registry::{all_properties, list_by_category, PropertyKind};
-use findagraph::schema::Spec;
-use findagraph::search::{solve, solve_on_threads};
+use findagraph::schema::{SearchResult, Spec};
+use findagraph::search::{solve, solve_on_threads, verify_spec};
 use findagraph::snark::{chromatic_index, find_snark, is_bridgeless};
 use findagraph::spectral::{optimize_spectral_gap_regular, spectral_gap};
 use findagraph::theory::requirement;
@@ -93,11 +93,79 @@ fn run_bench() {
         tutte.n(), tutte.m(), is_k_vertex_connected(&tutte, 3), is_planar(&tutte), frag_bc_ham);
 }
 
-/// Decide a labelling question for all bridgeless cubic graphs up to a carving width.
+/// Decide for all graphs up to a carving width whether one with given degrees avoids some cycle lengths.
+fn run_cycle_closure(query: &str) {
+    use findagraph::cat::cycle_closure::{decide, Decision, Limits, Question};
+    let tokens = tokenize(query);
+    let (mut wanted, mut numbers, mut limits) = (Vec::new(), Vec::new(), Limits::default());
+    for &token in &tokens {
+        let is_known = ["no_cycles=", "min_degree=", "max_degree=", "regular=", "cubic"].iter().any(|k| token.starts_with(k));
+        if is_known {
+            wanted.push(token);
+        } else if let Some(size) = token.strip_prefix("memory=") {
+            let megabytes: usize = size.parse().unwrap_or_else(|_| usage_error("memory= needs a whole number of megabytes"));
+            limits.memory = megabytes.saturating_mul(1 << 20);
+        } else {
+            numbers.push(token.parse::<u64>().unwrap_or_else(|_| usage_error(&format!("--closure does not know '{token}'"))));
+        }
+    }
+    let width = match numbers[..] {
+        [width] => width as usize,
+        [width, joins] => {
+            limits.joins = joins;
+            width as usize
+        }
+        _ => usage_error("--closure no_cycles=<lengths> requires <width>"),
+    };
+    let mut spec = parse_spec(&format!("n=0 {}", wanted.join(" "))).unwrap_or_else(|e| usage_error(&e));
+    let Some(min_degree) = spec.regular.or(spec.min_degree) else {
+        usage_error("--closure no_cycles=<lengths> requires regular=<d> or min_degree=<d>")
+    };
+    if spec.regular.is_some() && (spec.min_degree.is_some() || spec.max_degree.is_some()) {
+        usage_error("regular= already gives all degrees");
+    }
+    spec.no_cycles.sort_unstable();
+    spec.no_cycles.dedup();
+    let question =
+        Question { lengths: spec.no_cycles.clone(), min_degree, max_degree: spec.regular.or(spec.max_degree), width };
+    let report = decide(&question, limits).unwrap_or_else(|e| usage_error(&e));
+    let (degrees, lengths) = (question.degrees(), question.any_length());
+    match report.decision {
+        Decision::Smallest { n, edges } => {
+            spec.n = n;
+            spec.connected = true;
+            with_row_type!(n, B => {
+                let mut graph = Graph::<B>::empty(n);
+                edges.iter().for_each(|&(u, v)| { graph.add_edge(u, v); });
+                let certificates = verify_spec(&graph, &spec);
+                assert!(certificates.iter().all(|c| c.satisfied) && graph.m() == edges.len(), "a wrong graph: {certificates:?}");
+                let graph6 = encode_graph6(&graph);
+                println!("{}", format_result(&SearchResult::Found { graph, certificates }));
+                println!("graph6: {graph6}");
+            });
+            println!("Smallest: every graph with carving width at most {width}, {degrees} and no cycle of length {lengths} has at least {n} vertices.");
+        }
+        Decision::None { largest } => {
+            println!("Status: None, of any size");
+            println!("Every graph with carving width at most {width} and {degrees} has a cycle of length {lengths}.");
+            println!("Largest piece kept: {largest} vertices");
+        }
+        Decision::Undecided { none_up_to, reason } => {
+            println!("Status: Undecided, stopped by {reason}");
+            println!("Every graph with carving width at most {width}, {degrees} and no cycle of length {lengths} has at least {} vertices.", none_up_to + 1);
+        }
+    }
+    println!("Pieces by open edges: {:?}, after {} joins", report.pieces, report.joins);
+}
+
+/// Decide a question for all graphs up to a carving width at once.
 fn run_closure(args: &[String]) {
+    if args.first().is_some_and(|a| a.starts_with("no_cycles=")) {
+        return run_cycle_closure(&args.join(" "));
+    }
     use findagraph::cat::multipole::{BergeFulkerson, FanRaspaud, FourCover};
     use findagraph::cat::multipole_closure::{close, Closure, FiveCycleDoubleCover, PetersenColouring, ThreeEdgeColouring};
-    let [name, width, rest @ ..] = args else { usage_error("--closure requires <labelling> <width>") };
+    let [name, width, rest @ ..] = args else { usage_error("--closure requires <labelling> <width>, or no_cycles=<lengths> <width> and degrees") };
     let width = width.parse().unwrap_or_else(|_| usage_error("the width needs a whole number"));
     let joins = rest.first().map_or(u64::MAX, |x| x.parse().unwrap_or_else(|_| usage_error("joins needs a whole number")));
     let closure = match name.as_str() {
@@ -125,7 +193,7 @@ fn run_closure(args: &[String]) {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Query error: {}", msg);
-    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --closure <labelling> <width> [<joins>] | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
+    eprintln!("Usage: findagraph [--bench | --list-props | --eval <graph6> <prop1,prop2,...> | --structure \"<kind> <n>: <cells>\" <prop1,prop2,...> | --formula <n> <formula> | --combination <name=value,...> | --find-kind <kind> <n> <formula> [labels=<lo>..<hi>] [cells=<m>] | --conjecture <min_n> <max_n> <assume_query> --claim <formula> | --explain <query> | --closure <labelling> <width> [<joins>] | --closure no_cycles=<k>+<k>+... <width> (regular=<d> | min_degree=<d> [max_degree=<d>]) [memory=<megabytes>] [<joins>] | --adaptive <query> | --min-n <min> <max> <query> | <query>]");
     std::process::exit(1);
 }
 

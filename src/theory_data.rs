@@ -576,4 +576,10 @@ pub const RELATIONS: &[&str] = &[
     "max_matching_size <= 2*edge_domination_number",
     "min_vertex_cover_size <= 2*edge_domination_number",
     "(size == 0) == (induced_matching_number == 0)",
+    "is_triangle_free == (triangle_packing == 0)",
+    "triangle_packing <= triangle_cover",
+    "triangle_cover <= 3*triangle_packing",
+    "triangle_cover <= num_triangles",
+    "3*triangle_packing <= size",
+    "2*triangle_cover <= size",
 ];

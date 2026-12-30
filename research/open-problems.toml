@@ -852,7 +852,7 @@ number = 70
 title = "Erdős–Gyárfás conjecture"
 question = "Does every graph with minimum degree 3 contain a cycle whose length is a power of 2?"
 find = "a graph with minimum degree 3 and no such cycle."
-known = "Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50. The smallest known graph of minimum degree 3 without cycles of length 4, 8 and 16 has 72 vertices, and the smallest cubic one 78."
+known = "Proved for large minimum degree and for some classes. A counterexample is reported to need at least 41 vertices, and a cubic one at least 50. The smallest known graph of minimum degree 3 without cycles of length 4, 8 and 16 has 72 vertices, and the smallest cubic one 78. No smaller one has carving width at most 5, and up to that width there is no counterexample ([our result T28](https://squishytiramisu.github.io/findagraph/results/t28/))."
 status = "open"
 sources = [
   { text = "arXiv 2609.28594", url = "https://arxiv.org/abs/2609.28594" },
@@ -1562,6 +1562,16 @@ status = "claimed"
 answer = "Counterexample claimed."
 sources = [
   { text = "OpenAI", url = "https://github.com/openai/math/tree/main/preprints/A-Counterexample-to-Rysers-Covering-Conjecture-September-23-2026" },
+]
+
+[[unnumbered]]
+title = "Lovász’s strong form of Ryser’s conjecture"
+status = "solved"
+answer = "Disproved by Clow, Haxell and Mohar in 2025. This project has the smallest counterexamples for r = 3, 4 and 5, and explicit ones for r = 6, 7 and 9."
+sources = [
+  { text = "arXiv 2505.05339", url = "https://arxiv.org/abs/2505.05339" },
+  { text = "arXiv 2506.21286", url = "https://arxiv.org/abs/2506.21286" },
+  { text = "our result T26", url = "https://squishytiramisu.github.io/findagraph/results/t26/" },
 ]
 
 [[unnumbered]]

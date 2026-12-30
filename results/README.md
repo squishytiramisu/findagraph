@@ -2,7 +2,7 @@
 
 <!-- Written by `cargo run --release -p findagraph-site -- lists`. Do not edit it by hand. -->
 
-331 results: 132 that were proved or computed in this project, and 199 known theorems that it collects. Each has a permanent number and a page with its full statement, its proof or evidence, and a citation. [Search them](https://squishytiramisu.github.io/findagraph/results/).
+335 results: 136 that were proved or computed in this project, and 199 known theorems that it collects. Each has a permanent number and a page with its full statement, its proof or evidence, and a citation. [Search them](https://squishytiramisu.github.io/findagraph/results/).
 
 | Status | Meaning |
 |---|---|
@@ -41,6 +41,10 @@
 | [T23](https://squishytiramisu.github.io/findagraph/results/t23/) | Three conjectures on cubic graphs hold for small carving width | Checked by computer |
 | [T24](https://squishytiramisu.github.io/findagraph/results/t24/) | Minimally tough graphs can have any minimum degree | Proved in Lean |
 | [T25](https://squishytiramisu.github.io/findagraph/results/t25/) | Small minimally tough graphs whose degree is far above their toughness | Proved on paper |
+| [T26](https://squishytiramisu.github.io/findagraph/results/t26/) | Small counterexamples to Lovász's strong form of Ryser's conjecture | Proved in Lean |
+| [T27](https://squishytiramisu.github.io/findagraph/results/t27/) | Every outerplanar graph has an odd independent set of at least n/7 vertices | Checked by computer |
+| [T28](https://squishytiramisu.github.io/findagraph/results/t28/) | The Erdős–Gyárfás conjecture holds for small carving width | Checked by computer |
+| [T29](https://squishytiramisu.github.io/findagraph/results/t29/) | Six longest cycles of a 2-connected graph can have no common vertex | Checked by computer |
 | [I200](https://squishytiramisu.github.io/findagraph/results/i200/) | Domination number plus power domination number is at most the Roman domination number | Proved in Lean |
 | [I201](https://squishytiramisu.github.io/findagraph/results/i201/) | Domination number plus connected domination number is at most twice the Roman domination number minus 2 | Proved in Lean |
 | [I202](https://squishytiramisu.github.io/findagraph/results/i202/) | The Roman domination number is at most the independent domination number plus the edge domination number | Proved in Lean |

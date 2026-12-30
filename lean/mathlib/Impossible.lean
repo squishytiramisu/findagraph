@@ -8,6 +8,7 @@ public import Impossible.IndependentRoman
 public import Impossible.Joint.Pairs
 public import Impossible.Joint.Singles
 public import Impossible.Joint.Triples
+public import Impossible.LovaszRyser
 public import Impossible.MinimallyTough
 public import Impossible.PerfectMatchingCovers
 public import Impossible.PowerRoman
@@ -21,9 +22,9 @@ is a guide to them. The files in `Impossible/Joint` prove the rules of
 `docs/parameter-combinations.md`, which say exactly which values one, two or three parameters can have
 together. `PerfectMatchingCovers.lean`,
 `KempeSwap.lean` and the `BergeFulkerson` files belong to `docs/cubic-multipoles.md`, and
-`MinimallyTough.lean` to `docs/minimally-tough-graphs.md`. The checks
-below fail the build if a proof uses anything but the three standard
-axioms of Lean.
+`MinimallyTough.lean` to `docs/minimally-tough-graphs.md`. `LovaszRyser.lean` has counterexamples to
+Lovász's strong form of Ryser's conjecture. The checks below fail the build if a proof uses anything
+but the three standard axioms of Lean.
 -/
 
 /-- info: 'Impossible.domNum_add_powerDomNum_le_romanNum' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -87,3 +88,7 @@ open Impossible in
   connDomNum_add_two_le_romanNum_add domNum_le_romanNum romanNum_le_two_mul_domNum
   FinGraph.two_mul_ν_lt FinGraph.c_mul_le FinGraph.α_add_γ_lt FinGraph.γ_lt_c_add_ν
   FinGraph.Δ_eq_of_ω FinGraph.ν_le_one exists_minimallyTough_degree_ge no_constant_bounds_minDegree
+  Lovasz.IsLovaszSystem.isCounterexample Lovasz.IsLovaszSystem.exists_isCounterexample
+  Lovasz.isCounterexample_three Lovasz.card_hypergraphThree Lovasz.not_lovaszStatement_three
+  Lovasz.not_lovaszStatement_four Lovasz.not_lovaszStatement_five Lovasz.not_lovaszStatement_six
+  Lovasz.not_lovaszStatement_seven Lovasz.not_lovaszStatement_nine Lovasz.not_lovaszStatement

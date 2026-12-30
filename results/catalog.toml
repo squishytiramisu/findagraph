@@ -8,7 +8,7 @@
 # the fields.
 
 # The order in which the README and the results page show the best results.
-featured = ["T1", "I205", "I204", "I202", "T3", "T4", "T5", "T2", "T6"]
+featured = ["T1", "T26", "T27", "I205", "I204", "I202", "T3", "T4", "T5", "T2", "T6"]
 
 [[result]]
 id = "T1"
@@ -340,7 +340,63 @@ evidence = "A proof in words, which is not refereed. In one step a program cover
 docs = ["docs/minimally-tough-graphs.md"]
 files = ["tests/tough_family.rs"]
 parameters = [58]
-keywords = "toughness, minimally tough graph, minimum degree, circulant graph, critical edge"
+keywords = "toughness, minimally tough graph, minimum degree, regular graph, Generalized Kriesell conjecture, Zheng Sun, circulant graph, critical edge"
+
+[[result]]
+id = "T26"
+title = "Small counterexamples to Lovász's strong form of Ryser's conjecture"
+statement = "For r = 3, 4, 5, 6, 7 and 9 there is an r-partite r-uniform hypergraph in which no r − 1 vertices can be deleted to lower the matching number. These have 15, 20, 30, 42, 56 and 90 vertices. For r = 3, 4 and 5 no such hypergraph has fewer vertices."
+about = "Lovász conjectured in 1975 that such r − 1 vertices always exist. This was disproved in 2025 for r = 3 and 4, and the smallest published examples that we found have 33 and 140 vertices. Ryser's conjecture itself is not affected."
+status = "lean"
+origin = "new"
+origin_note = "The conjecture was already known to be false. New are the small sizes and the explicit examples for r = 5, 6, 7 and 9, for which no earlier ones were found in a search on 30 December 2026. A preprint of OpenAI claims examples for very large r, without naming one."
+evidence = "The counterexamples are proved in Lean 4 with Mathlib, and three separate programs also checked them. That none is smaller for r = 3, 4 and 5 is proved on paper and uses published theorems of Aharoni, Haxell, Narins and Szabó, and Tuza."
+lean = ["Impossible.Lovasz.not_lovaszStatement", "Impossible.Lovasz.IsLovaszSystem.isCounterexample", "Impossible.Lovasz.isCounterexample_three"]
+docs = ["docs/lovasz-ryser.md"]
+parameters = []
+keywords = "Lovász conjecture 1975, Ryser conjecture, r-partite hypergraph, matching number, vertex cover, counterexample, Clow Haxell Mohar, tripartite hypergraph"
+
+[[result]]
+id = "T27"
+title = "Every outerplanar graph has an odd independent set of at least n/7 vertices"
+statement = "Every outerplanar graph with n vertices has an independent set S with at least n/7 vertices such that every vertex outside S has no neighbour in S or an odd number of them. The constant 1/7 is best possible."
+about = "Caro, Petruševski, Škrekovski and Tuza asked this in 2025. A path with 6 vertices and a vertex joined to all of them shows that no larger constant works."
+status = "computed"
+origin = "new"
+origin_note = "No earlier answer was found in a search on 30 December 2026."
+evidence = "A proof by induction with a finite list of tables that a program makes and checks. Two other programs, written separately, checked a list of the same kind. It is not refereed and not proved in Lean."
+docs = ["docs/odd-independent-sets.md"]
+files = ["examples/outerplanar_odd.rs"]
+parameters = [221]
+keywords = "odd independent set, odd independence number, strong odd coloring, outerplanar graph, Caro Petruševski Škrekovski Tuza"
+
+[[result]]
+id = "T28"
+title = "The Erdős–Gyárfás conjecture holds for small carving width"
+statement = "Every graph with minimum degree at least 3 and carving width at most 5, and every cubic graph with carving width at most 6, has a cycle of length 4, 8, 16 or 32. Among graphs with carving width at most 5, the smallest cubic graph without cycles of length 4, 8 and 16 has 78 vertices, and the smallest graph with minimum degree at least 3 without them has 72."
+about = "The conjecture says that every graph with minimum degree at least 3 has a cycle whose length is a power of 2. The sizes 78 and 72 are those of the smallest known graphs, so a smaller one would have a larger carving width."
+status = "computed"
+origin = "new"
+origin_note = "No earlier statement about carving width was found. Two preprints of December 2026, by Devine and by Prizmic, have similar results for treewidth, which do not contain this one."
+evidence = "The engine lists all pieces that matter, and the list is finite. A second program, written separately, gives the same answers without using the theorem of Seymour and Thomas. It is not refereed and not proved in Lean."
+docs = ["docs/cubic-multipoles.md", "research/counterexample-hunt.md"]
+files = ["src/cat/cycle_closure.rs", "tests/cycle_closure.rs"]
+parameters = [119]
+keywords = "Erdős Gyárfás conjecture, power of two cycles, cycle length, minimum degree 3, cubic graph, carving width, Markström graph"
+
+[[result]]
+id = "T29"
+title = "Six longest cycles of a 2-connected graph can have no common vertex"
+statement = "There is a 2-connected graph with 681 vertices and 700 edges in which six longest cycles have no vertex in common."
+about = "Seven was the smallest number that we found in print, by Jendrol' and Skupień. It is open whether three longest cycles of a 2-connected graph always share a vertex."
+status = "computed"
+origin = "follows"
+origin_note = "Not found as a statement. It follows quickly from the graph with six longest paths in arXiv 2612.39454 (December 2026), by joining two copies."
+evidence = "A test enumerates all cycles of the graph. Two other programs give the same length of a longest cycle."
+docs = ["docs/six-longest-cycles.md"]
+files = ["tests/six_longest_cycles.rs"]
+parameters = [41]
+keywords = "longest cycles, longest paths, Gallai question, empty intersection, 2-connected graph, circumference"
 
 # Rows of docs/impossible-graphs.md that this project proved or found. `statement` says the result in
 # a positive form.

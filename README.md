@@ -8,12 +8,16 @@ Theorems about graphs, many of them proved in Lean 4, and a fast engine that fin
 
 <!-- results:start, written by `cargo run --release -p findagraph-site -- lists` -->
 
-132 results were proved or computed in this project, 123 of them in Lean. 94 are exact rules, and some are formal proofs of known theorems, which are marked as known. **[Search all results](https://squishytiramisu.github.io/findagraph/results/)** by name, parameter or symbol, or read the [complete list](results/README.md).
+136 results were proved or computed in this project, 124 of them in Lean. 94 are exact rules, and some are formal proofs of known theorems, which are marked as known. **[Search all results](https://squishytiramisu.github.io/findagraph/results/)** by name, parameter or symbol, or read the [complete list](results/README.md).
 
 ### Highlights
 
 - **[A smallest counterexample to the Berge-Fulkerson conjecture does not contain the Petersen graph minus three disjoint edges](https://squishytiramisu.github.io/findagraph/results/t1/)**<br>
   Let G be a counterexample to the Berge-Fulkerson conjecture with the fewest vertices among all bridgeless cubic multigraphs. Then G does not contain the Petersen graph minus three pairwise disjoint edges as a subgraph, induced or not. *Proved in Lean · No earlier statement found*
+- **[Small counterexamples to Lovász's strong form of Ryser's conjecture](https://squishytiramisu.github.io/findagraph/results/t26/)**<br>
+  For r = 3, 4, 5, 6, 7 and 9 there is an r-partite r-uniform hypergraph in which no r − 1 vertices can be deleted to lower the matching number. These have 15, 20, 30, 42, 56 and 90 vertices. For r = 3, 4 and 5 no such hypergraph has fewer vertices. *Proved in Lean · No earlier statement found*
+- **[Every outerplanar graph has an odd independent set of at least n/7 vertices](https://squishytiramisu.github.io/findagraph/results/t27/)**<br>
+  Every outerplanar graph with n vertices has an independent set S with at least n/7 vertices such that every vertex outside S has no neighbour in S or an odd number of them. The constant 1/7 is best possible. *Checked by computer · No earlier statement found*
 - **[The connected domination number is at most the Roman domination number plus the induced matching number minus 2](https://squishytiramisu.github.io/findagraph/results/i205/)**<br>
   Every connected graph with at least two vertices satisfies γ\_c ≤ γ\_R + im − 2, where γ\_c is the connected domination number, γ\_R the Roman domination number and im the induced matching number. *Proved in Lean · No earlier statement found*
 - **[The total domination number is at most the domination number plus the induced matching number](https://squishytiramisu.github.io/findagraph/results/i204/)**<br>
@@ -54,6 +58,8 @@ Theorems about graphs, many of them proved in Lean 4, and a fast engine that fin
 | [T23](https://squishytiramisu.github.io/findagraph/results/t23/) | Three conjectures on cubic graphs hold for small carving width | Checked by computer |
 | [T24](https://squishytiramisu.github.io/findagraph/results/t24/) | Minimally tough graphs can have any minimum degree | Proved in Lean |
 | [T25](https://squishytiramisu.github.io/findagraph/results/t25/) | Small minimally tough graphs whose degree is far above their toughness | Proved on paper |
+| [T28](https://squishytiramisu.github.io/findagraph/results/t28/) | The Erdős–Gyárfás conjecture holds for small carving width | Checked by computer |
+| [T29](https://squishytiramisu.github.io/findagraph/results/t29/) | Six longest cycles of a 2-connected graph can have no common vertex | Checked by computer |
 | [I200](https://squishytiramisu.github.io/findagraph/results/i200/) | Domination number plus power domination number is at most the Roman domination number | Proved in Lean |
 | [I201](https://squishytiramisu.github.io/findagraph/results/i201/) | Domination number plus connected domination number is at most twice the Roman domination number minus 2 | Proved in Lean |
 | [I203](https://squishytiramisu.github.io/findagraph/results/i203/) | The edge domination number lies between the induced matching number and that number plus the feedback vertex number | Proved in Lean |
@@ -82,9 +88,10 @@ cargo run --release -- "n=24, thickness<=2, alpha<=3, steps=50000000, threads=4"
 cargo run --release -- "n=78, regular=3, no_cycles=4+8+16, steps=400000000, threads=4"
 cargo run --release -- "n=41, rotation=41, regular=14, alpha=8, num_noncritical_edges==0"
 cargo run --release -- --combination "clique_number=4, max_matching_size=1"
+cargo run --release -- --closure no_cycles=4+8+16+32 5 min_degree=3
 ```
 
-- It computes 246 of the 279 parameters in the [parameter catalog](docs/graph-parameters.md), for simple graphs and for directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs.
+- It computes 248 of the 281 parameters in the [parameter catalog](docs/graph-parameters.md), for simple graphs and for directed, weighted, signed, edge-colored, multi-, hyper- and temporal graphs.
 - It refuses impossible queries with the theorem and the steps.
 - It is written in Rust without dependencies, and runs in the browser as WebAssembly.
 
