@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this work, please cite it as below."
 type: software
 title: findagraph
-version: 0.1.0
-date-released: 2026-12-29
+version: 0.2.0
+date-released: 2026-12-30
 doi: 10.5281/zenodo.25760006
 authors:
   - family-names: squishytiramisu
@@ -20,6 +20,9 @@ keywords:
   - cubic graphs
   - snarks
   - Berge-Fulkerson conjecture
+  - Erdős–Gyárfás conjecture
+  - Ryser conjecture
+  - toughness
 url: "https://squishytiramisu.github.io/findagraph/results/"
 repository-code: "https://github.com/squishytiramisu/findagraph"
 license: Apache-2.0

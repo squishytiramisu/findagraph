@@ -1,6 +1,6 @@
 [package]
 name = "findagraph"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Novel generative engine for synthesizing graphs matching arbitrary property constraints"
 license = "Apache-2.0"

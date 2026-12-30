@@ -325,7 +325,7 @@ origin = "new"
 evidence = "Proved in Lean 4 with Mathlib. A search of the literature found the conjecture but no earlier proof."
 lean = ["exists_minimallyTough_degree_ge", "no_constant_bounds_minDegree"]
 docs = ["docs/minimally-tough-graphs.md", "research/counterexample-hunt.md"]
-files = ["paper/minimally-tough-graphs.tex"]
+files = ["paper/minimally-tough-graphs.pdf", "paper/minimally-tough-graphs.tex"]
 parameters = [58]
 keywords = "toughness, minimally tough graph, minimum degree, Kriesell conjecture, Hasanvand conjecture, critical edge, independence number"
 

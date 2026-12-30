@@ -2,7 +2,7 @@
 
 A graph that is not complete has **toughness** t(G) = min |S| / ω(G − S), over all vertex sets S for which G − S has ω(G − S) ≥ 2 components. It is **minimally t-tough** if its toughness is t and deleting any edge makes it smaller. Hasanvand asked whether some constant c bounds the minimum degree by ⌈c·t⌉, and conjectured that none does ([arXiv 2505.08131](https://arxiv.org/abs/2505.08131), Conjecture 4.1). The largest ratio of minimum degree to toughness given there is 6, for graphs with 70 vertices. A search of the literature on 29 and 30 December 2026 found no earlier proof of the conjecture.
 
-A draft of a paper is in [`paper/minimally-tough-graphs.tex`](../paper/minimally-tough-graphs.tex).
+A draft of a paper is in [`paper/minimally-tough-graphs.pdf`](../paper/minimally-tough-graphs.pdf), with its [source](../paper/minimally-tough-graphs.tex).
 
 **Theorem 1.** For every rational number t > 3 and every d there is a minimally t-tough graph with minimum degree at least d.
 
