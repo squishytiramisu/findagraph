@@ -13,7 +13,7 @@ Graphs are finite and simple, with at least one vertex. The vertex cover number 
 ## Results
 
 1. **Exact rules for 94 choices, proved in Lean.** A rule is a condition that holds exactly when some graph has the values. It covers graphs of every size, and proves both directions: values that break it are impossible, and values that satisfy it occur. All 9 single parameters, all 36 pairs and 49 of the 84 triples have one.
-2. **All 511 choices for graphs with up to 10 vertices, by computer.** The 4,042 combinations of all nine values that occur in the graphs of these sizes are listed in `src/joint_table.txt`, each with a graph. Any other combination at these sizes is impossible. This part has no Lean proof.
+2. **All 511 choices for graphs with up to 10 vertices, by computer.** The 4,042 combinations of all nine values that occur in the graphs of these sizes are listed in `src/proof/joint_table.txt`, each with a graph. Any other combination at these sizes is impossible. This part has no Lean proof.
 3. **For 184 choices, an exact rule would settle an open problem**, such as the value of the Ramsey number R(5, 5).
 
 The other 233 choices have no exact rule here, and no obstacle is recorded. Their status is not known to us, which is different from known to be open.

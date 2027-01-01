@@ -88,7 +88,7 @@ about = "Any other combination is impossible for graphs of these sizes. This set
 status = "computed"
 origin = "unsearched"
 evidence = "Computed from all graphs with up to 10 vertices. A test recomputes the parameters of every graph in the table and checks that the table contains all graphs with up to 7 vertices. There is no Lean proof."
-files = ["src/joint_table.txt", "tests/parameter_combinations.rs"]
+files = ["src/proof/joint_table.txt", "tests/parameter_combinations.rs"]
 docs = ["docs/parameter-combinations.md"]
 parameters = [1, 4, 18, 19, 64, 94, 65, 82, 69]
 keywords = "small graphs, enumeration, table, exhaustive"
@@ -311,7 +311,7 @@ status = "computed"
 origin = "unsearched"
 evidence = "Two programs give the same lists. Run on 3-edge-colourings and on covers by four perfect matchings, the method finds a counterexample by itself, as it should. The step from the lists to the theorem uses a theorem of Seymour and Thomas and is argued in the write-up. It is not proved in Lean. A short search found no earlier statement about carving width."
 docs = ["docs/cubic-multipoles.md", "research/counterexample-hunt.md"]
-files = ["src/cat/multipole_closure.rs"]
+files = ["src/cat/multipole/closure.rs"]
 parameters = [32, 71, 232]
 keywords = "Berge Fulkerson conjecture, Fan Raspaud conjecture, five cycle double cover, carving width, branch decomposition, snark, cubic graph, multipole, boundary relation"
 

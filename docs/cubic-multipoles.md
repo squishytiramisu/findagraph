@@ -1,10 +1,8 @@
 # Cubic multipoles
 
-`src/cat/multipole.rs` computes exact boundary relations, counts, and edge-labelling witnesses for cubic multipoles under local edge-labelling rules. It targets three questions about perfect matchings in cubic graphs, numbered here as in the project's list of open problems: **#57** (snarks without a cover by four perfect matchings), **#99** (Fan–Raspaud), and **#98** (Berge–Fulkerson), with a trait interface (`LabelSystem`) that also accommodates flow (**#95**) and cycle-cover (**#94**) rules.
+A cubic multipole is a piece of a cubic graph with open edges, called legs. `src/cat/multipole.rs` computes which labels the legs can have when the edges are labelled by a rule at each vertex. The rules cover three questions, with the numbers of the [list of open problems](../research/OPEN_PROBLEMS.md): cubic graphs without a cover by four perfect matchings (**#57**), Berge–Fulkerson (**#98**) and Fan–Raspaud (**#99**).
 
-It is a sibling to [`src/cat/fold.rs`](../src/cat/fold.rs), not an adaptation of it: where `fold.rs` keeps open *vertices* on the boundary for general structures, `multipole.rs` keeps open *half-edges* (legs) of cubic graphs and stores sparse boundary relations explicitly so pieces can be joined, self-glued, compared for containment, and Kempe-closed.
-
-## 1. Mathematical model
+## 1. Definitions
 
 A **cubic `k`-pole** `M` consists of:
 
@@ -26,7 +24,7 @@ Each edge carries a subset of `n` matching indices. At every degree-3 vertex, th
 | `FanRaspaud` | #99 | 3 | `{0, 1, 2}` | 7 | 24 | 4 | `S_3` (6) |
 | `BergeFulkerson` | #98 | 6 | `{2}` | 15 | 90 | 15 | `S_6` (720) |
 
-Note that `FanRaspaud` allows the empty label `{}` (corresponding to an edge omitted by all three matchings).
+The empty label of `FanRaspaud` belongs to an edge that is in none of the three matchings.
 
 ### Parity and forced bridges
 
@@ -41,53 +39,33 @@ A **forced bridge** is an internal edge whose removal splits a connected compone
 - **Self-glue.** Gluing leg pairs within a single relation keeps matching tuples (`t_b == dual(t_a)`), projects those legs away, and keeps remaining legs in ascending order.
 - **Close.** A 0-leg relation reduces to a single exact count (`0` means no labelling).
 - **Leg permutation.** `permute_legs(perm)` uses the **gather** convention: `new_tuple[i] = old_tuple[perm[i]]`, so `perm[i]` names the old leg moved to position `i`.
-- **Symmetry.** Permuting matching indices maps `R(M)` to itself acting on *all* legs simultaneously. Any canonicalisation for cache lookup must record the permutation used; both sides of a join must never be quotiented independently.
+- **Symmetry.** Permuting matching indices maps `R(M)` to itself acting on *all* legs simultaneously. So a relation may be replaced by its image only if the permutation is recorded: the two sides of a join must not be permuted independently.
 
-## 2. Module API (`src/cat/multipole.rs`)
+## 2. Functions
 
-### Trait and built-in systems
-
-- `LabelSystem`: `name`, `num_labels`, `num_indices`, `label_mask`, `label_from_mask`, `label_size`, `contains_index`, `dual`, `valid_triples`, `is_valid_triple`, `symmetries`, `edge_cost`, `is_parity_admissible`, `format_label`.
-- Built-in systems: `FourCover`, `FanRaspaud`, `BergeFulkerson`.
-
-### Types
-
-- `Endpoint::{Vertex(usize), Leg(usize)}` and `Edge { a, b }`, with helpers `Edge::internal`, `Edge::dangling`, `Edge::straight`.
-- `Multipole`:
-  - Constructors: `new`, `from_edges`, `from_graph`, `from_graph6`, `empty`, `straight_edge`, `single_vertex`, `digon`, `triangle`, `cycle(k)`, `two_vertex_tree`, `three_vertex_path`.
-  - Queries and validation: `num_vertices`, `num_legs`, `edges`, `validate`, `check_parity`, `is_connected`, `is_simple`, `has_forced_bridge`, `to_graph`.
-  - Structural operations: `remove_vertices`, `remove_edges`, `permute_legs`, `compose`, `self_glue`.
-- `Relation`: sorted unique `indices: Vec<u64>` encoded in little-endian base-`L` (`index = t[0] + t[1]*L + ... + t[k-1]*L^(k-1)`), plus optional `counts: Option<Vec<Exact>>`. Zero-count tuples are omitted.
-  - Methods: `new`, `empty`, `system_name`, `num_legs`, `num_labels`, `len`, `is_empty`, `has_counts`, `indices`, `counts`, `contains_index`, `contains_tuple`, `count_of_index`, `count_of_tuple`, `total_count`, `is_subset_of`, `decode_at`, `tuples`, `iter_tuples`, `apply_symmetry`, `is_symmetry_closed`, `without_counts`.
-
-### Engine operations
-
-| Function | Purpose |
+| Function | Result |
 | --- | --- |
-| `relation(m, sys, with_counts)` / `relation_with_limit(..., max_entries)` | Compute `R(M)` with optional `Exact` counts; returns `Err` on invalid input, overflow, or oversized tables (default `DEFAULT_MAX_ENTRIES = 20_000_000`). |
-| `join(a, b, pairs, sys)` | Join two relations along one or more `(leg_a, leg_b)` pairs via hash-bucketed matching on glued keys. |
-| `self_glue(r, pairs, sys)` | Self-glue one or more leg pairs within `r`. |
-| `permute_legs(r, perm)` | Reorder legs (gather convention). |
-| `close(r)` / `close_multipole(m, sys)` | Extract the exact count of a closed graph (0-leg relation). |
-| `witness(m, sys, target)` / `witness_with_limit` | Extract an explicit edge labelling matching `target` (or any valid labelling when `target` is `None`). For non-self-dual systems, edge `e` stores the label at `e.a` and `e.b` carries `dual(label)`. |
-| `verify_witness(m, sys, labelling, target)` | Independently check every vertex triple, edge duality, and boundary target. |
-| `parity_admissible_tuples` / `parity_admissible_indices` | Enumerate all parity-admissible boundary tuples for a `k`-pole. |
-| `canonicalize_tuple(sys, tuple)` | Lexicographically smallest image under `sys.symmetries()` together with the symmetry index used. |
+| `relation(m, sys, with_counts)` | `R(M)`, with the number of extensions of each tuple if asked. An error if the table has more than 20,000,000 entries; `relation_with_limit` sets another limit |
+| `join(a, b, pairs, sys)`, `self_glue(r, pairs, sys)` | The relation after gluing pairs of legs |
+| `permute_legs(r, perm)` | The relation with its legs in another order |
+| `close_multipole(m, sys)` | The number of labellings of a graph without legs |
+| `witness(m, sys, target)` | One labelling, with the given labels on the legs if `target` is set. If gluing changes labels, edge `e` stores the label at `e.a`, and `e.b` has `dual(label)` |
+| `verify_witness(m, sys, labelling, target)` | Whether a labelling is valid, checked from the definition |
+| `canonicalize_tuple(sys, tuple)` | The smallest image of a tuple under the symmetries, and the symmetry |
 
-All fallible functions return `Result<_, String>` rather than panicking on invalid multipoles, bad leg indices, or oversized tables.
+A new rule is an implementation of the trait `LabelSystem`.
 
 ## 3. Algorithms
 
-1. **Precomputed triple completion (`TripleTable`).** For every valid vertex rule, lookup tables index all valid triples by any subset of fixed slots (0, 1, 2, or 3). For matching-cover systems, 2 fixed labels determine the 3rd in O(1).
-2. **Vertex-by-vertex frontier DP.** A greedy vertex ordering (trying every starting vertex for `n <= 64`) minimizes `(max_frontier_width, sum_of_widths)` while prioritizing vertices that close edges. When `L <= 16` and the maximum frontier width is `<= 32`, frontier states pack into a single `u128` (4 bits per open half-edge) in a hash map using a fast non-cryptographic hasher. Straight edges are checked and expanded after vertex contraction.
-3. **Greedy min-leg tensor-network contraction (`contract_closed_network` + `find_contraction_plan`).** For closed graphs with `max_frontier_width > 6` and `|V| >= 4` (such as `W34` under #98, whose pathwidth exceeds 6 even though it has 3-edge cuts, and Flower `J7`), each vertex starts as a 3-leg relation (self-loops immediately self-glued). Before executing any `join`, `find_contraction_plan` simulates lightweight contraction trees (pure greedy, seeded by initial adjacent pairs, and deterministic tie-broken restarts up to width `<= 6`) and picks the plan minimizing `(max_out_legs, sum_of_squared_out_legs)`. This keeps both `J7` (in both `(c,a,b,d)` and interleaved `4*i+{0,1,2,3}` vertex orderings) and `W34` within width `<= 6` regardless of vertex numbering. Disconnected components multiply at the end.
-4. **Backward-trace witness extraction.** `witness_with_limit` runs a forward reachability DP recording one predecessor state and chosen vertex triple per reachable state, then traces backward to reconstruct edge labels and validates the result with `verify_witness`. This guarantees `witness(m, sys, t).is_some() <=> t ∈ R(M)` without backtracking dead ends on unsatisfiable instances.
+1. **Vertex by vertex.** The program adds one vertex at a time and keeps the labels of the edges that lead to vertices not added yet. It tries every starting vertex for graphs with up to 64 vertices and takes the order with the fewest such edges. Up to 32 of them, with at most 16 labels, are packed into one 128-bit number.
+2. **Contraction.** A graph without legs for which that order has more than 6 open edges, such as the snarks `W34` and `J7`, is joined from its vertices along a tree instead. The tree comes from several greedy attempts and is chosen before any relation is computed.
+3. **Witnesses.** The first method also records one predecessor of each state. Following them back from the end gives a labelling.
 
-## 4. Calibration gates (G-A to G-D)
+## 4. Reference values
 
-These values are checked twice: by the unit tests of `src/cat/multipole.rs` and `src/cat/multipole_reduce.rs`, and by `tests/multipole_oracle.rs`, which has its own enumerator and compares relations tuple by tuple with the engine. The oracle also compares both on 240 random cubic graphs with at most 14 vertices and on 30 random joins.
+The unit tests and `tests/multipole_oracle.rs` check these values. The second has its own enumerator, which also agrees with the engine on 240 random cubic graphs with at most 14 vertices and on 30 random joins.
 
-### G-A: Closed graphs (ordered labellings)
+### Number of labellings
 
 | Graph | Vertices | #57 (`FourCover`) | #99 (`FanRaspaud`) | #98 (`BergeFulkerson`) |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,12 +76,14 @@ These values are checked twice: by the unit tests of `src/cat/multipole.rs` and 
 | Flower `J7` | 28 | 231,168 | 544,236 | 9,918,720 |
 | `W34` | 34 | 0 | 545,760 | 5,322,240 |
 
-### G-B: Composition from pieces
+### Graphs joined from pieces
 
 - `W34` rebuilt from 3 copies of `(Petersen - adjacent pair, 8v, 4 legs)` joined to `(K3,3 - P3, 3v, 5 legs)` in a ring plus 1 center vertex gives `(0, 545760, 5322240)`.
-- Replacing one `K3,3 - P3` with `Heawood - P3` (`11v, 5 legs`) produces a cubic graph of order 42, girth 5, `#57 = 0`, and `#99 = 16,770,432` (matching the independent oracle's direct PM enumerator). Note that alternative leg pairings of `Heawood - P3` also give order 42, girth 5, `#57 = 0`, with `#99 = 16,694,976`.
+- Replacing one `K3,3 - P3` with `Heawood - P3` (`11v, 5 legs`) produces a cubic graph of order 42, girth 5, `#57 = 0`, and `#99 = 16,770,432`. Other ways to pair the legs of `Heawood - P3` also give order 42, girth 5, `#57 = 0`, with `#99 = 16,694,976`.
 
-### G-C: Boundary relation sizes (distinct tuples, total labellings)
+### Size of the relation
+
+The total number of labellings is in parentheses.
 
 | Multipole | Legs | #57 | #99 | #98 |
 | --- | ---: | ---: | ---: | ---: |
@@ -115,26 +95,28 @@ These values are checked twice: by the unit tests of `src/cat/multipole.rs` and 
 | Parity-admissible tuples | 5 | 6,240 | 2,100 | 23,220 |
 | Any 1-pole | 1 | 0 | 0 | 0 |
 
-### G-D: Containment and Kempe closure (cycle legs `0,1,2,3` cyclic)
+### Containment and Kempe sets
+
+The legs of a cycle are numbered in cyclic order.
 
 - Digon contains straight edge, and triangle contains single vertex, in all three systems.
 - 4-cycle contains:
   - `#99`, `#98`: straight pairs `01|23`, `03|12`, and 2-vertex tree `02|13` (not straight `02|13`, not trees `01|23` or `03|12`).
   - `#57`: only 2-vertex tree `02|13`.
-- Kempe fixed-point sets `K` (from `src/cat/multipole_reduce.rs` and `tests/multipole_oracle.rs`):
+- Sizes of the Kempe sets `K`:
   - 4-cycle: `#57 = 210`, `#99 = 126`, `#98 = 0`.
   - 5-cycle: `#57 = 4,740`, `#99 = 1,320`, `#98 = 16,650`; not reducible to any of the smaller loopless 5-poles even with Kempe (25 simple with no excess straight edges on `n > 1`, 35 allowing digons with no excess straight edges, 90 total loopless with `|V| ∈ {1, 3}` and no closed 0-leg components).
 
-## 5. Extensions (#95 and #94)
+## 5. Other rules
 
-Unit tests in `src/cat/multipole.rs` demonstrate that `LabelSystem` extends beyond matching covers without changing the engine:
+The unit tests have two more rules:
 
-- **Tutte 5-flow (#95).** 4 labels representing `{1, 2, 3, 4} mod 5`, `dual(x) = -x mod 5`, vertex rule `a + b + c ≡ 0 (mod 5)`, `num_indices() = 0`. Recovers the flow polynomial values at `q = 5`: `K4 = 24`, Petersen `= 240`, with verified witnesses.
-- **Shortest cycle cover (#94).** Even subgraphs over 4 layers (15 non-empty labels, vertex rule `a ^ b ^ c == 0`), `edge_cost(label) = popcount(label)`. Produces a verified cover of Petersen with total length `>= 21 = (7/5) * 15`. Because the number of layers is fixed, minimizing cost in such a system yields only an **upper bound** on the shortest cycle cover length.
+- **Tutte 5-flow (#95).** 4 labels representing `{1, 2, 3, 4} mod 5`, `dual(x) = -x mod 5`, vertex rule `a + b + c ≡ 0 (mod 5)`, `num_indices() = 0`. It gives the values of the flow polynomial at `q = 5`: `K4 = 24`, Petersen `= 240`.
+- **Shortest cycle cover (#94).** Even subgraphs over 4 layers (15 non-empty labels, vertex rule `a ^ b ^ c == 0`), `edge_cost(label) = popcount(label)`. It gives a cover of the Petersen graph with total length `>= 21 = (7/5) * 15`. Because the number of layers is fixed, minimizing cost in such a system yields only an **upper bound** on the shortest cycle cover length.
 
 ## 6. Reductions
 
-`src/cat/multipole_reduce.rs` looks for reducible configurations. A piece `C` is reducible if every way the rest `D` of a graph can connect the legs of `C` admits a smaller piece `C'` such that:
+`src/cat/multipole/reduce.rs` looks for reducible configurations. A piece `C` is reducible if every way the rest `D` of a graph can connect the legs of `C` admits a smaller piece `C'` such that:
 
 - `R(C')` is not empty, and lies in `R(C)` or misses the Kempe set `K(C)`, and
 - the graph with `C'` in place of `C` has no bridge.
@@ -151,7 +133,7 @@ This writes a table and one certificate for each reduction to `research/snark-cl
 
 ## 7. All graphs of small carving width
 
-`src/cat/multipole_closure.rs` decides a labelling question for every bridgeless cubic graph up to a carving width at once.
+`src/cat/multipole/closure.rs` decides a labelling question for every bridgeless cubic graph up to a carving width at once.
 
 A carving takes a graph apart into two pieces, each of them into two again, and so on down to single vertices. Its width is the largest number of edges that leave a piece. The program goes the other way: it starts with one vertex and joins two pieces in every possible way, as long as at most `w` edges stay open. It keeps only the relation of each piece, up to the order of its open edges.
 
@@ -207,7 +189,7 @@ There are three possible answers.
 
 A piece is described by the lengths of the paths between its open edges. For each way to pair up some of the open edges, the *signature* has the possible total lengths of disjoint paths that join these pairs. A piece can be dropped if another one with at most as many vertices has fewer lengths everywhere. The comment at the top of the file proves that connected pieces are enough, when the list is complete, and that a smallest graph is found.
 
-Pieces are compared 64 at a time: for each pair of open edges and each length, one bit per piece says whether it has a path of that length. This is what makes the search fast.
+Pieces are compared 64 at a time: for each pair of open edges and each length, one bit per piece says whether it has a path of that length.
 
 | Degrees | Forbidden | Width | Answer | Largest piece kept | Time |
 | --- | --- | ---: | --- | ---: | ---: |
@@ -239,5 +221,5 @@ A second program, written separately, gives the same answers. It also allows pie
 ## 9. Limits
 
 - The containment and Kempe theorems in `Multipole.lean` state that two pieces glued along all their legs have compatible relations. No general theorem yet links this to the glued graph itself for more than one join or self-glue at a time; `BergeFulkerson.lean` does it for the pieces it uses. The relations that the Rust engine computes are not proved in Lean, except for the small pieces named in the first line of section 8.
-- Only closed graphs use the contraction in section 3.3. A large open piece with a frontier wider than 6 uses the slower vertex-by-vertex method.
+- Only closed graphs use the contraction in section 3. A large open piece with a frontier wider than 6 uses the slower vertex-by-vertex method.
 - `witness_with_limit` keeps its states unpacked, and was not tried on `W34` under #98.

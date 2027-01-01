@@ -1,6 +1,6 @@
 # The compositional engine
 
-`src/cat/` computes 74 properties of simple graphs and 38 of richer kinds of graphs. It is not 112 algorithms. It rests on one idea, that a graph is built from small pieces and a parameter can be computed from the pieces, and on four shared methods. This page explains the mathematics, says what is proved and where, and shows how to add a parameter.
+`src/cat/` computes 74 properties of simple graphs and 38 of richer kinds of graphs. It builds each graph from small pieces and computes the parameter from the pieces, with four shared methods.
 
 ## 1. A graph is a composite
 
@@ -60,7 +60,7 @@ One algebra for independent edge sets gives `num_matchings`, `num_perfect_matchi
 
 The last two have hypotheses about the algebra: its operations commute, and it treats vertices alike. For each algebra in Rust these are *tested*, by `check_laws` on random graphs and orders, not proved. The Lean file models the method; it does not verify the Rust code.
 
-**What it cannot do.** The cost still grows exponentially with the width of the graph. No choice of category changes that: most of these parameters are NP-hard or #P-hard. On dense graphs without symmetry several counts are slow from about 20 vertices, and a value whose table would take more than 384 MB is reported as "too large", never estimated.
+**What it cannot do.** The cost still grows exponentially with the width of the graph. Most of these parameters are NP-hard or #P-hard. On dense graphs without symmetry several counts are slow from about 20 vertices, and a value whose table would take more than 384 MB is reported as "too large", never estimated.
 
 ## 3. The width of a composite
 

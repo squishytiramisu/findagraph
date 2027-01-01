@@ -2,7 +2,7 @@
 
 This page lists 212 facts of the form "no graph has these parameter values", each with the theorem or argument behind it. Part 1 covers single parameters; Part 2 covers combinations. It is the companion of the [parameter catalog](graph-parameters.md), whose permanent numbers identify the parameters in Appendix A.
 
-All graphs here are finite and simple: undirected, without loops or parallel edges. The list is a selection of well-known results, not a complete one, and it cannot be: deciding which combinations of parameters are possible contains open problems such as the existence of a 57-regular graph with diameter 2 and girth 5.
+All graphs here are finite and simple: undirected, without loops or parallel edges. The list is not complete, and it cannot be: deciding which combinations of parameters are possible contains open problems such as the existence of a 57-regular graph with diameter 2 and girth 5.
 
 ## Reading the tables
 
@@ -320,7 +320,7 @@ srg(n, k, a, c) denotes a k-regular graph on n vertices in which adjacent vertic
 
 The solver uses 180 of the 212 rows. Before a search, the command line and the web app check the query against them and refuse an impossible one, with the row, the theorem and the steps. The check combines rows: a connected 4-regular graph on 20 vertices with χ = 5 is refused by rows 24 and 74 together.
 
-How it works (`src/theory.rs`): every property starts with the range of values it could have. The requirements, the rows and about 350 definitions that link the properties, such as "bipartite graphs have even girth", then remove values until nothing changes. If some property has no value left, no graph matches. The check takes about 10 milliseconds. It is not complete: when it finds no contradiction, a search starts, and the graph may still not exist.
+How it works (`src/proof/theory.rs`): every property starts with the range of values it could have. The requirements, the rows and about 350 definitions that link the properties, such as "bipartite graphs have even girth", then remove values until nothing changes. If some property has no value left, no graph matches. The check takes about 10 milliseconds. It is not complete: when it finds no contradiction, a search starts, and the graph may still not exist.
 
 A comparison is taken as exact, so "spectral radius > maximum degree" is refused even though rounding can make a computed spectral radius exceed the degree. A number with more than six decimals is taken as rounded, to within 10⁻⁹.
 
@@ -348,7 +348,7 @@ If a formula in Appendix A tests only part of its row, the solver uses that part
 | 140, 141 | Zero forcing number, minimum rank |
 | 160 | Cheeger constant |
 
-[VISION.md](../VISION.md) asks for impossibility claims backed by Lean. Twenty-four rows have a Lean proof of the row or a special case, named in Appendix A. The proofs of rows 200 to 206 use Mathlib and are in `lean/mathlib/Impossible` and described in a [case study](domination-case-study.md); rows 207 to 212 come from the [rules for combinations of nine parameters](parameter-combinations.md), which say exactly which values can occur together; the others are in `lean/Findagraph`, where the two planar ones take Euler's formula as a hypothesis. The rows marked `short` are the natural next ones to formalize.
+Twenty-four rows have a Lean proof of the row or a special case, named in Appendix A. The proofs of rows 200 to 206 use Mathlib and are in `lean/mathlib/Impossible` and described in [Impossible combinations of domination parameters](domination-case-study.md); rows 207 to 212 come from the [rules for combinations of nine parameters](parameter-combinations.md), which say exactly which values can occur together; the others are in `lean/Findagraph`, where the two planar ones take Euler's formula as a hypothesis. The rows marked `short` are the easiest ones to formalize next.
 
 ## How the rows were checked
 
@@ -370,7 +370,7 @@ Appendix A holds one pipe table. `tests/impossible_graphs.rs` parses it, checks 
 | `depth` | `short` (elementary argument, given in the row), `theorem` (a published theorem), or `deep` (a long or computer-assisted proof). |
 | `checked` | Comma-separated marks from the previous section. |
 | `lean` | Theorems in `lean/Findagraph` or `lean/mathlib/Impossible` that prove the row or a special case, or `-`. |
-| `test` | A formula in the query language that is true only for a counterexample, or `-` if the engine lacks a parameter it needs. Small constants such as 1e-6 absorb rounding; the solver uses the exact formula in `src/theory_data.rs`. |
+| `test` | A formula in the query language that is true only for a counterexample, or `-` if the engine lacks a parameter it needs. Small constants such as 1e-6 absorb rounding; the solver uses the exact formula in `src/proof/theory_data.rs`. |
 | `solver` | `yes` if the solver uses the row to refuse queries, or `-`. |
 
 ## Appendix A: machine-readable list

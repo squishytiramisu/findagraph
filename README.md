@@ -100,7 +100,7 @@ cargo run --release -- --closure no_cycles=4+8+16+32 5 min_degree=3
 | Goals of the project | [VISION.md](VISION.md) |
 | How the engine works | [ARCHITECTURE.md](ARCHITECTURE.md), [the compositional engine](docs/categorical-engine.md), [performance](docs/performance.md) |
 | Open problems that one graph could settle, and which are solved | [List](research/OPEN_PROBLEMS.md), [how they depend on each other](research/OPEN_PROBLEM_LINKS.md), [the ten that are searched first](research/counterexample-hunt.md) |
-| Domination parameters | [Case study](docs/domination-case-study.md) |
+| Domination parameters | [Impossible combinations](docs/domination-case-study.md) |
 | Which parameter values occur together | [Exact rules](docs/parameter-combinations.md), [impossible graphs](docs/impossible-graphs.md) |
 | Conjectures on cubic graphs | [Berge-Fulkerson](research/snark-cluster/reduce/berge-fulkerson.md) ([PDF](paper/berge-fulkerson.pdf)), [snarks](research/snark-cluster/README.md), [cubic multipoles](docs/cubic-multipoles.md) |
 

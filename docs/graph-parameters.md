@@ -1,6 +1,6 @@
 # Graph parameters: the types, and a catalog
 
-A **graph parameter** (or invariant) is any function of a graph that does not change when its vertices are relabelled [GP]. There are infinitely many, so no list of parameters can be complete. The *types* are manageable, though: this page classifies them, and Appendix A lists the well-known members of each family with the name `findagraph` uses, if it computes them.
+A **graph parameter** (or invariant) is any function of a graph that does not change when its vertices are relabelled [GP]. There are infinitely many, so no list of parameters can be complete. This page sorts them into types, and Appendix A lists the well-known members of each family with the name `findagraph` uses, if it computes them.
 
 ## 1. The types
 

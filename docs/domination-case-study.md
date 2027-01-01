@@ -1,6 +1,6 @@
-# Case study: impossible combinations of domination parameters
+# Impossible combinations of domination parameters
 
-This page is about seven facts of the form "no graph has these parameter values" (rows 200 to 206 of the [list of impossible graphs](impossible-graphs.md)). They were found by searching data for combinations that never occur, then proved on paper, then proved in Lean 4 with Mathlib. The solver uses all of them to refuse queries.
+Seven facts of the form "no graph has these parameter values" (rows 200 to 206 of the [list of impossible graphs](impossible-graphs.md)) were found by searching data for combinations that never occur, then proved on paper, then proved in Lean 4 with Mathlib. The solver uses all of them to refuse queries.
 
 All graphs are finite and simple.
 
