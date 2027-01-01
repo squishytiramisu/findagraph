@@ -66,9 +66,6 @@ impl Interpretation for AtInteger {
     }
 }
 
-/// `x` = a real number: the value of the generating polynomial there.
-pub struct AtReal(pub f64);
-
 impl Semiring for f64 {
     fn one() -> Self {
         1.0
@@ -78,13 +75,6 @@ impl Semiring for f64 {
     }
     fn mul(&self, other: &Self) -> Self {
         self * other
-    }
-}
-
-impl Interpretation for AtReal {
-    type Value = f64;
-    fn atom(&self, cost: i64, _: Item, _: u8) -> f64 {
-        self.0.powi(cost as i32)
     }
 }
 

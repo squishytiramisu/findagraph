@@ -5,7 +5,7 @@
 //! remains to be built after a set depends only on the set, not on how it was built, so there is
 //! one recurrence per shape, and a parameter is only a choice of price.
 //!
-//! **Lines.** `best(S + v) = min over v of max(best(S), price(S, v))`, in `width_line.rs`:
+//! **Lines.** `best(S + v) = min over v of max(best(S), price(S, v))`, in `width/line.rs`:
 //!
 //! | width | price of placing `v` after `S` |
 //! |---|---|
@@ -15,11 +15,9 @@
 //! | treewidth | vertices outside `S + v` that `v` reaches through `S` |
 //! | tree-length, tree-independence number | diameter, independence number of `v` and those |
 //!
-//! With a sum in place of the maximum, the same recurrence gives [`cheapest_order`].
-//!
 //! **Trees.** `best(A + B) = max(price(A + B), best(A), best(B))`, minimized over all splits, in
-//! `width_split.rs`: with the number of leaving edges this is the carving width, with the rank it
-//! is the rank-width. Branchwidth is the same for edge sets, and `width_branch.rs` states it for
+//! `width/split.rs`: with the number of leaving edges this is the carving width, with the rank it
+//! is the rank-width. Branchwidth is the same for edge sets, and `width/branch.rs` states it for
 //! vertex sets. A tree can also be grown from connected pieces that forget all but their border
 //! (`width_grow.rs`). That is a second way to the bag prices, and gives treedepth:
 //! `height(C) = 1 + min over v of max height(D)`, over the components `D` of `C - v`.
@@ -34,24 +32,15 @@
 use super::parameter::{Arg, Cost, Parameter, Value};
 use super::structure::{Kind, Structure};
 
-#[path = "width_branch.rs"]
 mod branch;
-#[path = "width_decomposition.rs"]
 mod decomposition;
-#[path = "width_forest.rs"]
 mod forest;
-#[path = "width_grow.rs"]
 mod grow;
-#[path = "width_line.rs"]
 mod line;
-#[path = "width_set.rs"]
 mod set;
-#[path = "width_shrink.rs"]
 mod shrink;
-#[path = "width_split.rs"]
 mod split;
 
-pub use line::cheapest_order;
 use line::{linear_width, Border, Crossing, CutRank, Stop};
 use set::{rows_of, with_words, Set};
 
@@ -358,5 +347,4 @@ pub const PARAMETERS: &[Parameter] = &[
 ];
 
 #[cfg(test)]
-#[path = "width_tests.rs"]
 mod tests;

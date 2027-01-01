@@ -2,7 +2,7 @@
 
 use findagraph::cat::structure::Kind;
 use findagraph::cat::{self, listed_name};
-use findagraph::registry::{all_properties, property_kind, PropertyKind};
+use findagraph::props::registry::{all_properties, property_kind, PropertyKind};
 use std::collections::HashSet;
 
 const DOC: &str = include_str!("../docs/graph-parameters.md");

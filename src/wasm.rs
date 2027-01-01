@@ -1,41 +1,39 @@
-//! Zero-dependency WebAssembly (`wasm32-unknown-unknown`) C-ABI bridge for `findagraph`.
+//! The functions that the web page calls in the WebAssembly build.
 //!
-//! Exposes the real, optimized Rust graph synthesis engine (`portfolio::find`),
-//! declarative formula engine (`formula::FormulaConstraint`), `graph6` codec, and all
-//! registered properties (`registry`) to the browser with zero external crates.
+//! Each takes UTF-8 text and leaves JSON that [`wasm_result_ptr`] and [`wasm_result_len`] locate.
+//! It returns 1, or 0 if the JSON is `{ ok: false, error }`.
+
+pub mod joint;
+pub mod kinds;
 
 use std::cell::RefCell;
 use std::slice;
 
-use crate::adaptive::{
-    verify_all, BipartiteConstraint, BridgelessConstraint, ConnectedConstraint, Constraint,
-    ExactDiameterConstraint, MaxDegreeConstraint, MaxDiameterConstraint, MinDegreeConstraint,
-    MinGirthConstraint, TriangleFreeConstraint,
-};
+use crate::search::constraints::Constraint;
 use crate::cat::functor::{complement, square, Functor, FUNCTORS};
 use crate::cat::parameter::{Accepts, Applied, Cost, Parameter, Value};
 use crate::cat::structure::{Kind, Structure};
 use crate::cat::{evaluate_graph, find, listed_name, parameters};
-use crate::formula::{
+use crate::query::formula::{
     eval_formula, eval_number, parse_expression, penalty_formula, BoolExpr, CmpOp, Expr, FormulaConstraint, Func,
     NumExpr, Subject, ALIASES,
 };
-use crate::bits::Bits;
+use crate::graph::bits::Bits;
 use crate::graph::{check_vertex_count, Graph};
-use crate::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
-use crate::portfolio::{self, Answer, Query};
-use crate::propagator::check_feasibility_with;
-use crate::property_info::{property_info, FORMULA_PRESETS};
-use crate::props_hard::HARD_PROPERTIES;
+use crate::graph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use crate::search::{self, portfolio::{self, Answer, Query}};
+use crate::proof::propagator::check_feasibility_with;
+use crate::props::info::{property_info, FORMULA_PRESETS};
+use crate::props::hard::HARD_PROPERTIES;
 use crate::query::{self, Other};
-use crate::registry::{eval_bool, eval_num, property_kind, PropertyKind};
-use crate::schema::{SearchResult, Spec};
-use crate::spectral::{adjacency_spectrum, laplacian_spectrum};
-use crate::theory::{compare_property, requirement, Requirement};
+use crate::props::registry::{eval_bool, eval_num, property_kind, PropertyKind};
+use crate::query::spec::{SearchResult, Spec};
+use crate::props::spectral::{adjacency_spectrum, laplacian_spectrum};
+use crate::proof::theory::{requirement, Requirement};
 use crate::with_row_type;
 
 thread_local! {
-    static RESULT_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::new());
+    static RESULT_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static LOADED: RefCell<Option<Box<dyn LoadedGraph>>> = RefCell::new(None);
 }
 
@@ -53,6 +51,8 @@ pub extern "C" fn wasm_alloc(len: usize) -> *mut u8 {
     ptr
 }
 
+/// # Safety
+/// `ptr` must come from [`wasm_alloc`] with the same `len`, and not be used again.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() && len > 0 {
@@ -108,7 +108,7 @@ fn json_property_num(name: &str, x: f64) -> String {
     match x {
         _ if x.is_finite() => x.to_string(),
         _ if x.is_nan() => "null".to_string(),
-        _ if crate::formula::CAN_BE_INFINITE.contains(&base) => "\"infinity\"".to_string(),
+        _ if crate::query::formula::CAN_BE_INFINITE.contains(&base) => "\"infinity\"".to_string(),
         _ if x > 0.0 => "\"overflow\"".to_string(),
         _ => "\"-overflow\"".to_string(),
     }
@@ -151,7 +151,7 @@ fn construction_is_too_large<B: Bits>(g: &Graph<B>, name: &str) -> bool {
     !applied.functors.is_empty()
         && applied
             .transform(&Structure::from_graph(g))
-            .map_or(true, |s| check_vertex_count(s.n).is_err())
+            .is_none_or(|s| check_vertex_count(s.n).is_err())
 }
 
 impl<B: Bits> LoadedGraph for Graph<B> {
@@ -225,6 +225,9 @@ fn load_graph(g6: &str) -> Result<Box<dyn LoadedGraph>, String> {
 }
 
 /// Decode a `graph6` string for later `wasm_eval_property` and `wasm_spectrum` calls.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_load_graph(ptr: *const u8, len: usize) -> i32 {
     let Some(g6) = read_input(ptr, len) else {
@@ -237,6 +240,9 @@ pub unsafe extern "C" fn wasm_load_graph(ptr: *const u8, len: usize) -> i32 {
 }
 
 /// Read the text form of a graph of any kind for later `wasm_eval_property` calls.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_load_structure(ptr: *const u8, len: usize) -> i32 {
     let Some(text) = read_input(ptr, len) else {
@@ -302,6 +308,9 @@ impl ListedProperty<'_> {
 /// label, kind, group, desc, slow, underlying, args }] }` in display order. `id` is the name with
 /// example arguments, `base` the name alone, and `kind` is `num` or `bool`. Properties of simple
 /// graphs apply to the underlying graph of the other kinds.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_list_properties(ptr: *const u8, len: usize) -> i32 {
     let Some(kind) = read_input(ptr, len) else {
@@ -371,6 +380,9 @@ pub extern "C" fn wasm_list_vocabulary() -> i32 {
 /// the keys of a request for [`wasm_synthesize`] with their numbers, `constraints` are `{ name, op,
 /// target, boolean }` for one property each, where `op` is `true` or `false` for a boolean one, and
 /// `formulas` are `{ src, properties }` for the rest.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_parse_query(ptr: *const u8, len: usize) -> i32 {
     let Some(input) = read_input(ptr, len) else {
@@ -410,6 +422,9 @@ pub unsafe extern "C" fn wasm_parse_query(ptr: *const u8, len: usize) -> i32 {
 }
 
 /// The query for a request in the form that [`wasm_synthesize`] takes, as `{ ok, value }`.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_write_query(ptr: *const u8, len: usize) -> i32 {
     let Some(request) = read_input(ptr, len) else {
@@ -428,6 +443,9 @@ fn split_kind(input: &str) -> Result<(Kind, &str), String> {
 /// formula on the others. Returns `{ ok, type, properties, hint }`: `type` is `bool` or `num`,
 /// `properties` are the canonical names of all properties used, and `hint` says why a bare number
 /// is not a condition.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_check_formula(ptr: *const u8, len: usize) -> i32 {
     let Some(input) = read_input(ptr, len) else {
@@ -509,6 +527,9 @@ impl Subject for GivenValues<'_> {
 /// Returns `{ ok: true, type: "bool", value, penalty }`, `{ ok: true, type: "num", value }`, or
 /// `{ ok: false, unknown, error }`, where `unknown` says that the result depends on a property
 /// whose value is not known.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_eval_formula(ptr: *const u8, len: usize) -> i32 {
     let Some(input) = read_input(ptr, len) else {
@@ -541,6 +562,9 @@ pub unsafe extern "C" fn wasm_eval_formula(ptr: *const u8, len: usize) -> i32 {
 
 /// Apply a construction such as `line` to a graph. The input is its name on the first line and the
 /// graph as `graph6` on the second. Returns `{ ok, graph6 }`.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_apply_construction(ptr: *const u8, len: usize) -> i32 {
     let Some(input) = read_input(ptr, len) else {
@@ -569,6 +593,9 @@ pub unsafe extern "C" fn wasm_apply_construction(ptr: *const u8, len: usize) -> 
 
 /// Evaluate one property of the loaded graph. The input is its name, with any arguments and
 /// construction. Returns `{ ok, value }` with the value as in [`LoadedGraph::property_json`].
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
     let Some(name) = read_input(ptr, len) else {
@@ -581,6 +608,9 @@ pub unsafe extern "C" fn wasm_eval_property(ptr: *const u8, len: usize) -> i32 {
 }
 
 /// Eigenvalues of the loaded graph's `adjacency` or `laplacian` matrix, as named by the input.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_spectrum(ptr: *const u8, len: usize) -> i32 {
     let Some(kind) = read_input(ptr, len) else {
@@ -596,97 +626,59 @@ pub unsafe extern "C" fn wasm_spectrum(ptr: *const u8, len: usize) -> i32 {
     })
 }
 
-struct ParsedRequest {
-    n: usize,
-    regular: Option<usize>,
-    target_m: Option<usize>,
-    connected: bool,
-    bridgeless: bool,
-    triangle_free: bool,
-    bipartite: bool,
-    girth_min: Option<usize>,
-    diam_max: Option<usize>,
-    diam_eq: Option<usize>,
-    min_deg: Option<usize>,
-    max_deg: Option<usize>,
-    max_iters: usize,
+/// A request of the web page.
+struct Request {
+    /// What the controls ask for.
+    spec: Spec,
+    formulas: Vec<String>,
+    steps: usize,
     restarts: usize,
     seed: u64,
-    formulas: Vec<String>,
 }
 
-fn parse_request(req: &str) -> Result<ParsedRequest, String> {
-    let mut pr = ParsedRequest {
-        n: 10,
-        regular: None,
-        target_m: None,
-        connected: false,
-        bridgeless: false,
-        triangle_free: false,
-        bipartite: false,
-        girth_min: None,
-        diam_max: None,
-        diam_eq: None,
-        min_deg: None,
-        max_deg: None,
-        max_iters: query::DEFAULT_STEPS as usize,
+/// Read `key=value` lines. A line without a value asks for nothing.
+fn parse_request(text: &str) -> Result<Request, String> {
+    let mut request = Request {
+        spec: Spec { n: 10, ..Spec::default() },
+        formulas: Vec::new(),
+        steps: query::DEFAULT_STEPS as usize,
         restarts: query::DEFAULT_RESTARTS as usize,
         seed: query::DEFAULT_SEED,
-        formulas: Vec::new(),
     };
-    for raw_line in req.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
+    let spec = &mut request.spec;
+    for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
+        let value = value.trim();
+        if value.is_empty() {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        let k = k.trim();
-        let v = v.trim();
-        if v.is_empty() {
-            continue;
-        }
-        match k {
+        let number = value.parse::<usize>().ok();
+        let yes = value == "1" || value == "true";
+        match key.trim() {
             "n" => {
-                // Parse as `u64`: `usize` is only 32 bits on wasm.
-                let n: u64 = v
-                    .parse()
-                    .map_err(|_| format!("invalid vertex count n={v}"))?;
+                // `usize` has only 32 bits on wasm.
+                let n: u64 = value.parse().map_err(|_| format!("invalid vertex count n={value}"))?;
                 check_vertex_count(usize::try_from(n).unwrap_or(usize::MAX))?;
-                pr.n = n as usize;
+                spec.n = n as usize;
             }
-            "regular" => pr.regular = v.parse::<usize>().ok(),
-            "m" => pr.target_m = v.parse::<usize>().ok(),
-            "connected" => pr.connected = v == "1" || v == "true",
-            "bridgeless" => pr.bridgeless = v == "1" || v == "true",
-            "triangle_free" => pr.triangle_free = v == "1" || v == "true",
-            "bipartite" => pr.bipartite = v == "1" || v == "true",
-            "girth_min" => pr.girth_min = v.parse::<usize>().ok(),
-            "diameter_max" => pr.diam_max = v.parse::<usize>().ok(),
-            "diameter_eq" => pr.diam_eq = v.parse::<usize>().ok(),
-            "min_deg" => pr.min_deg = v.parse::<usize>().ok(),
-            "max_deg" => pr.max_deg = v.parse::<usize>().ok(),
-            "max_iters" => {
-                if let Ok(x) = v.parse::<usize>() {
-                    pr.max_iters = x.clamp(100, 200_000);
-                }
-            }
-            "restarts" => {
-                if let Ok(x) = v.parse::<usize>() {
-                    pr.restarts = x.clamp(1, 50);
-                }
-            }
-            "seed" => {
-                if let Ok(x) = v.parse::<u64>() {
-                    pr.seed = x;
-                }
-            }
-            "formula" => pr.formulas.push(v.to_string()),
+            "regular" => spec.regular = number,
+            "m" => spec.m = number,
+            "connected" => spec.connected = yes,
+            "bridgeless" => spec.bridgeless = yes,
+            "triangle_free" => spec.triangle_free = yes,
+            "bipartite" => spec.bipartite = yes,
+            "girth_min" => spec.min_girth = number,
+            "diameter_max" => spec.max_diameter = number,
+            "diameter_eq" => spec.exact_diameter = number,
+            "min_deg" => spec.min_degree = number,
+            "max_deg" => spec.max_degree = number,
+            "max_iters" => request.steps = number.map_or(request.steps, |x| x.clamp(100, 200_000)),
+            "restarts" => request.restarts = number.map_or(request.restarts, |x| x.clamp(1, 50)),
+            "seed" => request.seed = value.parse().unwrap_or(request.seed),
+            "formula" => request.formulas.push(value.to_string()),
             _ => {}
         }
     }
-    Ok(pr)
+    Ok(request)
 }
 
 /// Parse every formula into its top-level conjuncts.
@@ -701,7 +693,7 @@ fn parse_formulas(sources: &[String]) -> Result<Vec<FormulaConstraint>, String> 
 }
 
 /// Copy a conjunct that every solution must satisfy into `spec`, when `spec` can express it, so
-/// the exact mathematical propagator (`check_feasibility`) takes it into account.
+/// the prover takes it into account.
 fn apply_conjunct_to_spec(spec: &mut Spec, conjunct: &BoolExpr) {
     let (name, op, value) = match conjunct {
         BoolExpr::BoolProp(name) => {
@@ -753,218 +745,88 @@ fn apply_conjunct_to_spec(spec: &mut Spec, conjunct: &BoolExpr) {
     }
 }
 
-fn build_spec(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Spec {
-    let mut spec = Spec {
-        n: pr.n,
-        m: pr.target_m,
-        regular: pr.regular,
-        connected: pr.connected,
-        bridgeless: pr.bridgeless,
-        bipartite: pr.bipartite,
-        triangle_free: pr.triangle_free,
-        min_girth: pr.girth_min,
-        max_diameter: pr.diam_max,
-        exact_diameter: pr.diam_eq,
-        max_degree: pr.max_deg,
-        ..Spec::default()
+/// The controls of a request together with what its formulas add to them, and the formulas.
+fn for_the_prover(spec: &Spec, conjuncts: &[FormulaConstraint]) -> (Spec, Vec<Requirement>) {
+    let mut spec = spec.clone();
+    conjuncts.iter().for_each(|c| apply_conjunct_to_spec(&mut spec, c.expr()));
+    (spec, conjuncts.iter().map(|c| requirement(c.expr().clone())).collect())
+}
+
+fn unsat_json(refusal: SearchResult) -> String {
+    let SearchResult::Unsat { reason, conflicting, derivation } = refusal else {
+        unreachable!("a refusal is unsatisfiable")
     };
-    for conjunct in conjuncts {
-        apply_conjunct_to_spec(&mut spec, conjunct.expr());
-    }
-    spec
+    format!(
+        "{{\"ok\":true,\"unsat\":true,\"found\":false,\"reason\":{},\"conflicting\":{},\"derivation\":{}}}",
+        json_str(&reason),
+        json_list(conflicting.iter().map(|c| json_str(c))),
+        json_list(derivation.iter().map(|d| json_str(d))),
+    )
 }
 
-/// Prove that no graph matches the request, if the direct rules or the theorems show it.
-fn check_request(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Option<SearchResult> {
-    check_feasibility_with(&build_spec(pr, conjuncts), &request_formulas(pr, conjuncts))
-}
-
-/// What a request asks for beside the fields of its [`Spec`].
-fn request_formulas(pr: &ParsedRequest, conjuncts: &[FormulaConstraint]) -> Vec<Requirement> {
-    let mut formulas: Vec<Requirement> = conjuncts.iter().map(|c| requirement(c.expr().clone())).collect();
-    if let Some(d) = pr.min_deg {
-        formulas.push(requirement(compare_property("min_degree", CmpOp::Ge, d as f64)));
-    }
-    formulas
-}
-
-fn write_unsat_json(reason: &str, conflicting: &[String], derivation: &[String]) {
-    let mut out = String::with_capacity(512);
-    out.push_str("{\"ok\":true,\"unsat\":true,\"found\":false,\"reason\":");
-    push_json_str(&mut out, reason);
-    out.push_str(",\"conflicting\":[");
-    for (i, c) in conflicting.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        push_json_str(&mut out, c);
-    }
-    out.push_str("],\"derivation\":[");
-    for (i, d) in derivation.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        push_json_str(&mut out, d);
-    }
-    out.push_str("]}");
-    set_result(out.into_bytes());
-}
-
-/// Fast mathematical feasibility check using `propagator::check_feasibility_with`.
-/// Returns JSON `{ ok: true, unsat: true, reason, conflicting, derivation }` when
-/// a contradiction is mathematically proven, or `{ ok: true, unsat: false }`.
+/// Look for a proof that no graph matches a request, in the form that [`wasm_synthesize`] takes.
+/// Returns `{ ok, unsat: true, reason, conflicting, derivation }`, or `{ ok, unsat: false }`.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_check_feasibility(ptr: *const u8, len: usize) -> i32 {
-    let Some(req) = read_input(ptr, len) else {
+    let Some(text) = read_input(ptr, len) else {
         return 0;
     };
-    let pr = match parse_request(req) {
-        Ok(pr) => pr,
-        Err(e) => {
-            write_error_json(&e);
-            return 0;
-        }
-    };
-    let conjuncts = match parse_formulas(&pr.formulas) {
-        Ok(conjuncts) => conjuncts,
-        Err(e) => {
-            write_error_json(&e);
-            return 0;
-        }
-    };
-    if let Some(SearchResult::Unsat {
-        reason,
-        conflicting,
-        derivation,
-    }) = check_request(&pr, &conjuncts)
-    {
-        write_unsat_json(&reason, &conflicting, &derivation);
-        return 1;
-    }
-    set_result(b"{\"ok\":true,\"unsat\":false}".to_vec());
-    1
+    finish(parse_request(text).and_then(|request| {
+        let (spec, formulas) = for_the_prover(&request.spec, &parse_formulas(&request.formulas)?);
+        Ok(check_feasibility_with(&spec, &formulas).map_or("{\"ok\":true,\"unsat\":false}".to_string(), unsat_json))
+    }))
 }
 
-/// Synthesize a graph using the real optimized Rust `adaptive::solve_adaptive` engine.
+/// Find a graph for a request, given as `key=value` lines. Returns `{ ok, found, graph6, iterations,
+/// restartsUsed, energy, satisfied, total }`, or the answer of [`wasm_check_feasibility`] if there
+/// is no such graph.
 ///
-/// Input format: newline-delimited `key=value` lines.
+/// # Safety
+/// `ptr` must be null or point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_synthesize(ptr: *const u8, len: usize) -> i32 {
-    let Some(req) = read_input(ptr, len) else {
+    let Some(text) = read_input(ptr, len) else {
         return 0;
     };
-
-    let pr = match parse_request(req) {
-        Ok(pr) => pr,
-        Err(e) => {
-            write_error_json(&e);
-            return 0;
-        }
-    };
-    with_row_type!(pr.n, B => synthesize::<B>(pr))
+    finish(parse_request(text).and_then(|request| with_row_type!(request.spec.n, B => synthesize::<B>(&request))))
 }
 
-fn synthesize<B: Bits>(pr: ParsedRequest) -> i32 {
-    let conjuncts = match parse_formulas(&pr.formulas) {
-        Ok(conjuncts) => conjuncts,
-        Err(e) => {
-            write_error_json(&e);
-            return 0;
-        }
-    };
-
-    let spec = build_spec(&pr, &conjuncts);
-    let formulas = request_formulas(&pr, &conjuncts);
-    let mut constraints: Vec<Box<dyn Constraint<B>>> = Vec::new();
-    if pr.connected {
-        constraints.push(Box::new(ConnectedConstraint));
+fn synthesize<B: Bits>(request: &Request) -> Result<String, String> {
+    let conjuncts = parse_formulas(&request.formulas)?;
+    let (spec, formulas) = for_the_prover(&request.spec, &conjuncts);
+    let mut constraints = search::constraints::<B>(&request.spec);
+    constraints.extend(conjuncts.into_iter().map(|c| Box::new(c) as Box<dyn Constraint<B>>));
+    if constraints.is_empty() && spec.regular.is_none() {
+        return Err("Add at least one constraint before synthesizing.".to_string());
     }
-    if pr.bridgeless {
-        constraints.push(Box::new(BridgelessConstraint));
-    }
-    if pr.triangle_free {
-        constraints.push(Box::new(TriangleFreeConstraint));
-    }
-    if pr.bipartite {
-        constraints.push(Box::new(BipartiteConstraint));
-    }
-    if let Some(g) = pr.girth_min {
-        constraints.push(Box::new(MinGirthConstraint(g)));
-    }
-    if let Some(d) = pr.diam_max {
-        constraints.push(Box::new(MaxDiameterConstraint(d)));
-    }
-    if let Some(d) = pr.diam_eq {
-        constraints.push(Box::new(ExactDiameterConstraint(d)));
-    }
-    if let Some(d) = pr.min_deg {
-        constraints.push(Box::new(MinDegreeConstraint(d)));
-    }
-    if let Some(d) = pr.max_deg {
-        constraints.push(Box::new(MaxDegreeConstraint(d)));
-    }
-
-    for conjunct in conjuncts {
-        constraints.push(Box::new(conjunct));
-    }
-    // A requested edge count is a requirement, not only the size of the starting graph. A requested
-    // degree already fixes it.
-    if let (Some(m), None) = (pr.target_m, pr.regular) {
-        let size = FormulaConstraint::parse(&format!("size == {m}")).expect("size is a property");
-        constraints.push(Box::new(size));
-    }
-
-    if constraints.is_empty() {
-        if let Some(SearchResult::Unsat { reason, conflicting, derivation }) = check_feasibility_with(&spec, &formulas) {
-            write_unsat_json(&reason, &conflicting, &derivation);
-            return 1;
-        }
-        write_error_json("Add at least one constraint before synthesizing.");
-        return 0;
-    }
-
-    let answer = portfolio::find(&Query {
+    let (found, graph, penalty, steps, runs) = match portfolio::find(&Query {
         constraints: &constraints,
         spec: &spec,
         formulas: &formulas,
-        steps: pr.max_iters * pr.restarts,
-        seed: pr.seed,
+        steps: request.steps * request.restarts,
+        seed: request.seed,
         stop: None,
-    });
-    let (found, graph, best_pen, total_iters, restarts_used) = match answer {
+    }) {
         Answer::Found { graph, steps, runs, .. } => (true, graph, 0.0, steps, runs),
         Answer::NotFound { graph, penalty, steps, runs } => (false, graph, penalty, steps, runs),
-        Answer::Impossible(unsat) => {
-            if let SearchResult::Unsat { reason, conflicting, derivation } = unsat {
-                write_unsat_json(&reason, &conflicting, &derivation);
-            }
-            return 1;
-        }
+        Answer::Impossible(refusal) => return Ok(unsat_json(refusal)),
     };
-
-    let certificates = verify_all(&graph, &constraints);
-    let sat_count = certificates.iter().filter(|c| c.satisfied).count();
-    let total_certs = certificates.len();
-
-    let mut out = String::with_capacity(4096);
-    use std::fmt::Write;
-    out.push_str("{\"ok\":true,\"found\":");
-    out.push_str(if found { "true" } else { "false" });
-    out.push_str(",\"graph6\":");
-    push_json_str(&mut out, &encode_graph6(&graph));
-    let _ = write!(
-        out,
-        ",\"iterations\":{total_iters},\"restartsUsed\":{restarts_used},\"energy\":{best_pen:.6},\"satisfied\":{sat_count},\"total\":{total_certs}}}"
-    );
-    set_result(out.into_bytes());
-    1
+    Ok(format!(
+        "{{\"ok\":true,\"found\":{found},\"graph6\":{},\"iterations\":{steps},\"restartsUsed\":{runs},\"energy\":{penalty:.6},\"satisfied\":{},\"total\":{}}}",
+        json_str(&encode_graph6(&graph)),
+        constraints.iter().filter(|c| c.verify(&graph).satisfied).count(),
+        constraints.len(),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builders::regular_circulant;
-    use crate::registry::all_properties;
+    use crate::graph::builders::regular_circulant;
+    use crate::props::registry::all_properties;
 
     fn call(f: unsafe extern "C" fn(*const u8, usize) -> i32, req: &str) -> (i32, String) {
         let status = unsafe { f(req.as_ptr(), req.len()) };
@@ -1016,7 +878,7 @@ mod tests {
             assert!(json.contains("No graph has: Planar with χ ≥ 5 (result 118). "), "{json}");
         }
         let (_, json) = call(wasm_check_feasibility, "n=10\nmin_deg=6\nformula=is_planar");
-        assert!(json.contains("min_degree >= 6"), "{json}");
+        assert!(json.contains("min_degree>=6"), "{json}");
     }
 
     #[test]
@@ -1131,7 +993,7 @@ mod tests {
         let (_, json) = call(wasm_apply_construction, &format!("square\n{c5}"));
         assert_eq!(json, "{\"ok\":true,\"graph6\":\"D~{\"}"); // K5
         assert!(call(wasm_apply_construction, &format!("root\n{c5}")).1.contains("unknown construction"));
-        let big = encode_graph6(&regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap());
+        let big = encode_graph6(&regular_circulant::<crate::graph::bits::Wide<256>>(9000, 2).unwrap());
         assert!(call(wasm_apply_construction, &format!("total\n{big}")).1.contains("total(G)"));
         // The complement of a large sparse graph has many edges, but it is only a matrix of bits.
         assert!(call(wasm_apply_construction, &format!("complement\n{big}")).1.starts_with("{\"ok\":true"));
@@ -1139,7 +1001,7 @@ mod tests {
 
     #[test]
     fn values_that_are_too_large_are_not_undefined() {
-        let g = regular_circulant::<crate::bits::Wide<256>>(9000, 2).unwrap();
+        let g = regular_circulant::<crate::graph::bits::Wide<256>>(9000, 2).unwrap();
         assert_eq!(g.property_json("size(total(G))"), "\"too large\"");
         let g = regular_circulant::<u128>(60, 2).unwrap();
         assert_eq!(g.property_json("diameter(cone(G))"), "2");
@@ -1162,7 +1024,7 @@ mod tests {
     fn evaluates_properties_of_a_loaded_graph() {
         assert!(call(wasm_eval_property, "girth").1.contains("no graph loaded"));
         for n in [10, 200, 1000] {
-            let g = regular_circulant::<crate::bits::Wide<16>>(n, 2).unwrap();
+            let g = regular_circulant::<crate::graph::bits::Wide<16>>(n, 2).unwrap();
             assert_eq!(call(wasm_load_graph, &encode_graph6(&g)).0, 1);
             let value = |name: &str| call(wasm_eval_property, name).1;
             assert_eq!(value("girth"), format!("{{\"ok\":true,\"value\":{n}}}"));

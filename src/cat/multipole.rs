@@ -1,11 +1,10 @@
-//! Boundary relations of cubic multipoles under local edge-labelling rules.
+//! Pieces of cubic graphs with open edges, called legs, and the labels that the legs can have.
 //!
-//! A cubic `k`-pole `M` consists of degree-3 vertices, internal edges (parallel edges and
-//! self-loops allowed), and `k` ordered boundary legs (each either dangling at a vertex or one end
-//! of a straight edge joining two legs directly). Given a [`LabelSystem`] (such as
-//! [`FourCover`] for #57, [`FanRaspaud`] for #99, or [`BergeFulkerson`] for #98), the boundary
-//! relation `R(M)` is the set of all boundary label tuples extendable to a valid labelling of `M`,
-//! optionally weighted by exact extension counts using [`crate::cat::exact::Exact`].
+//! A cubic `k`-pole `M` has vertices of degree 3, edges (parallel ones and loops allowed) and `k`
+//! numbered legs. A leg hangs at a vertex or is one end of a straight edge between two legs. A
+//! [`LabelSystem`] says which labels may meet at a vertex. The relation `R(M)` is the set of label
+//! tuples on the legs that extend to a labelling of `M`, with the number of extensions if asked.
+//! `docs/cubic-multipoles.md` has the definitions and results.
 //!
 //! Tuple indexing uses little-endian base-`L`:
 //! `index = t[0] + t[1]*L + ... + t[k-1]*L^(k-1)`.
@@ -13,10 +12,13 @@
 //! Leg permutations use the gather convention: `new_tuple[i] = old_tuple[perm[i]]`, so `perm[i]`
 //! names the old leg placed at new position `i`.
 
-use crate::bits::Bits;
+pub mod closure;
+pub mod reduce;
+
+use crate::graph::bits::Bits;
 use crate::cat::exact::Exact;
 use crate::graph::Graph;
-use crate::graph6::decode_graph6;
+use crate::graph::graph6::decode_graph6;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
@@ -137,7 +139,7 @@ pub trait LabelSystem: Clone + std::fmt::Debug {
         (parity & all_mask) == expected
     }
 
-    /// Human-readable representation of a label.
+    /// Text of a label.
     fn format_label(&self, label: u8) -> String {
         if self.num_indices() == 0 {
             return label.to_string();
@@ -273,7 +275,7 @@ impl LabelSystem for FourCover {
     }
 }
 
-/// Problem #99: Fan-Raspaud conjecture — 3 perfect matchings with no common edge (repeated allowed).
+/// Problem #99: Fan-Raspaud conjecture: 3 perfect matchings with no common edge (repeated allowed).
 ///
 /// 3 indices, label sizes in `{0, 1, 2}` -> 7 labels, 24 ordered triples (4 unordered), 6 symmetries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -313,7 +315,7 @@ impl LabelSystem for FanRaspaud {
     }
 }
 
-/// Problem #98: Berge-Fulkerson conjecture — 6 perfect matchings covering each edge twice (repeated allowed).
+/// Problem #98: Berge-Fulkerson conjecture: 6 perfect matchings covering each edge twice (repeated allowed).
 ///
 /// 6 indices, label size `{2}` -> 15 labels, 90 ordered triples (15 unordered), 720 symmetries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2887,7 +2889,7 @@ pub fn witness_with_limit<S: LabelSystem>(
     Ok(Some(labelling))
 }
 
-/// Independently verify that `labelling` satisfies every vertex triple, edge duality, and
+/// Check that `labelling` satisfies every vertex triple, edge duality, and
 /// optional boundary `target` on `m`.
 pub fn verify_witness<S: LabelSystem>(
     m: &Multipole,
@@ -3110,7 +3112,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_a_closed_graphs() {
+    fn closed_graphs() {
         let p = Multipole::from_graph6(PETERSEN_G6).unwrap();
         let j5 = Multipole::from_graph6(FLOWER_J5_G6).unwrap();
         let j7 = flower_snark(7);
@@ -3174,7 +3176,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_b_w34_and_order_42_from_pieces() {
+    fn w34_and_order_42_from_pieces() {
         let pet = Multipole::from_graph6(PETERSEN_G6).unwrap();
         let (p_u, p_v) = match pet.edges()[0] {
             Edge { a: Endpoint::Vertex(u), b: Endpoint::Vertex(v) } => (u, v),
@@ -3271,7 +3273,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_c_relation_sizes_and_parity() {
+    fn relation_sizes_and_parity() {
         let pet = Multipole::from_graph6(PETERSEN_G6).unwrap();
         let (p_u, p_v) = match pet.edges()[0] {
             Edge { a: Endpoint::Vertex(u), b: Endpoint::Vertex(v) } => (u, v),
@@ -3327,7 +3329,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_d_containments() {
+    fn containments() {
         let digon = Multipole::digon();
         let edge = Multipole::straight_edge();
         let tri = Multipole::triangle();
@@ -3400,7 +3402,7 @@ mod tests {
         assert!(join(&r, &r, &[(0, 0), (0, 1)], &FourCover).is_err());
     }
 
-    // Extension-proof test #95: Tutte 5-flow (values 1..4 mod 5, dual(x) = -x mod 5, sum = 0 mod 5).
+    // Tutte 5-flow (values 1..4 mod 5, dual(x) = -x mod 5, sum = 0 mod 5).
     #[derive(Clone, Copy, Debug)]
     struct TutteFiveFlow;
 
@@ -3450,8 +3452,8 @@ mod tests {
         verify_witness(&pet, &TutteFiveFlow, &wp, None).unwrap();
     }
 
-    // Extension-proof test #94: even subgraphs (4 layers, each edge in >= 1 layer) with cost = total size.
-    // Note: a fixed number of even subgraphs gives an UPPER bound on shortest cycle cover length.
+    // Even subgraphs (4 layers, each edge in >= 1 layer) with cost = total size.
+    // A fixed number of even subgraphs gives an upper bound on shortest cycle cover length.
     #[derive(Clone, Copy, Debug)]
     struct FourEvenCover;
 

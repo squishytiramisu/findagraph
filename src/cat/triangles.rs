@@ -18,8 +18,8 @@
 use super::minimum::{entry, hitting_set_between, members, with_set_type};
 use super::parameter::{Arg, Cost, Parameter, Value};
 use super::structure::Structure;
-use crate::bits::{Bits, MAX_CAPACITY};
-use crate::builders::Rng;
+use crate::graph::bits::{Bits, MAX_CAPACITY};
+use crate::graph::builders::Rng;
 use std::collections::HashMap;
 
 /// Triangles linked through shared edges, as positions in `edges`.

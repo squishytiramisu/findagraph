@@ -2,14 +2,18 @@
 //!
 //! A query is a list of requirements separated by commas or `&&`, such as
 //! `n=10, regular=3, connected, girth>=5, chromatic_number(line(G)) == 4`. Each one is a formula
-//! (see [`crate::formula`]), or one of a few things that only a query can say: `regular=3`, and the
+//! (see [`crate::query::formula`]), or one of a few things that only a query can say: `regular=3`, and the
 //! settings `steps`, `restarts` and `seed`.
 //!
 //! The page also has a control for each common requirement. [`parse`] sorts the requirements into
 //! those that a control can show and the others, and [`write`] turns the state of the controls back
 //! into a query, so that both always say the same.
 
-use crate::formula::{parse_formula, BoolExpr, CmpOp, NumExpr};
+pub mod formula;
+pub mod spec;
+pub mod text;
+
+use crate::query::formula::{parse_formula, BoolExpr, CmpOp, NumExpr};
 
 /// Steps, restarts and seed of a search that says nothing about them. [`write`] leaves these out.
 pub const DEFAULT_STEPS: u64 = 6000;
@@ -242,7 +246,7 @@ pub fn write(request: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::property_info::FORMULA_PRESETS;
+    use crate::props::info::FORMULA_PRESETS;
 
     fn formulas(input: &str) -> Vec<Other> {
         parse(input).unwrap().others

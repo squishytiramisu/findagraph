@@ -1,12 +1,12 @@
 //! Parameters and searches for the kinds of graphs other than simple ones, checked against direct
 //! brute force that follows the definitions.
 
-use findagraph::builders::Rng;
+use findagraph::graph::builders::Rng;
 use findagraph::cat::kind_search::{find_structure, KindQuery};
 use findagraph::cat::parameter::{Applied, Value};
 use findagraph::cat::structure::{Cell, Kind, Structure};
 use findagraph::cat::{evaluate, parameters};
-use findagraph::formula::{eval_formula, parse_formula_for};
+use findagraph::query::formula::{eval_formula, parse_formula_for};
 use std::process::Command;
 
 fn value(s: &Structure, name: &str) -> Value {
@@ -485,7 +485,7 @@ fn searches_find_every_kind() {
         assert_eq!(again, result.structure);
         assert_eq!((again.kind, again.n), (q.kind, q.n));
         assert_eq!(eval_formula(&again, &parse_formula_for(q.kind, q.formula).unwrap()), Ok(true));
-        assert!(q.cells.map_or(true, |m| m == again.cells.len()));
+        assert!(q.cells.is_none_or(|m| m == again.cells.len()));
         if let Some((lo, hi)) = q.labels {
             assert!(again.cells.iter().all(|c| lo <= c.label && c.label <= hi));
         }

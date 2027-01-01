@@ -652,7 +652,7 @@ mod tests {
     use super::super::functor::named_graph;
     use super::super::term::Term;
     use super::*;
-    use crate::builders::Rng;
+    use crate::graph::builders::Rng;
     use crate::graph::Graph;
 
     fn at(s: &Structure, f: fn(&Structure, &[Arg]) -> Value, args: &[f64]) -> Value {

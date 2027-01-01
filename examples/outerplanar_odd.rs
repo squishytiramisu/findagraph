@@ -281,7 +281,6 @@ fn main() {
         let closed = with_edge(&t);
         (count.borrow_mut())(pieces.covers(&closed) && chains.covers(&closed));
     });
-    drop(count);
     let worst = roots.0.iter().map(|(t, _)| finish(t)).min().unwrap();
     println!("{results} results checked, {missing} not covered by the list, smallest weight of a whole graph {worst}");
     assert!(missing == 0 && worst >= 0, "no proof");

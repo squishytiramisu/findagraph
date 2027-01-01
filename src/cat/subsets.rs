@@ -57,7 +57,7 @@ impl Field {
 
     #[inline(always)]
     fn reduce(self, x: u64) -> u64 {
-        let q = (u128::from(x) * u128::from(self.inverse) >> 64) as u64;
+        let q = ((u128::from(x) * u128::from(self.inverse)) >> 64) as u64;
         let r = x - q * self.p;
         if r >= self.p { r - self.p } else { r }
     }
@@ -264,7 +264,7 @@ fn combine(residues: &[u64], primes: &[u32]) -> Exact {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builders::{regular_circulant, Rng};
+    use crate::graph::builders::{regular_circulant, Rng};
     use crate::graph::Graph;
 
     /// The sum over all maps, by the deletion of edges: `Z = across * Z(without) + (inside - across)

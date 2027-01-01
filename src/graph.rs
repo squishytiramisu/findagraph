@@ -1,4 +1,9 @@
-use crate::bits::Bits;
+pub mod bits;
+pub mod builders;
+pub mod graph6;
+pub mod isomorphism;
+
+use crate::graph::bits::Bits;
 
 /// Largest vertex count accepted from users. An adjacency matrix this size takes 32 MB, and
 /// memory grows with the square of the vertex count.
@@ -101,12 +106,6 @@ impl<B: Bits> Graph<B> {
     #[inline]
     pub fn common_neighbors(&self, u: usize, v: usize) -> usize {
         (self.adj[u] & self.adj[v]).count_ones() as usize
-    }
-
-    /// Number of triangles incident to edge (u, v) (assuming u and v are adjacent).
-    #[inline]
-    pub fn edge_triangles(&self, u: usize, v: usize) -> usize {
-        self.common_neighbors(u, v)
     }
 
     /// Degree-preserving 2-switch: replace (u, v), (x, y) with (u, y), (x, v).

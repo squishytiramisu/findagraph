@@ -2,7 +2,7 @@
 name = "findagraph"
 version = "0.2.0"
 edition = "2021"
-description = "Novel generative engine for synthesizing graphs matching arbitrary property constraints"
+description = "Finds a graph with given properties, or proves that none exists"
 license = "Apache-2.0"
 repository = "https://github.com/squishytiramisu/findagraph"
 
@@ -17,3 +17,12 @@ strip = true
 
 [workspace]
 members = ["site", "site/search"]
+
+# The solvers work on several arrays with one index, and pass their state from call to call.
+[workspace.lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[lints]
+workspace = true

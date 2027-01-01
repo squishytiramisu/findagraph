@@ -1,9 +1,9 @@
 //! Every way to enter a graph size on the command line must reject sizes the solver
 //! cannot handle with a clear message, never a panic or a misleading search result.
 
-use findagraph::cli::parse_spec;
-use findagraph::graph6::encode_graph6;
-use findagraph::schema::SearchResult;
+use findagraph::query::text::parse_spec;
+use findagraph::graph::graph6::encode_graph6;
+use findagraph::query::spec::SearchResult;
 use findagraph::search::solve;
 use std::process::{Command, Output};
 
@@ -42,8 +42,6 @@ fn formula_rejects_oversized_n() {
 fn queries_reject_oversized_n() {
     assert_too_large(&["n=16002 cubic connected"], "16002");
     assert_too_large(&["n=16002 omega<=2 alpha<=8000"], "16002");
-    assert_too_large(&["--adaptive", "n=16002 cubic connected"], "16002");
-    assert_too_large(&["--explain", "n=16002 cubic connected"], "16002");
 }
 
 #[test]
@@ -65,15 +63,13 @@ fn eval_rejects_oversized_graph6() {
 fn every_entry_point_accepts_more_than_128_vertices() {
     assert_prints(&["--formula", "130", "girth >= 3"], "Status: Found");
     assert_prints(&["n=1000 cubic connected girth>=5"], "Status: Found");
-    assert_prints(&["--adaptive", "n=300 bipartite connected"], "Status: Found");
-    assert_prints(&["--explain", "n=300 cubic"], "Estimated Tier");
     assert_prints(&["--min-n", "129", "140", "cubic connected"], "MIN_N=130");
     assert_prints(
         &["--conjecture", "129", "130", "cubic connected", "--claim", "is_bipartite && num_leaves > 0"],
         "COUNTEREXAMPLE FOUND at n=130",
     );
     let SearchResult::Found { graph, .. } =
-        solve::<findagraph::bits::Wide<4>>(&parse_spec("n=200 cubic connected").unwrap(), 1_000, 42)
+        solve::<findagraph::graph::bits::Wide<4>>(&parse_spec("n=200 cubic connected").unwrap(), 1_000, 42)
     else {
         panic!("no cubic graph on 200 vertices");
     };

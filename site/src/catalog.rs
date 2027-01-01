@@ -1,10 +1,10 @@
 //! Collects every result from the documents and the Lean files.
 
 use crate::lean::{is_name, Theorem};
-use findagraph::formula::parse_formula;
-use findagraph::joint::{self, Rule, Values, PARAMETERS};
-use findagraph::theory::{refute, requirement};
-use findagraph::theory_data::ROWS;
+use findagraph::query::formula::parse_formula;
+use findagraph::proof::joint::{self, Rule, Values, PARAMETERS};
+use findagraph::proof::theory::{refute, requirement};
+use findagraph::proof::theory_data::ROWS;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;

@@ -1,15 +1,15 @@
 //! Checks the rules for combinations of parameters, and the table of small graphs, against graphs
 //! whose parameters the engine computes, and checks that the documentation states the same rules.
 
-use findagraph::formula::CmpOp;
+use findagraph::query::formula::CmpOp;
 use findagraph::graph::BitGraph;
-use findagraph::graph6::decode_graph6;
-use findagraph::joint::{
+use findagraph::graph::graph6::decode_graph6;
+use findagraph::proof::joint::{
     decide, parse_values, rules, status, symbols, table, Decision, Status, Values, OPEN_PROBLEMS, PARAMETERS,
     TABLE_ORDER,
 };
-use findagraph::registry::eval_num;
-use findagraph::theory::{compare_property, refute, requirement};
+use findagraph::props::registry::eval_num;
+use findagraph::proof::theory::{compare_property, refute, requirement};
 use std::collections::HashSet;
 
 const DOC: &str = include_str!("../docs/parameter-combinations.md");

@@ -2,11 +2,11 @@
 //! counterexamples: every test formula is evaluated on all graphs with up to 7 vertices and on some
 //! larger ones.
 
-use findagraph::formula::{eval_formula, parse_formula};
+use findagraph::query::formula::{eval_formula, parse_formula};
 use findagraph::graph::BitGraph;
-use findagraph::graph6::decode_graph6;
-use findagraph::theory::{DIRECT_ROWS, ROWS_IN_CODE};
-use findagraph::theory_data::ROWS;
+use findagraph::graph::graph6::decode_graph6;
+use findagraph::proof::theory::{DIRECT_ROWS, ROWS_IN_CODE};
+use findagraph::proof::theory_data::ROWS;
 use std::collections::{HashMap, HashSet};
 
 const DOC: &str = include_str!("../docs/impossible-graphs.md");

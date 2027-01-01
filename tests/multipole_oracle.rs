@@ -1,19 +1,12 @@
-//! Completely independent mathematical oracle for cubic multipole labellings (#57, #99, #98).
-//!
-//! Built from first principles using only `std` and basic graph/graph6/snark/rng helpers from
-//! `findagraph::{builders, graph, graph6, snark}`. Does NOT depend on `findagraph::cat::multipole`
-//! in any of its core oracle functions.
+//! Counts labellings of cubic graphs and their pieces from the definitions, without
+//! `findagraph::cat::multipole`, and compares the results with that module.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use findagraph::builders::Rng;
+use findagraph::graph::builders::Rng;
 use findagraph::graph::BitGraph;
-use findagraph::graph6::decode_graph6;
-use findagraph::snark::{is_bridgeless, is_k_edge_colorable};
-
-// ---------------------------------------------------------------------------
-// 1. Label systems from raw definitions (#57, #99, #98)
-// ---------------------------------------------------------------------------
+use findagraph::graph::graph6::decode_graph6;
+use findagraph::props::edge_coloring::{is_bridgeless, is_k_edge_colorable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Sys {
@@ -87,10 +80,6 @@ impl Sys {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// 2. Graph helpers & structural checks (independent definitions)
-// ---------------------------------------------------------------------------
 
 const PETERSEN_G6: &str = "IheA@GUAo";
 const FLOWER_J5_G6: &str = "Ss@HOo?@GD?K???C_@O?K??@?@G_@P??o";
@@ -347,14 +336,10 @@ fn multigraph_is_connected_and_bridgeless(n: usize, edges: &[(usize, usize)]) ->
     true
 }
 
-// ---------------------------------------------------------------------------
-// 3. Direct Perfect Matching Enumerator & Exact Tuple Counters
-// ---------------------------------------------------------------------------
-
 /// Enumerate ALL perfect matchings of a simple graph as `u128` bitmasks of indices into `edges`.
 fn enumerate_perfect_matchings(n: usize, edges: &[(usize, usize)]) -> Vec<u128> {
     assert!(n <= 64 && edges.len() <= 128);
-    if n % 2 != 0 {
+    if !n.is_multiple_of(2) {
         return Vec::new();
     }
     let mut inc: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n]; // (neighbor, edge_idx)
@@ -455,13 +440,11 @@ fn count_pm_restricted(
     total
 }
 
-/// Exact counts for all three systems using ONLY the enumerated perfect matchings `pms`.
-///
-/// Identities used (all exact mathematical bijections):
+/// The counts for all three systems from the perfect matchings `pms`, by these identities:
 /// - `#99` (Fan-Raspaud): ordered triples `(M0, M1, M2)` with `M0 & M1 & M2 == 0`.
 ///   Every edge has count in `{0, 1, 2}`:
-///     `two = (M0 & M1) | (M1 & M2) | (M0 & M2)`
-///     `zero = all_edges ^ (M0 | M1 | M2)`
+///   `two = (M0 & M1) | (M1 & M2) | (M0 & M2)`
+///   `zero = all_edges ^ (M0 | M1 | M2)`
 /// - `#98` (Berge-Fulkerson): ordered 6-tuples `(M0..M5)` covering every edge exactly twice.
 ///   Meet-in-the-middle on triples `A = (M0, M1, M2)` and `B = (M3, M4, M5)`:
 ///   both must be valid `#99` triples, and `zero(B) == two(A) && two(B) == zero(A)`.
@@ -617,10 +600,6 @@ fn count_99_naive_pms(pms: &[u128]) -> u128 {
     }
     total
 }
-
-// ---------------------------------------------------------------------------
-// 4. Independent Brute-Force Multipole & Relation Enumerator
-// ---------------------------------------------------------------------------
 
 /// A cubic k-pole represented directly from the mathematical definition:
 /// - `n_verts` vertices of degree 3 (half-edges are either internal edges or legs)
@@ -846,9 +825,6 @@ impl OracleMultipole {
             }
         }
 
-        // Union-find on all half-edges so chains of straight edges collapse cleanly!
-        // Represent every edge of self and other as two endpoint tokens; merge paired leg tokens.
-        // Simpler: convert each glued leg pair into a temporary vertex of degree 2? No, track via adjacency walk!
         let mut edges = Vec::new();
         // Every non-glued edge stays; glued legs connect two edge-ends.
         let mut all_ends: Vec<(End, End)> = Vec::new();
@@ -977,7 +953,7 @@ fn brute_relation(mp: &OracleMultipole, sys: Sys) -> HashMap<Vec<u8>, u128> {
     if has_self_loop {
         // In a self-loop, the single edge appears twice at vertex v, so disjointness forces label == 0.
         // Only possible if 0 is a valid label (FanRaspaud), in which case the remaining edge must be `all` (size 3),
-        // which is invalid in all three systems!
+        // which is invalid in all three systems.
         return HashMap::new();
     }
     // Quick valid label lookup table
@@ -1052,22 +1028,20 @@ fn brute_relation(mp: &OracleMultipole, sys: Sys) -> HashMap<Vec<u8>, u128> {
         let va = match ea { End::Vert(v) => Some(v), End::Leg(_) => None };
         let vb = match eb { End::Vert(v) => Some(v), End::Leg(_) => None };
 
-        // Check if either endpoint already has 2 assigned edges (forces exact label!).
+        // Check if either endpoint already has 2 assigned edges (which determines the label).
         let mut forced: Option<u8> = None;
-        for vo in [va, vb] {
-            if let Some(v) = vo {
-                if v_cnt[v] == 2 {
-                    let need = all ^ v_used[v];
-                    if !is_valid[need as usize] {
+        for v in [va, vb].into_iter().flatten() {
+            if v_cnt[v] == 2 {
+                let need = all ^ v_used[v];
+                if !is_valid[need as usize] {
+                    return;
+                }
+                if let Some(f) = forced {
+                    if f != need {
                         return;
                     }
-                    if let Some(f) = forced {
-                        if f != need {
-                            return;
-                        }
-                    } else {
-                        forced = Some(need);
-                    }
+                } else {
+                    forced = Some(need);
                 }
             }
         }
@@ -1234,7 +1208,7 @@ fn all_pairings(items: &[usize]) -> Vec<Vec<(usize, usize)>> {
     out
 }
 
-/// Independent Kempe closure computation:
+/// Kempe closure computation:
 /// Start with S = parity-admissible tuples NOT in R(C).
 /// Repeatedly delete t from S if for some index pair (i, j), NO pairing of its {i,j}-legs
 /// keeps every swap of t (along ANY subset of paths in that pairing) inside S.
@@ -1380,10 +1354,6 @@ fn enumerate_smaller_loopless_5poles() -> (Vec<OracleMultipole>, Vec<OracleMulti
     (main_25, digon_10)
 }
 
-// ---------------------------------------------------------------------------
-// 5. Independent Witness Checker (from raw mathematical definitions ONLY)
-// ---------------------------------------------------------------------------
-
 /// Validate a witness from raw definitions:
 /// - `g` is simple, cubic, connected, bridgeless, girth >= 5, cyclically 4-edge-connected,
 ///   not 3-edge-colorable.
@@ -1391,7 +1361,7 @@ fn enumerate_smaller_loopless_5poles() -> (Vec<OracleMultipole>, Vec<OracleMulti
 /// - Coverage satisfies `sys` (#57: k=4, mult in {1,2}; #99: k=3, mult in {0,1,2}; #98: k=6, mult == 2).
 fn verify_witness(g: &BitGraph, sys: Sys, matchings: &[Vec<(usize, usize)>]) -> Result<(), String> {
     let n = g.n();
-    if n == 0 || n % 2 != 0 {
+    if n == 0 || !n.is_multiple_of(2) {
         return Err(format!("invalid vertex count n={n}"));
     }
     for u in 0..n {
@@ -1481,7 +1451,7 @@ fn verify_matching_cover(
     Ok(())
 }
 
-/// Helper: build the W34-family graph by replacing one (or zero) `K3,3 - P3` with `Heawood - P3`.
+/// build the W34-family graph by replacing one (or zero) `K3,3 - P3` with `Heawood - P3`.
 /// The graph is built from the piece relations and also as an explicit `BitGraph`.
 fn build_w34_family_from_pieces(replace_one_with_heawood: bool) -> BitGraph {
     build_w34_family_mode(replace_one_with_heawood, 2, false)
@@ -1540,7 +1510,7 @@ fn build_w34_family_mode(replace_one_with_heawood: bool, mode: usize, twist: boo
         leg_v
     };
 
-    let p_ord = if mode % 2 == 0 {
+    let p_ord = if mode.is_multiple_of(2) {
         [u_legs[0], u_legs[1], v_legs[0], v_legs[1]]
     } else {
         [u_legs[0], v_legs[0], u_legs[1], v_legs[1]]
@@ -1591,12 +1561,8 @@ fn build_w34_family_mode(replace_one_with_heawood: bool, mode: usize, twist: boo
     g
 }
 
-// ---------------------------------------------------------------------------
-// 6. Calibration Gate Tests (G-A, G-B, G-C, G-D) + Witness Checks
-// ---------------------------------------------------------------------------
-
 #[test]
-fn gate_a_closed_graphs_and_cross_check() {
+fn closed_graphs_and_cross_check() {
     // Label and triple counts from raw definitions
     assert_eq!(Sys::FourCover.labels().len(), 10);
     assert_eq!(Sys::FanRaspaud.labels().len(), 7);
@@ -1662,25 +1628,25 @@ fn gate_a_closed_graphs_and_cross_check() {
         let edges = g.edge_list();
         let pms = enumerate_perfect_matchings(g.n(), &edges);
         let (c57, c99, c98) = count_systems_from_pms(g.n(), &edges);
-        eprintln!("G-A {name}: |PM|={}, counts=({c57}, {c99}, {c98})", pms.len());
+        eprintln!("closed graph {name}: |PM|={}, counts=({c57}, {c99}, {c98})", pms.len());
         assert_eq!((c57, c99, c98), exp, "{name} PM counts mismatch");
     }
 }
 
 #[test]
-fn gate_b_w34_from_pieces_and_order42() {
-    // 1. W34 from pieces (mode 2: P legs (u0,u1)|(v0,v1), C legs (x0,x1)|(z0,z1))
+fn w34_from_pieces_and_order42() {
+    // W34 from pieces (mode 2: P legs (u0,u1)|(v0,v1), C legs (x0,x1)|(z0,z1))
     let w34_built = build_w34_family_from_pieces(false);
     assert_eq!(w34_built.n(), 34);
     assert_eq!(w34_built.m(), 51);
     assert!(w34_built.degrees().iter().all(|&d| d == 3));
     assert_eq!(w34_built.girth(), Some(5));
     let w34_c = count_systems_from_pms(w34_built.n(), &w34_built.edge_list());
-    eprintln!("G-B W34-built: counts={w34_c:?}, cyc4ec={}", is_cyclically_4_edge_connected(&w34_built));
+    eprintln!("W34 from pieces: counts={w34_c:?}, cyc4ec={}", is_cyclically_4_edge_connected(&w34_built));
     assert!(is_cyclically_4_edge_connected(&w34_built));
     assert_eq!(w34_c, (0, 545760, 5322240));
 
-    // 2. Order 42 (one K3,3 - P3 replaced by Heawood - P3)
+    // Order 42 (one K3,3 - P3 replaced by Heawood - P3)
     let g42 = build_w34_family_from_pieces(true);
     assert_eq!(g42.n(), 42);
     assert_eq!(g42.m(), 63);
@@ -1688,7 +1654,6 @@ fn gate_b_w34_from_pieces_and_order42() {
     assert_eq!(g42.girth(), Some(5));
     assert!(is_bridgeless(&g42));
 
-    // Check order 42 via direct multipole relation composition (super fast and exact!):
     let pet = decode_graph6::<u128>(PETERSEN_G6).unwrap();
     let u = 0usize;
     let v = (0..pet.n()).find(|&w| pet.has_edge(u, w)).unwrap();
@@ -1708,7 +1673,7 @@ fn gate_b_w34_from_pieces_and_order42() {
     let hy: Vec<usize> = (0..5).filter(|&i| h_meta[i].0 == 7).collect();
     let hz: Vec<usize> = (0..5).filter(|&i| h_meta[i].0 == 6).collect();
 
-    // Helper: close the 3-Petersen + 3-connector + center graph using relation joins.
+    // close the 3-Petersen + 3-connector + center graph using relation joins.
     let close_from_piece_rels = |sys: Sys, r_p: &HashMap<Vec<u8>, u128>, r_k: &HashMap<Vec<u8>, u128>, r_c0: &HashMap<Vec<u8>, u128>| -> u128 {
         let ctr_rel = brute_relation(&OracleMultipole::single_vertex(), sys);
         // Reorder a 4-leg relation into (u0, v0, u1, v1)
@@ -1724,18 +1689,18 @@ fn gate_b_w34_from_pieces_and_order42() {
         let k = reorder(r_k, &[kx[0], kx[1], kz[0], kz[1], ky[0]]); // (x0, x1, z0, z1, y)
 
         // Join sequentially: start with P0 (legs: l0, l1, r0, r1)
-        // Step 1: glue P0's (r0=2, r1=3) to C0's (x0=0, z0=1) -> legs (P0.l0, P0.l1, C0.x1, C0.z1, C0.y)
-        let c0_ord = if r_c0 as *const _ == r_k as *const _ { &k } else { r_c0 };
+        // Glue P0's (r0=2, r1=3) to C0's (x0=0, z0=1) -> legs (P0.l0, P0.l1, C0.x1, C0.z1, C0.y)
+        let c0_ord = if std::ptr::eq(r_c0, r_k) { &k } else { r_c0 };
         let s1 = join_relations(&p, 4, c0_ord, 5, &[(2, 0), (3, 1)]);
-        // Step 2: glue s1's (C0.x1=2, C0.z1=3) to P1's (l0=0, l1=1) -> legs (P0.l0, P0.l1, C0.y, P1.r0, P1.r1)
+        // Glue s1's (C0.x1=2, C0.z1=3) to P1's (l0=0, l1=1) -> legs (P0.l0, P0.l1, C0.y, P1.r0, P1.r1)
         let s2 = join_relations(&s1, 5, &p, 4, &[(2, 0), (3, 1)]);
-        // Step 3: glue s2's (P1.r0=3, P1.r1=4) to C1's (x0=0, z0=1) -> legs (P0.l0, P0.l1, C0.y, C1.x1, C1.z1, C1.y)
+        // Glue s2's (P1.r0=3, P1.r1=4) to C1's (x0=0, z0=1) -> legs (P0.l0, P0.l1, C0.y, C1.x1, C1.z1, C1.y)
         let s3 = join_relations(&s2, 5, &k, 5, &[(3, 0), (4, 1)]);
-        // Step 4: glue s3's (C1.x1=3, C1.z1=4) to P2's (l0=0, l1=1) -> legs (P0.l0, P0.l1, C0.y, C1.y, P2.r0, P2.r1)
+        // Glue s3's (C1.x1=3, C1.z1=4) to P2's (l0=0, l1=1) -> legs (P0.l0, P0.l1, C0.y, C1.y, P2.r0, P2.r1)
         let s4 = join_relations(&s3, 6, &p, 4, &[(3, 0), (4, 1)]);
-        // Step 5: glue s4's (P2.r0=4, P2.r1=5, P0.l0=0, P0.l1=1) to C2's (x0=0, z0=1, x1=2, z1=3) -> legs (C0.y, C1.y, C2.y)
+        // Glue s4's (P2.r0=4, P2.r1=5, P0.l0=0, P0.l1=1) to C2's (x0=0, z0=1, x1=2, z1=3) -> legs (C0.y, C1.y, C2.y)
         let s5 = join_relations(&s4, 6, &k, 5, &[(4, 0), (5, 1), (0, 2), (1, 3)]);
-        // Step 6: glue s5's (0, 1, 2) to center vertex (0, 1, 2)
+        // Glue s5's (0, 1, 2) to center vertex (0, 1, 2)
         let closed = join_relations(&s5, 3, &ctr_rel, 3, &[(0, 0), (1, 1), (2, 2)]);
         closed.get(&vec![]).copied().unwrap_or(0)
     };
@@ -1762,13 +1727,13 @@ fn gate_b_w34_from_pieces_and_order42() {
     assert_eq!(close_from_piece_rels(Sys::FanRaspaud, &rp_99, &rk_99, &rk_99), 545760, "W34 from pieces #99");
     let rh_99_o = reorder_h(&rh_99, [hx[0], hx[1], hz[0], hz[1], hy[0]]);
     let g42_99 = close_from_piece_rels(Sys::FanRaspaud, &rp_99, &rk_99, &rh_99_o);
-    eprintln!("G-B G42 from pieces #99={g42_99}");
+    eprintln!("G42 from pieces #99={g42_99}");
     assert_eq!(g42_99, 16770432, "G42 from pieces #99");
 
-    // Independent PM-based verification of G42 #99 count!
+    // Independent PM-based verification of G42 #99 count.
     let g42_edges = g42.edge_list();
     let g42_pms = enumerate_perfect_matchings(g42.n(), &g42_edges);
-    eprintln!("G-B G42 |PM|={}", g42_pms.len());
+    eprintln!("G42 |PM|={}", g42_pms.len());
     if g42_pms.len() <= 800 {
         let g42_99_pm = count_99_fast_from_pms(g42.n(), &g42_edges);
         assert_eq!(g42_99_pm, 16770432, "G42 PM #99 mismatch");
@@ -1776,7 +1741,7 @@ fn gate_b_w34_from_pieces_and_order42() {
 }
 
 #[test]
-fn gate_c_relation_sizes() {
+fn relation_sizes() {
     let pet = decode_graph6::<u128>(PETERSEN_G6).unwrap();
     let v = (0..pet.n()).find(|&w| pet.has_edge(0, w)).unwrap();
     let (pet_adj, _) = OracleMultipole::from_graph_minus_vertices(&pet, &[0, v]);
@@ -1807,7 +1772,7 @@ fn gate_c_relation_sizes() {
             let rel = brute_relation(mp, sys);
             let distinct = rel.len();
             let total: u128 = rel.values().sum();
-            eprintln!("G-C {name} {}: distinct={distinct}, total={total}", sys.name());
+            eprintln!("relation {name} {}: distinct={distinct}, total={total}", sys.name());
             assert_eq!(
                 distinct,
                 exp[si],
@@ -1859,7 +1824,7 @@ fn gate_c_relation_sizes() {
 }
 
 #[test]
-fn gate_d_containments_and_kempe() {
+fn containments_and_kempe() {
     let digon = OracleMultipole::digon();
     let edge = OracleMultipole::single_edge();
     let tri = OracleMultipole::cycle(3);
@@ -1947,7 +1912,7 @@ fn witness_checker_accepts_valid_and_rejects_bad() {
         out
     };
 
-    // Any 3 distinct PMs of Petersen cover no edge thrice (#99 valid!).
+    // Any 3 distinct PMs of Petersen cover no edge thrice (#99 valid).
     let w99 = vec![pm_to_pairs(pms[0]), pm_to_pairs(pms[1]), pm_to_pairs(pms[2])];
     assert!(verify_witness(&pet, Sys::FanRaspaud, &w99).is_ok());
 
@@ -1955,7 +1920,7 @@ fn witness_checker_accepts_valid_and_rejects_bad() {
     let bad99 = vec![pm_to_pairs(pms[0]), pm_to_pairs(pms[0]), pm_to_pairs(pms[0])];
     assert!(verify_witness(&pet, Sys::FanRaspaud, &bad99).is_err());
 
-    // All 6 PMs of Petersen double-cover every edge (#98 valid!).
+    // All 6 PMs of Petersen double-cover every edge (#98 valid).
     let w98: Vec<_> = pms.iter().map(|&m| pm_to_pairs(m)).collect();
     assert!(verify_witness(&pet, Sys::BergeFulkerson, &w98).is_ok());
 
@@ -1992,14 +1957,10 @@ fn witness_checker_accepts_valid_and_rejects_bad() {
     assert!(verify_matching_cover(&k4, Sys::FourCover, &k4_w57).is_ok());
     assert!(verify_witness(&k4, Sys::FourCover, &k4_w57).is_err());
 
-    // Random cubic graph generator sanity check (keeps `Rng` used for upcoming comparison tests).
+    // The random cubic graphs are cubic.
     let mut rng = Rng::new(12345);
     let _ = rng.next_u64();
 }
-
-// ---------------------------------------------------------------------------
-// 7. Comparison Tests: Independent Oracle vs findagraph::cat::multipole
-// ---------------------------------------------------------------------------
 
 mod engine_comparison {
     use super::*;
@@ -2101,7 +2062,7 @@ mod engine_comparison {
     /// Generate a random simple cubic graph on `n` vertices (even, 4 <= n <= 14) via
     /// configuration model retries or random 2-switches from a base circulant.
     fn random_simple_cubic(n: usize, rng: &mut Rng, use_config_model: bool) -> BitGraph {
-        assert!(n >= 4 && n % 2 == 0);
+        assert!(n >= 4 && n.is_multiple_of(2));
         if use_config_model {
             let mut stubs = Vec::with_capacity(3 * n);
             for _attempt in 0..2000 {
@@ -2134,7 +2095,7 @@ mod engine_comparison {
         let mut g = if n == 4 {
             build_k4()
         } else {
-            findagraph::builders::regular_circulant::<u128>(n, 3).expect("valid cubic circulant")
+            findagraph::graph::builders::regular_circulant::<u128>(n, 3).expect("valid cubic circulant")
         };
         let mut edges = g.edge_list();
         let m = edges.len();
@@ -2160,8 +2121,8 @@ mod engine_comparison {
     }
 
     #[test]
-    fn compare_engine_vs_oracle_gates_a_to_d() {
-        // G-A closed graphs
+    fn engine_agrees_with_oracle() {
+        // Closed graphs
         let k4 = build_k4();
         let k33 = build_k33();
         let pet = decode_graph6::<u128>(PETERSEN_G6).unwrap();
@@ -2179,22 +2140,22 @@ mod engine_comparison {
         ] {
             let oracle_c = count_systems_from_pms(g.n(), &g.edge_list());
             let emp = EngMultipole::from_graph(g).unwrap();
-            eprintln!("Comparing G-A {name} (n={}, m={})...", g.n(), g.m());
+            eprintln!("Comparing closed graph {name} (n={}, m={})...", g.n(), g.m());
             let e57 = exact_to_u128(eng::close_multipole(&emp, &FourCover).unwrap());
             let e99 = exact_to_u128(eng::close_multipole(&emp, &FanRaspaud).unwrap());
-            assert_eq!((e57, e99), (oracle_c.0, oracle_c.1), "G-A #57/#99 mismatch on {name}");
+            assert_eq!((e57, e99), (oracle_c.0, oracle_c.1), "closed graph #57/#99 mismatch on {name}");
             let e98_res = eng::close_multipole(&emp, &BergeFulkerson);
             let e98_ok = match e98_res {
                 Ok(v) => {
-                    assert_eq!(exact_to_u128(v), oracle_c.2, "G-A #98 mismatch on {name}");
+                    assert_eq!(exact_to_u128(v), oracle_c.2, "closed graph #98 mismatch on {name}");
                     true
                 }
                 Err(err) => {
-                    eprintln!("NOTE: flat close_multipole({name}, #98) hit limit/err: {err}");
+                    eprintln!("flat close_multipole({name}, #98) hit limit/err: {err}");
                     false
                 }
             };
-            // If flat close_multipole hit the 20M limit on J7 #98 (ordering-sensitive), verify via 7-gadget ring join!
+            // If flat close_multipole hit the 20M limit on J7 #98 (ordering-sensitive), verify via 7-gadget ring join.
             if name == "J7" && !e98_ok {
                 // One Flower gadget: 4 vertices (a=0, b=1, c=2, d=3), 6 legs (left: b0,c0,d0 = 0,1,2; right: b1,c1,d1 = 3,4,5)
                 let gadget = EngMultipole::new(
@@ -2215,14 +2176,9 @@ mod engine_comparison {
                 .unwrap();
                 let rg = eng::relation(&gadget, &BergeFulkerson, true).unwrap();
                 let mut acc = rg.clone();
-                // Chain 6 more gadgets sequentially (keeping 6 legs total!)
-                for step in 0..6 {
-                    // For the final closing step, twist c <-> d (legs 4, 5).
-                    let glue = if step < 5 {
-                        vec![(3, 0), (4, 1), (5, 2)]
-                    } else {
-                        vec![(3, 0), (4, 1), (5, 2)]
-                    };
+                // Chain 6 more gadgets sequentially (keeping 6 legs)
+                for _ in 0..6 {
+                    let glue = [(3, 0), (4, 1), (5, 2)];
                     acc = eng::join(&acc, &rg, &glue, &BergeFulkerson).unwrap();
                 }
                 // Close twisted ring: left (0,1,2) glued to right (3,5,4)
@@ -2231,7 +2187,7 @@ mod engine_comparison {
                 eprintln!("Verified J7 #98 via 7-gadget engine::join + self_glue = {}", oracle_c.2);
             }
 
-            // Cross-check engine witness output with independent witness checker!
+            // Cross-check engine witness output with independent witness checker.
             let check_w = |sys: Sys, expected_pos: bool, labels_opt: Option<Vec<u8>>, ms_fn: &dyn Fn(&[u8]) -> Vec<Vec<(usize, usize)>>| {
                 assert_eq!(labels_opt.is_some(), expected_pos, "{name} {} witness existence", sys.name());
                 if let Some(labs) = labels_opt {
@@ -2269,7 +2225,7 @@ mod engine_comparison {
             }
         }
 
-        // G-B: W34 from pieces and Order 42 (girth 5, #57=0, #99=16770432) using engine::join!
+        // W34 from pieces and Order 42 (girth 5, #57=0, #99=16770432) using engine::join.
         let v_adj = (0..pet.n()).find(|&w| pet.has_edge(0, w)).unwrap();
         let (p_piece, p_meta) = OracleMultipole::from_graph_minus_vertices(&pet, &[0, v_adj]);
         let u_legs: Vec<usize> = (0..4).filter(|&i| p_meta[i].0 == 0).collect();
@@ -2347,7 +2303,7 @@ mod engine_comparison {
         assert_eq!(exact_to_u128(eng::close_multipole(&emp_w34b, &FourCover).unwrap()), 0);
         assert_eq!(exact_to_u128(eng::close_multipole(&emp_w34b, &FanRaspaud).unwrap()), 545760);
 
-        // G-C & G-D: Full tuple-by-tuple & count-by-count relation agreement
+        // Relations, tuple by tuple
         let v = (0..pet.n()).find(|&w| pet.has_edge(0, w)).unwrap();
         let (pet_adj, _) = OracleMultipole::from_graph_minus_vertices(&pet, &[0, v]);
         let (k33_p3, _) = OracleMultipole::from_graph_minus_vertices(&k33, &[0, 3, 1]);
@@ -2493,7 +2449,7 @@ mod engine_comparison {
             let a = random_multipole(&mut rng);
             let b = random_multipole(&mut rng);
             let max_glue = a.n_legs.min(b.n_legs);
-            // Keep resulting leg count <= 4 so brute-force enumeration stays super fast.
+            // Keep resulting leg count <= 4 so that the enumeration stays fast.
             let min_glue = (a.n_legs + b.n_legs).saturating_sub(4);
             let n_glue = min_glue + rng.next_usize(max_glue - min_glue + 1);
             // Choose random distinct leg pairs (la, lb)
@@ -2609,10 +2565,6 @@ mod engine_comparison {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 8. Independent check of the reductions found by examples/snark_reduce.rs
-// ---------------------------------------------------------------------------
-
 /// Cut edges `(u, v)` from a simple graph, keeping all vertices and splitting each cut edge
 /// into two dangling legs `(u, 2*i)` and `(v, 2*i+1)` in order of `cut_edges`.
 fn oracle_graph_minus_edges(g: &BitGraph, cut_edges: &[(usize, usize)]) -> OracleMultipole {
@@ -2640,7 +2592,7 @@ fn oracle_graph_minus_edges(g: &BitGraph, cut_edges: &[(usize, usize)]) -> Oracl
     mp
 }
 
-/// Fast independent brute-force relation **support** (distinct boundary tuples only) for `#98`
+/// Brute-force relation **support** (distinct boundary tuples only) for `#98`
 /// (Berge-Fulkerson) using packed `u32` (6 labels * 4 bits = 24 bits) and direct edge backtracking.
 fn oracle_support_bf_packed(mp: &OracleMultipole) -> HashSet<u32> {
     mp.validate();
@@ -2727,16 +2679,14 @@ fn oracle_support_bf_packed(mp: &OracleMultipole) -> HashSet<u32> {
         let va = match ea { End::Vert(v) => Some(v), End::Leg(_) => None };
         let vb = match eb { End::Vert(v) => Some(v), End::Leg(_) => None };
         let mut forced: Option<u8> = None;
-        for vo in [va, vb] {
-            if let Some(v) = vo {
-                if v_cnt[v] == 2 {
-                    let need = all ^ v_used[v];
-                    if mask_to_id[need as usize] == u8::MAX { return; }
-                    if let Some(f) = forced {
-                        if f != need { return; }
-                    } else {
-                        forced = Some(need);
-                    }
+        for v in [va, vb].into_iter().flatten() {
+            if v_cnt[v] == 2 {
+                let need = all ^ v_used[v];
+                if mask_to_id[need as usize] == u8::MAX { return; }
+                if let Some(f) = forced {
+                    if f != need { return; }
+                } else {
+                    forced = Some(need);
                 }
             }
         }
@@ -2772,7 +2722,7 @@ fn oracle_support_bf_packed(mp: &OracleMultipole) -> HashSet<u32> {
     out
 }
 
-/// Independent Kempe closure for 6-leg `#98` (Berge-Fulkerson) using packed `u32` keys.
+/// Kempe closure for 6-leg `#98` (Berge-Fulkerson) using packed `u32` keys.
 fn kempe_closure_bf6_packed(rel: &HashSet<u32>) -> HashSet<u32> {
     let labs = Sys::BergeFulkerson.labels(); // 15 masks
     let mut mask_to_id = [u8::MAX; 64];
@@ -2952,7 +2902,7 @@ fn contracted_multigraph_ok(mp: &OracleMultipole, partition: &[Vec<usize>]) -> b
 fn petersen_minus_two_disjoint_edges_is_reducible_for_99() {
     let pet = decode_graph6::<u128>(PETERSEN_G6).unwrap();
 
-    // 1. #99 3-edge cut size-pattern check
+    // #99 3-edge cut size-pattern check
     let k33 = build_k33();
     let (k33_mv, _) = OracleMultipole::from_graph_minus_vertices(&k33, &[0]);
     let (pet_mv, _) = OracleMultipole::from_graph_minus_vertices(&pet, &[0]);
@@ -2975,7 +2925,7 @@ fn petersen_minus_two_disjoint_edges_is_reducible_for_99() {
     assert_eq!(pattern_counts(&brute_relation(&OracleMultipole::cycle(3), Sys::FanRaspaud)), (18, 6, 18));
     assert_eq!(pattern_counts(&brute_relation(&pet_mv, Sys::FanRaspaud)), (18, 6, 18));
 
-    // 2. #99 Petersen - 2e (co-5-cycle pair: (0,1),(2,3))
+    // #99 Petersen - 2e (co-5-cycle pair: (0,1),(2,3))
     let p_co = oracle_graph_minus_edges(&pet, &[(0, 1), (2, 3)]);
     let r_co = brute_relation(&p_co, Sys::FanRaspaud);
     let k_co = kempe_closure(4, Sys::FanRaspaud, &r_co);
@@ -3010,7 +2960,7 @@ fn petersen_minus_two_disjoint_edges_is_reducible_for_99() {
         assert!(contracted_multigraph_ok(cp, &part));
     }
 
-    // 3. #99 Petersen - 2e (non-co-5-cycle pair: (0,1),(3,8)) -> direct_containment with connected 2v trees!
+    // #99 Petersen - 2e (non-co-5-cycle pair: (0,1),(3,8)) -> direct_containment with connected 2v trees!
     let p_non = oracle_graph_minus_edges(&pet, &[(0, 1), (3, 8)]);
     let r_non = brute_relation(&p_non, Sys::FanRaspaud);
     let k_non = kempe_closure(4, Sys::FanRaspaud, &r_non);

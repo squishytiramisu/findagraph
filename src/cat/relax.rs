@@ -11,8 +11,8 @@ use super::functor::Functor;
 use super::minimum::{entry, members, rows, with_set_type};
 use super::parameter::{Arg, Cost, Parameter, Value};
 use super::structure::Structure;
-use crate::bits::{Bits, MAX_CAPACITY};
-use crate::builders::Rng;
+use crate::graph::bits::{Bits, MAX_CAPACITY};
+use crate::graph::builders::Rng;
 use crate::graph::Graph;
 
 /// An independent set of the largest weight above `floor`, or `None` if none is heavier. The outer
@@ -519,7 +519,7 @@ fn total_color_range<B: Bits>(adj: &[B]) -> (usize, usize) {
                 apart.add_edge(u, v);
             });
         }
-        lost = n - 2 * crate::invariants::max_matching_size(&apart);
+        lost = n - 2 * crate::props::invariants::max_matching_size(&apart);
     }
     ((sum + n + lost).div_ceil(n), enough)
 }
@@ -894,7 +894,7 @@ fn fewest_paths_in_complement<B: Bits>(adj: &[B]) -> usize {
                         }
                     }
                 }
-                crate::topology::is_hamiltonian(&g).is_some()
+                crate::props::topology::is_hamiltonian(&g).is_some()
             })
         };
         total += (ends.div_ceil(2).max(unjoined).max(1)..piece.len()).find(|&c| joined(c)).unwrap_or(piece.len());
@@ -950,7 +950,7 @@ fn lovasz_theta(s: &Structure, _: &[Arg]) -> Value {
         if part.n <= MAX_CAPACITY {
             let exact = with_set_type!(part.n, B => {
                 let g = part.to_graph::<B>();
-                g.is_bipartite().then(|| part.n - crate::invariants::max_matching_size(&g))
+                g.is_bipartite().then(|| part.n - crate::props::invariants::max_matching_size(&g))
             });
             if let Some(x) = exact {
                 low += x as f64;
@@ -1166,10 +1166,10 @@ fn proved_bounds(x: &Matrix, y: &Matrix, edges: &[(usize, usize)]) -> (f64, f64)
     let size = n as f64;
     // Eigenvalues are off by a few units in the last place of the largest one.
     let doubt = |scale: f64| scale * size * 1e-15;
-    let spectrum = crate::spectral::symmetric_eigenvalues(y);
+    let spectrum = crate::props::spectral::symmetric_eigenvalues(y);
     let high = spectrum[0] + doubt(spectrum[0].abs().max(spectrum[n - 1].abs()));
     let x = with_exact_constraints(x, edges);
-    let least = crate::spectral::symmetric_eigenvalues(&x)[n - 1];
+    let least = crate::props::spectral::symmetric_eigenvalues(&x)[n - 1];
     let shift = (doubt(1.0) - least).max(0.0);
     let sum: f64 = x.iter().flatten().sum::<f64>() + shift * size;
     let trace: f64 = (0..n).map(|i| x[i][i]).sum::<f64>() + shift * size;
@@ -1389,7 +1389,7 @@ mod tests {
                 (&line, strong_chromatic_index(&g, &[])),
                 (&total, total_chromatic_number(&g, &[])),
             ] {
-                let plain = crate::witness::chromatic_number(&h.to_graph::<u128>());
+                let plain = crate::props::cliques::chromatic_number(&h.to_graph::<u128>());
                 assert_eq!(found, Value::Num(plain as f64), "{g:?}");
             }
         }
@@ -1497,7 +1497,7 @@ mod tests {
             let (Value::Num(a), Value::Num(b)) = (lovasz_theta(&g, &[]), lovasz_theta(&other, &[])) else {
                 panic!("no value for {g:?}");
             };
-            let most = crate::witness::independence_number(&g.to_graph::<u128>()) as f64;
+            let most = crate::props::cliques::independence_number(&g.to_graph::<u128>()) as f64;
             let Value::Num(cover) = fractional_chromatic_number(&other, &[]) else { panic!() };
             assert!(a >= most - 1e-7 && a <= cover + 1e-7 && a * b >= g.n as f64 - 1e-6, "{g:?}");
         }

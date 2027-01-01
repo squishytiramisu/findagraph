@@ -12,22 +12,16 @@ use super::fold::MAX_TABLE_BYTES;
 use super::parameter::{Arg, Cost, Parameter, Value};
 use super::structure::{Cell, Kind, Structure};
 use super::term::Term;
-use crate::bits::Bits;
+use crate::graph::bits::Bits;
 use crate::graph::check_vertex_count;
 use crate::with_row_type;
 use std::collections::{BTreeSet, HashMap};
 
-#[path = "kinds_directed.rs"]
 mod directed;
-#[path = "kinds_hyper.rs"]
 mod hyper;
-#[path = "kinds_matching.rs"]
 mod matching;
-#[path = "kinds_signs.rs"]
 mod signs;
-#[path = "kinds_tour.rs"]
 mod tour;
-#[path = "kinds_weights.rs"]
 mod weights;
 
 use directed::{dichromatic_number, feedback_arc_number, num_strong_components};
@@ -356,5 +350,4 @@ pub const PARAMETERS: &[Parameter] = &[
 ];
 
 #[cfg(test)]
-#[path = "kinds_tests.rs"]
 mod tests;

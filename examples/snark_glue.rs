@@ -1,12 +1,6 @@
-//! Command line tool for multipole pieces: piece generation, a check that it finds W34 again,
-//! witness verification, and order-40 #57 search by gluing cubic multipoles.
-//!
-//! IMPORTANT: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.
-//! Any search run via 4-cut gluing only explores cyclically 4-edge-connected (or lower)
-//! graphs. This disclaimer is repeated in `--help` and every summary/output.
-//!
-//! Exact multipole boundary-relation evaluation (`#57`, `#99`, `#98`) is wired to
-//! `findagraph::cat::multipole`.
+//! Searches for a cubic graph on 40 vertices that four perfect matchings cannot cover, by gluing
+//! pieces of known snarks. Also makes the pieces, rebuilds the known example `W34` and checks
+//! witnesses. Results: `research/snark-cluster/search/report.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
@@ -17,18 +11,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use findagraph::builders::Rng;
+use findagraph::graph::builders::Rng;
 use findagraph::cat::multipole::{
     self, close_multipole, decode_tuple, BergeFulkerson, Edge as MpEdge, FanRaspaud, FourCover,
     LabelSystem, Multipole, Relation,
 };
-use findagraph::cospectral::are_isomorphic;
+use findagraph::graph::isomorphism::are_isomorphic;
 use findagraph::graph::BitGraph;
-use findagraph::graph6::{decode_graph6, encode_graph6};
-use findagraph::snark::{chromatic_index, is_bridgeless};
+use findagraph::graph::graph6::{decode_graph6, encode_graph6};
+use findagraph::props::edge_coloring::{chromatic_index, is_bridgeless};
 
-const DISCLAIMER: &str =
-    "NOTE: Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.";
+const SCOPE: &str =
+    "Gluing along 4-cuts cannot reach cyclically 5-edge-connected graphs.";
 
 const PETERSEN_G6: &str = "IheA@GUAo";
 const FLOWER_J5_G6: &str = "Ss@HOo?@GD?K???C_@O?K??@?@G_@P??o";
@@ -40,10 +34,6 @@ const MAX_CHECKPOINT_INTERVAL_SECS: u64 = 600;
 const DEFAULT_THREADS: usize = 4;
 const MAX_SEARCH_THREADS: usize = 4;
 const DEFAULT_OUT_DIR: &str = "research/snark-cluster/search";
-
-// ---------------------------------------------------------------------------
-// Graph checks & exact cyclic 4-edge-connectivity
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
 struct WitnessReport {
@@ -78,7 +68,7 @@ impl WitnessReport {
 
     fn format_text(&self) -> String {
         let mut s = String::new();
-        s.push_str(&format!("{DISCLAIMER}\n"));
+        s.push_str(&format!("{SCOPE}\n"));
         s.push_str(&format!("graph6: {}\n", self.graph6));
         s.push_str(&format!(
             "order={}, edges={}, simple={}, cubic={}, connected={}, bridgeless={}\n",
@@ -114,12 +104,10 @@ impl WitnessReport {
 
 fn is_cubic(g: &BitGraph) -> bool {
     let n = g.n();
-    n >= 4 && n % 2 == 0 && (0..n).all(|u| g.degree(u) == 3) && g.m() == 3 * n / 2
+    n >= 4 && n.is_multiple_of(2) && (0..n).all(|u| g.degree(u) == 3) && g.m() == 3 * n / 2
 }
 
 /// Checks whether a subgraph induced by `mask` contains at least one cycle.
-/// A simple graph component (or union of components) contains a cycle iff
-/// `|E(G[S])| >= |S| - c(S) + 1`, or even simpler: run a fast DFS looking for a back-edge.
 fn induced_has_cycle(g: &BitGraph, mask: u128) -> bool {
     if mask.count_ones() < 3 {
         return false;
@@ -443,10 +431,6 @@ fn capped_distances(g: &BitGraph, sources: &[usize], cap: u8) -> Vec<Vec<u8>> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// Known snark & base graph constructors
-// ---------------------------------------------------------------------------
-
 fn petersen() -> BitGraph {
     decode_graph6::<u128>(PETERSEN_G6).expect("valid Petersen graph6")
 }
@@ -583,9 +567,7 @@ fn blanusa_snarks() -> (BitGraph, BitGraph) {
             if let Ok(cand) = dot_product(&pet, e1, e2, &pet, 0, 1) {
                 let rep = verify_graph(&cand);
                 if rep.is_snark {
-                    // Distinguish B1 and B2 by number of 5-cycles (B1 has 12, B2 has 13)
-                    // or by girth-5 edge/triangle/c5 spectrum: here use count of vertices in 5-cycles
-                    // or simply compare c5 count.
+                    // The two have different numbers of 5-cycles.
                     let c5 = count_c5(&cand);
                     if !found.iter().any(|(_, fc5)| *fc5 == c5) {
                         found.push((cand, c5));
@@ -846,10 +828,6 @@ fn assemble_ring_3(p_piece: &Piece, bridges: &[&Piece; 3]) -> Result<BitGraph, S
     }
     Ok(g)
 }
-
-// ---------------------------------------------------------------------------
-// Multipole pieces, gluing, cache keys, and relation canonicalization helpers
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum LegEnd {
@@ -1137,10 +1115,6 @@ fn glue_pieces(a: &Piece, b: &Piece, perm: &[usize]) -> Option<BitGraph> {
     }
     Some(g)
 }
-
-// ---------------------------------------------------------------------------
-// Canonical relation & cache key helpers
-// ---------------------------------------------------------------------------
 
 /// Cache key: `(order, canonical relation, pairwise leg distances capped at 5)`.
 /// Relation alone is insufficient because girth after gluing depends on leg distances.
@@ -1446,7 +1420,7 @@ fn relations_disjoint_fast<S: LabelSystem>(
 fn relation_to_bitset(rel: &Relation) -> Result<Vec<u64>, String> {
     let space = multipole::total_tuple_space(rel.num_legs(), rel.num_labels())
         .ok_or("tuple space overflow")? as usize;
-    let mut bits = vec![0u64; (space + 63) / 64];
+    let mut bits = vec![0u64; space.div_ceil(64)];
     for &idx in rel.indices() {
         let i = idx as usize;
         bits[i >> 6] |= 1u64 << (i & 63);
@@ -1710,7 +1684,7 @@ impl Checkpoint {
             }
         }
         let mut s = String::new();
-        s.push_str(&format!("# {DISCLAIMER}\n"));
+        s.push_str(&format!("# {SCOPE}\n"));
         s.push_str(&format!("version={}\n", self.version));
         s.push_str(&format!("target_order={}\n", self.target_order));
         s.push_str(&format!("pole_k={}\n", self.pole_k));
@@ -1773,17 +1747,13 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-// ---------------------------------------------------------------------------
-// Piece catalog generation (4-poles and 5-poles with internal girth >= 5)
-// ---------------------------------------------------------------------------
-
 /// Generates a girth>=5 cubic graph of even order `n` via degree-preserving 2-switches.
 /// Returns `None` if not found within `max_iters`.
 fn random_girth5_cubic(n: usize, seed: u64, max_iters: usize) -> Option<BitGraph> {
-    if n < 10 || n % 2 != 0 || n > 128 {
+    if n < 10 || !n.is_multiple_of(2) || n > 128 {
         return None;
     }
-    let mut g = findagraph::builders::regular_circulant::<u128>(n, 3)?;
+    let mut g = findagraph::graph::builders::regular_circulant::<u128>(n, 3)?;
     let mut rng = Rng::new(seed);
     let mut edges = g.edge_list();
     let m = edges.len();
@@ -1911,8 +1881,8 @@ fn generate_pieces(
             }
         }
         let key = (p.num_vertices, p.k(), p.flat_dists(), p.internal_edges.clone());
-        if !seen.contains_key(&key) {
-            seen.insert(key, pieces.len());
+        if let std::collections::hash_map::Entry::Vacant(new) = seen.entry(key) {
+            new.insert(pieces.len());
             pieces.push(p);
         }
     };
@@ -2054,15 +2024,11 @@ fn generate_pieces(
     pieces
 }
 
-// ---------------------------------------------------------------------------
-// Subcommands
-// ---------------------------------------------------------------------------
-
 fn print_help() {
     println!(
         "snark_glue - multipole piece generator, verifier, and order-40 #57 search\n\
          \n\
-         {DISCLAIMER}\n\
+         {SCOPE}\n\
          \n\
          USAGE:\n\
            snark_glue <SUBCOMMAND> [OPTIONS]\n\
@@ -2147,7 +2113,6 @@ fn cmd_pieces(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    println!("{DISCLAIMER}");
     let pieces = generate_pieces(target_k, max_order, max_per_source);
     let mut by_key: BTreeMap<(usize, usize), usize> = BTreeMap::new();
     for p in &pieces {
@@ -2161,7 +2126,6 @@ fn cmd_pieces(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_w34_check() -> Result<(), String> {
-    println!("{DISCLAIMER}");
     let w = w34();
     let t0 = Instant::now();
     let mut rep = verify_graph(&w);
@@ -2559,8 +2523,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
                     .ok_or("missing value for --checkpoint-interval-secs")?
                     .parse::<u64>()
                     .map_err(|e| format!("bad --checkpoint-interval-secs: {e}"))?
-                    .min(MAX_CHECKPOINT_INTERVAL_SECS)
-                    .max(1);
+                    .clamp(1, MAX_CHECKPOINT_INTERVAL_SECS);
             }
             "--threads" => {
                 i += 1;
@@ -2569,8 +2532,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
                     .ok_or("missing value for --threads")?
                     .parse::<usize>()
                     .map_err(|e| format!("bad --threads: {e}"))?
-                    .min(MAX_SEARCH_THREADS)
-                    .max(1);
+                    .clamp(1, MAX_SEARCH_THREADS);
             }
             "--seed" => {
                 i += 1;
@@ -2596,7 +2558,6 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
 
     fs::create_dir_all(&out_dir).map_err(|e| format!("create_dir_all: {e}"))?;
     let cp_path = checkpoint_path.unwrap_or_else(|| out_dir.join("checkpoint.txt"));
-    println!("{DISCLAIMER}");
     println!(
         "search config: order={target_order}, k={}, time_limit={time_limit_secs}s, \
          checkpoint={}, checkpoint_interval={checkpoint_interval_secs}s, threads={threads}, \
@@ -2622,7 +2583,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
     };
     let start = Instant::now();
 
-    // Quick Phase 0: W34-style 3-pole ring family for target_order (and order-38 sanity check if target==40).
+    // Phase 0: W34-style 3-pole ring family for target_order (and order-38 sanity check if target==40).
     let mut ring_note = String::new();
     let (ring_checked, _ring_found) =
         run_ring3_family(target_order, &out_dir, &mut cp, &mut ring_note)?;
@@ -2704,11 +2665,13 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
     // `random` `2e` 4-poles at <= 20v (and known snark pieces <= 24v, except explicit W34-26v).
     let mut cache_input = Vec::new();
     for p in raw_pieces {
-        if p.k() == 4 && p.num_vertices <= 22 {
-            cache_input.push(p);
-        } else if p.k() == 4 && p.num_vertices <= 26 && p.name.starts_with("W34") {
-            cache_input.push(p);
-        } else if p.k() == 5 && p.num_vertices <= MAX_FIVE_POLE_ORDER {
+        let largest = match p.k() {
+            4 if p.name.starts_with("W34") => 26,
+            4 => 22,
+            5 => MAX_FIVE_POLE_ORDER,
+            _ => continue,
+        };
+        if p.num_vertices <= largest {
             cache_input.push(p);
         }
     }
@@ -2953,7 +2916,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
                             continue;
                         };
                         // Occasionally refresh the walking state to explore broadly.
-                        if iter % 8 == 0 && g.n() <= 24 {
+                        if iter.is_multiple_of(8) && g.n() <= 24 {
                             cur_graphs[gi] = (base_name.clone(), g.clone());
                         }
                         let edges = g.edge_list();
@@ -3097,7 +3060,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
                         }
 
                         // Periodically flush thread-local counters.
-                        if iter % 32 == 0 {
+                        if iter.is_multiple_of(32) {
                             let mut st = shared.lock().unwrap();
                             st.pairs_checked += local_pairs;
                             st.girth5_pairs += local_g5;
@@ -3186,7 +3149,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
     cp.save(&cp_path)?;
 
     let summary = format!(
-        "{DISCLAIMER}\n\
+        "{SCOPE}\n\
          Search {}\n\
          order={target_order}, k={}, threads={threads}, seed={seed}, elapsed={}s\n\
          pieces_generated={}, unique_cache_keys={}, static_kept_after_prune={kept_keys}\n\
@@ -3217,7 +3180,6 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_self_test() -> Result<(), String> {
-    println!("{DISCLAIMER}");
     let t0 = Instant::now();
 
     // 1. Known snarks and non-snarks.
@@ -3337,7 +3299,7 @@ fn cmd_self_test() -> Result<(), String> {
     let nbr0: Vec<usize> = (0..10).filter(|&v| pet.has_edge(0, v)).collect();
     let p_d2 = make_piece_remove_vertices(&pet, &[nbr0[0], nbr0[1]], "pet-d2", "pet")?;
     assert!(
-        p_d2.flat_dists().iter().any(|&d| d == 0),
+        p_d2.flat_dists().contains(&0),
         "two legs share vertex 0 -> dist 0"
     );
     // Gluing p_d2 (a 6-pole) to itself with identity matching puts dist-0 legs opposite dist-0 legs -> parallel edge!

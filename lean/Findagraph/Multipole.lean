@@ -1,31 +1,17 @@
 import Findagraph.SimpleGraph
 
 /-!
-# Cubic Multipoles, Label Systems, Parity, Kempe Strengthening, and Petersen
+# Pieces of cubic graphs, and the labels of their open edges
 
-Pure Lean 4 core (no Mathlib, no `sorry`, no `admit`, no `axiom`, no `native_decide`,
-no `bv_decide`). Every finite fact is proved by `rfl`, `decide` on small split goals,
-or direct structural/arithmetic proof.
+`docs/cubic-multipoles.md` has the definitions in words.
 
-Covers obligations:
-* **L1**: Label counts (10, 7, 15), ordered vertex-triple counts (36, 24, 90), and
-  unordered vertex-triple counts (6, 4, 15) for `FourCover` (#57), `FanRaspaud` (#99),
-  and `BergeFulkerson` (#98).
-* **L2**: Parity lemma for boundary tuples of any cubic multipole (`countLeg i % 2 = V % 2`
-  and `V % 2 = K % 2`), and corollary that every cubic 1-pole has an empty relation in
-  all three systems.
-* **L5**: Explicit Petersen graph is not 4-coverable (#57): it has exactly 6 perfect
-  matchings, any two share at least one edge (distinct ones share exactly one), and any
-  four miss an edge (or cover some edge 3 times).
-* **L6**: Formal cubic multipole model (vertices, internal edges, ordered legs, straight
-  edges, parallel edges, self-loops), labellings, boundary relation `Rel`, `join` (with
-  `dual` parameter for #95), `selfGlue`, join/self-glue soundness & completeness,
-  containment/replacement theorem, and the Kempe strengthening lemma.
-* **L7 (finite part)**: Exact relation containments:
-  - digon ⊇ single straight edge (all three systems)
-  - triangle ⊇ single vertex (all three systems)
-  - 4-cycle (legs `0, 1, 2, 3` in cyclic order) ⊇ straight pair `01|23`,
-    straight pair `03|12`, and 2-vertex tree `02|13` in `FanRaspaud` (#99).
+* Numbers of labels and of vertex triples of `FourCover`, `FanRaspaud` and `BergeFulkerson`.
+* Parity: in a cubic multipole each matching index is on a number of legs with the parity of the
+  number of vertices. So a piece with one leg has an empty relation.
+* The relation of a join and of a self-glue, containment, and Kempe swaps.
+* Containments of small pieces in the digon, the triangle and the 4-cycle.
+* The Petersen graph has no cover by four perfect matchings. It has six perfect matchings, and any
+  two of them share an edge.
 -/
 
 namespace Findagraph.Multipole
@@ -358,7 +344,7 @@ theorem isMatchingPartition_comm23 {n a b c : Nat} :
   cases ((a &&& b) == 0) <;> cases ((a &&& c) == 0) <;> cases ((c &&& b) == 0) <;>
     cases ((a ||| c ||| b) == fullMask n) <;> rfl
 
-/-! ## Label Systems and L1 (Exact Counts) -/
+/-! ## Label systems -/
 
 /-- A general label system for cubic multipoles, including `dual` so #95 (Tutte 5-flow) fits cleanly. -/
 structure LabelSystem where
@@ -651,7 +637,7 @@ def fcLabels : List Nat := [1, 2, 3, 4, 5, 6, 8, 9, 10, 12]
 def frLabels : List Nat := [0, 1, 2, 3, 4, 5, 6]
 def bfLabels : List Nat := [3, 5, 6, 9, 10, 12, 17, 18, 20, 24, 33, 34, 36, 40, 48]
 
--- L1: Label counts (10, 7, 15)
+-- Label counts (10, 7, 15)
 theorem fourCover_labels_eq : FourCover.toLabelSystem.labels = fcLabels := by decide
 theorem fanRaspaud_labels_eq : FanRaspaud.toLabelSystem.labels = frLabels := by decide
 theorem bergeFulkerson_labels_eq : BergeFulkerson.toLabelSystem.labels = bfLabels := by decide
@@ -663,7 +649,7 @@ theorem fanRaspaud_labels_count : FanRaspaud.toLabelSystem.labels.length = 7 := 
 theorem bergeFulkerson_labels_count : BergeFulkerson.toLabelSystem.labels.length = 15 := by
   rw [bergeFulkerson_labels_eq]; rfl
 
--- L1: Ordered vertex-triple counts (36, 24, 90)
+-- Ordered vertex-triple counts (36, 24, 90)
 theorem fourCover_ordered_triples_count : (orderedTriples FourCover).length = 36 := by
   rw [orderedTriples_length_eq_sum FourCover fcLabels fourCover_labels_eq]
   rw [show fcLabels = [1, 2, 3, 4, 5, 6, 8, 9, 10, 12] from rfl]
@@ -732,7 +718,7 @@ theorem bergeFulkerson_ordered_triples_count : (orderedTriples BergeFulkerson).l
   rw [sumList_congr this, sumList_const]
   rfl
 
--- L1: Unordered vertex-triple counts (6, 4, 15)
+-- Unordered vertex-triple counts (6, 4, 15)
 theorem fourCover_unordered_triples_count : (unorderedTriples FourCover).length = 6 := by
   rw [unorderedTriples_length_eq_sum FourCover fcLabels fourCover_labels_eq]
   decide
@@ -776,7 +762,7 @@ theorem bergeFulkerson_unordered_triples_count : (unorderedTriples BergeFulkerso
       bf_urow_12, bf_urow_17, bf_urow_18, bf_urow_20, bf_urow_24,
       bf_urow_33, bf_urow_34, bf_urow_36, bf_urow_40, bf_urow_48]
 
-/-! ## L6: Formal Cubic Multipole Model -/
+/-! ## Cubic Multipole Model -/
 
 /-- An endpoint of an edge in a cubic multipole: either a vertex or a dangling leg. -/
 inductive Port (V K : Nat) where
@@ -1022,7 +1008,7 @@ theorem hasLabelling_iff_rel_nonempty (S : LabelSystem) {V K : Nat} (M : Multipo
   · rintro ⟨f, hf⟩; exact ⟨boundaryTuple S M f, f, hf, rfl⟩
   · rintro ⟨_, f, hf, _⟩; exact ⟨f, hf⟩
 
-/-! ## L2: Parity Lemma and 1-Pole Corollary -/
+/-! ## Parity Lemma and 1-Pole Corollary -/
 
 /-- Sum over all `2 * E` half-edges equals sum over all ports (vertices + legs). -/
 private theorem sum_allHalfEdges_eq_ports {V K E : Nat} (edges : Fin E → Port V K × Port V K)
@@ -1081,7 +1067,7 @@ private theorem sum_allHalfEdges_eq_edges {E : Nat} (g : HalfEdge E → Nat) :
   | cons e t ih =>
     simp [List.flatMap_cons, ih, Nat.add_assoc]
 
-/-- **L2 (Parity of vertices vs legs)**: for ANY cubic multipole `M` on `V` vertices and `K` legs
+/-- **Parity of vertices vs legs**: for any cubic multipole `M` on `V` vertices and `K` legs
     (allowing straight edges, parallel edges, and self-loops), `3 * V + K = 2 * |E(M)|`,
     so `V % 2 = K % 2`. -/
 theorem multipole_handshaking {V K : Nat} (M : Multipole V K) :
@@ -1111,7 +1097,7 @@ theorem multipole_verts_legs_parity {V K : Nat} (M : Multipole V K) :
 def legIndexCount (K : Nat) (t : Fin K → Nat) (i : Nat) : Nat :=
   countFin K (fun l => (t l).testBit i)
 
-/-- **L2 (Parity lemma for boundary tuples)**: in any matching-cover system and any cubic
+/-- **Parity lemma for boundary tuples**: in any matching-cover system and any cubic
     multipole `M` on `V` vertices and `K` legs, every index `i < numIndices` appears on a
     number of legs congruent to `V` mod 2 (and hence congruent to `K` mod 2). -/
 theorem parity_lemma (MS : MatchingSystem) {V K : Nat} (M : Multipole V K)
@@ -1169,7 +1155,7 @@ theorem parity_lemma (MS : MatchingSystem) {V K : Nat} (M : Multipole V K)
   rw [hL, hV, hK] at h
   omega
 
-/-- **L2 Corollary**: Any cubic 1-pole has an EMPTY boundary relation in any matching system
+/-- Any cubic 1-pole has an empty boundary relation in any matching system
     that forbids the full label (in particular `FourCover`, `FanRaspaud`, `BergeFulkerson`). -/
 theorem one_pole_empty_rel (MS : MatchingSystem) {V : Nat} (M : Multipole V 1)
     (t : Fin 1 → Nat) : ¬ Rel MS.toLabelSystem M t := by
@@ -1209,7 +1195,7 @@ theorem one_pole_empty_fanRaspaud {V : Nat} (M : Multipole V 1) (t : Fin 1 → N
 theorem one_pole_empty_bergeFulkerson {V : Nat} (M : Multipole V 1) (t : Fin 1 → Nat) :
     ¬ Rel BergeFulkerson.toLabelSystem M t := one_pole_empty_rel BergeFulkerson M t
 
-/-! ## L6 continued: Permute, Join, Self-Glue, Soundness & Completeness, Containment -/
+/-! ## Permute, Join, Self-Glue, Soundness & Completeness, Containment -/
 
 /-- A bijection on `Fin n`. -/
 structure FinEquiv (n : Nat) where
@@ -1826,7 +1812,7 @@ def joinLast {V₁ V₂ K₁ K₂ : Nat}
       rw [hlift] at hp
       rw [hp.length_eq, List.length_map, N.vert_deg_three vN]
 
-/-- **L6: Join soundness and completeness** (with arbitrary `dual` for #95).
+/-- **Join soundness and completeness** (with arbitrary `dual` for #95).
     A tuple `t` is in `Rel S (joinLast M N)` iff there exist compatible tuples
     `tM ∈ Rel S M` and `tN ∈ Rel S N` with `tN (last) = S.dual (tM (last))` whose
     remaining legs combine to `t`. -/
@@ -2641,7 +2627,7 @@ def selfGlueLast {V K : Nat} (M : Multipole V (K + 2))
     rw [List.length_map, M.vert_deg_three v] at hlen
     exact hlen
 
-/-- **L6: Self-glue soundness and completeness** (with arbitrary `dual` for #95). -/
+/-- **Self-glue soundness and completeness** (with arbitrary `dual` for #95). -/
 theorem selfGlueLast_sound_complete (S : LabelSystem) {V K : Nat} (M : Multipole V (K + 2))
     (hdiff : legEdge M (Fin.last K).castSucc ≠ legEdge M (Fin.last (K + 1)))
     (t : Fin K → Nat) :
@@ -2891,7 +2877,7 @@ theorem selfGlueLast_sound_complete (S : LabelSystem) {V K : Nat} (M : Multipole
       unfold boundaryTuple boundaryLabel
       exact (congrArg (halfLabel S g) hleg_eq.symm).trans (hhl _ hn1 hn2)
 
-/-! ### Monotonicity & Containment Theorem (L6) -/
+/-! ### Monotonicity & Containment theorem -/
 
 /-- Relation containment `Rel S C' ⊆ Rel S C`. -/
 def RelSubset (S : LabelSystem) {V₁ V₂ K : Nat} (C' : Multipole V₁ K) (C : Multipole V₂ K) : Prop :=
@@ -2925,7 +2911,7 @@ theorem relSubset_selfGlueLast (S : LabelSystem) {V₁ V₂ K : Nat}
   rcases ht with ⟨tC, hC, hcompat, heq⟩
   exact ⟨tC, h tC hC, hcompat, heq⟩
 
-/-- **L6: Containment / Replacement Theorem**.
+/-- **Containment / Replacement Theorem**.
     If `R(C') ⊆ R(C)` and `G' = join C' D a b` is valid & bridgeless (explicit hypothesis on `G'`),
     then:
     1. Every valid labelling of `G'` induces a valid labelling of `G = join C D a b` (and in fact
@@ -2966,7 +2952,7 @@ theorem containment_glued (S : LabelSystem) {V₁ V₂ V₃ K : Nat}
     exact ⟨t, hsub t htC', htD⟩
   exact ⟨h1, fun hno hyes => hno (h1 hyes)⟩
 
-/-! ## L6: Kempe Strengthening Lemma -/
+/-! ## Kempe Strengthening Lemma -/
 
 /-- A subset `W` of edges of `D` is `{i, j}`-Kempe-closed in labelling `f` if at every vertex `v`,
     any two edges incident to `v` that carry **exactly one** of `i, j` agree on `W`. -/
@@ -2992,7 +2978,7 @@ private theorem swapBits_eq_self_of_not_isIJ {i j a : Nat} (h : isIJEdge i j a =
   unfold isIJEdge at h
   cases ha : a.testBit i <;> cases hb : a.testBit j <;> simp_all
 
-/-- **L6: Kempe swap validity**.
+/-- **Kempe swap validity**.
     In any `MatchingSystem`, swapping `i` and `j` along any `{i, j}`-Kempe-closed edge set `W`
     maps a valid labelling of `D` to another valid labelling of `D`. -/
 theorem kempe_swap_valid (MS : MatchingSystem) {V K : Nat} (D : Multipole V K)
@@ -3097,7 +3083,7 @@ private def nextIJLeg {V K : Nat} (D : Multipole V K) (f : Fin D.numEdges → Na
     | some nxt => Sum.inr nxt
     | none => Sum.inr opp -- unreachable when `isIJEdge i j (f h.1) = true`
 
-/-- **L6: Boundary Kempe-pairing representation**.
+/-- **Boundary Kempe-pairing representation**.
     A pairing `P` of the `{i, j}`-legs of `t` is represented as a fixed-point-free involution
     `pair : Fin K → Fin K` on the `{i, j}`-legs of `t`. -/
 def IsIJLegPairing {K : Nat} (i j : Nat) (t : Fin K → Nat) (pair : Fin K → Fin K) : Prop :=
@@ -3108,7 +3094,7 @@ def IsIJLegPairing {K : Nat} (i j : Nat) (t : Fin K → Nat) (pair : Fin K → F
 def IsPairUnion {K : Nat} (pair : Fin K → Fin K) (L : Fin K → Bool) : Prop :=
   ∀ l, L (pair l) = L l
 
-/-- **L6: Kempe-extensibility predicate (one step of Kempe closure)**.
+/-- **Kempe-extensibility predicate (one step of Kempe closure)**.
     Tuple `t` survives inside a set `S'` of boundary tuples if:
     `t ∈ S'`, AND for every pair of distinct indices `i, j < MS.numIndices`, there exists a
     perfect matching `pair` of the `{i, j}`-legs of `t` such that swapping `i` and `j` on ANY
@@ -3805,8 +3791,8 @@ private theorem ij_partner_involution (MS : MatchingSystem) {V K : Nat} (D : Mul
     · intro hLl
       exact ⟨l, hl, hLl, SameIJComp.refl _⟩
 
-/-- **L6: Kempe strengthening theorem**.
-    If `G = joinAll C D` (i.e., `GluedHasLabelling MS.toLabelSystem C D`) has NO valid labelling,
+/-- **Kempe strengthening theorem**.
+    If `G = joinAll C D` (i.e., `GluedHasLabelling MS.toLabelSystem C D`) has no valid labelling,
     then for EVERY valid labelling `f` of `D`, its boundary tuple `t` lies in the Kempe closure
     `K = KempeClosure MS (fun u => ParityAdmissible MS u ∧ ¬ Rel MS.toLabelSystem C u)`. -/
 theorem kempe_sound (MS : MatchingSystem) {V₁ V₂ K : Nat}
@@ -3857,7 +3843,7 @@ theorem kempe_sound (MS : MatchingSystem) {V₁ V₂ K : Nat}
       ⟨applyKempeSwap i j W f, hf', hbdry⟩
     exact ih _ hrel'
 
-/-- **L6 Corollary 1**: if `K` is empty, `C` is reducible outright (no `D` has any valid labelling
+/-- if `K` is empty, `C` is reducible outright (no `D` has any valid labelling
     when `G = C ∪_K D` has none). -/
 theorem kempe_empty_reducible (MS : MatchingSystem) {V₁ V₂ K : Nat}
     (C : Multipole V₁ K) (D : Multipole V₂ K)
@@ -3868,7 +3854,7 @@ theorem kempe_empty_reducible (MS : MatchingSystem) {V₁ V₂ K : Nat}
   rintro ⟨t, ht⟩
   exact hempty t (kempe_sound MS C D hno t ht)
 
-/-- **L6 Corollary 2**: if `K` is disjoint from `R(C')`, then `C` reduces to `C'`. -/
+/-- if `K` is disjoint from `R(C')`, then `C` reduces to `C'`. -/
 theorem kempe_disjoint_reduces (MS : MatchingSystem) {V₁ V₂ V₃ K : Nat}
     (C' : Multipole V₁ K) (C : Multipole V₂ K) (D : Multipole V₃ K)
     (hno : ¬ GluedHasLabelling MS.toLabelSystem C D)
@@ -3879,7 +3865,7 @@ theorem kempe_disjoint_reduces (MS : MatchingSystem) {V₁ V₂ V₃ K : Nat}
   have htD' : Rel MS.toLabelSystem D t := by simpa [MatchingSystem.toLabelSystem] using htD
   exact hdisj t (kempe_sound MS C D hno t htD') htC'
 
-/-! ## L5: Petersen Graph is NOT 4-Coverable (#57) -/
+/-! ## Petersen Graph is not 4-coverable (#57) -/
 
 /-- The 15 edges of the Petersen graph on vertices `Fin 10`:
     * `0..4`: outer 5-cycle `0-1, 1-2, 2-3, 3-4, 4-0`
@@ -3959,7 +3945,7 @@ theorem petersenPM_inter_pos (i j : Fin 6) :
   · subst h; rw [Nat.and_self, petersenPM_size]; omega
   · rw [petersenPM_inter_one i j h]; exact Nat.le_refl 1
 
-/-- Helper: pure linear-arithmetic classification of the 6 spoke patterns of Petersen PMs
+/-- Classification of the 6 spoke patterns of Petersen PMs
     (takes plain `Nat`s so `omega` never touches `testBit` or `Nat.shiftLeft`). -/
 private theorem petersenSpokes_unique
     (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 : Nat)
@@ -4282,7 +4268,7 @@ theorem petersenPM_classify (mask : Nat) (hpm : isPetersenPM mask = true) :
   · exact ⟨4, hcheck 4 0 1 0 0 1 0 0 0 1 0 1 0 0 0 1 petersenPMMask_bits4 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl h5 h6 h7 h8 h9⟩
   · exact ⟨5, hcheck 5 1 0 1 0 0 0 0 0 0 1 1 1 0 0 0 petersenPMMask_bits5 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl h5 h6 h7 h8 h9⟩
 
-/-- **L5 (Direct 4-PM-cover version)**: no 4 perfect matchings of Petersen (with repeats allowed)
+/-- **Direct 4-PM-cover version**: no 4 perfect matchings of Petersen (with repeats allowed)
     cover every edge with multiplicity 1 or 2. -/
 theorem petersen_no_four_pm_cover (m : Fin 4 → Fin 6) :
     ¬ (∀ e : Fin 15,
@@ -4407,7 +4393,7 @@ theorem bitsOfFin_lt_two_pow {n : Nat} (p : Fin n → Bool) : bitsOfFin n p < 2 
   intro _ he
   have := e.isLt; omega
 
-/-- **L5 (Main Theorem)**: The Petersen graph has NO valid labelling in `FourCover` (#57). -/
+/-- **Main Theorem**: The Petersen graph has no valid labelling in `FourCover` (#57). -/
 theorem petersen_not_fourCoverable : ¬ HasLabelling FourCover.toLabelSystem petersenMultipole := by
   rintro ⟨f, hf⟩
   let mask (c : Fin 4) : Nat := bitsOfFin 15 (fun e => (f e).testBit c.val)
@@ -4544,7 +4530,7 @@ theorem petersen_not_fourCoverable : ¬ HasLabelling FourCover.toLabelSystem pet
   simp only [Bool.or_eq_true, beq_iff_eq] at hallow
   exact hallow
 
-/-! ## L7 (Finite Part): Digon, Triangle, and 4-Cycle Containments -/
+/-! ## Digon, Triangle, and 4-Cycle Containments -/
 
 private theorem halfLabel_selfDual (S : LabelSystem) (hdual : ∀ x, S.dual x = x)
     {n : Nat} (g : Fin n → Nat) (x : HalfEdge n) : halfLabel S g x = g x.1 := by
@@ -4721,7 +4707,7 @@ def singleVertexMultipole : Multipole 1 3 where
     have h : (List.finRange 1).all (fun u => (halfEdgesAt singleVertexEdges (Port.vert u)).length == 3) = true := by decide
     exact eq_of_beq ((List.all_eq_true.mp h) v (List.mem_finRange v))
 
-/-- **L7-finite (Triangle ⊇ single vertex)**: universal for ANY self-dual `LabelSystem`
+/-- **Triangle ⊇ single vertex**: universal for any self-dual `LabelSystem`
     (hence holds for all three: `FourCover`, `FanRaspaud`, `BergeFulkerson`). -/
 theorem triangle_contains_singleVertex (S : LabelSystem) (hdual : ∀ x, S.dual x = x) :
     RelSubset S singleVertexMultipole triangleMultipole := by
@@ -4896,7 +4882,7 @@ private theorem frWitness01_23_ok :
   intro a ha b hb
   exact (List.all_eq_true.mp (hrow a ha)) b hb
 
-/-- **L7-finite (C4 ⊇ straight pair 01|23 in #99 FanRaspaud)**. -/
+/-- **C4 ⊇ straight pair 01|23 in #99 FanRaspaud**. -/
 theorem c4_contains_straight01_23_fanRaspaud :
     RelSubset FanRaspaud.toLabelSystem straight01_23 c4Multipole := by
   intro t ht
@@ -4967,7 +4953,7 @@ theorem c4_contains_straight01_23_fanRaspaud :
              halfLabel FanRaspaud.toLabelSystem f (legHalfEdge straight01_23 3)
       rw [hlC, hlS]; rfl
 
-/-- **L7-finite (C4 ⊇ straight pair 03|12 in #99 FanRaspaud)**.
+/-- **C4 ⊇ straight pair 03|12 in #99 FanRaspaud**.
     Uses the same witness `frWitness01_23` rotated by 1 step. -/
 theorem c4_contains_straight03_12_fanRaspaud :
     RelSubset FanRaspaud.toLabelSystem straight03_12 c4Multipole := by
@@ -5100,7 +5086,7 @@ private theorem frWitness02_13_ok :
   have h2 := List.all_eq_true.mp h1 t1 ht1
   simpa only [hvB, ↓reduceIte] using h2
 
-/-- **L7-finite (C4 ⊇ 2-vertex tree 02|13 in #99 FanRaspaud)**. -/
+/-- **C4 ⊇ 2-vertex tree 02|13 in #99 FanRaspaud**. -/
 theorem c4_contains_tree02_13_fanRaspaud :
     RelSubset FanRaspaud.toLabelSystem tree02_13 c4Multipole := by
   intro t ht

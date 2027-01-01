@@ -6,7 +6,7 @@
 //! edge-colored, multi-, hyper- and temporal graphs are all instances, so an algorithm written for
 //! structures works for each of them.
 
-use crate::bits::Bits;
+use crate::graph::bits::Bits;
 use crate::graph::Graph;
 
 /// The schema that a structure is an instance of.

@@ -1,11 +1,10 @@
 namespace Findagraph
 
 /-!
-# Simple Undirected Graphs & 2-Switch Invariance
+# Simple graphs and 2-switches
 
-Models `findagraph::graph::BitGraph` as a decidable, symmetric, irreflexive
-adjacency relation on `Fin n`. All sums are computed over `List.finRange n`
-so proofs stay self-contained in pure Lean 4 core (zero external dependencies).
+A graph is a decidable, symmetric, irreflexive adjacency relation on `Fin n`. This package does not
+use Mathlib.
 -/
 
 /-- Sum of `f` over a list of elements. -/

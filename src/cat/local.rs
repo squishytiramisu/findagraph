@@ -9,16 +9,14 @@ use super::semiring::{Count, Decide, Interpretation, Maximize, Minimize};
 use super::structure::{Kind, Structure};
 use super::subsets;
 use super::term::Term;
-use crate::bits::MAX_CAPACITY;
+use crate::graph::bits::MAX_CAPACITY;
 use crate::graph::Graph;
-use crate::invariants::max_matching_size;
-use crate::props_hard::eval_hard_num;
-use crate::snark::is_bridgeless;
+use crate::props::invariants::max_matching_size;
+use crate::props::hard::eval_hard_num;
+use crate::props::edge_coloring::is_bridgeless;
 use crate::with_row_type;
 
-#[path = "local_matrix.rs"]
 mod matrix;
-#[path = "local_rules.rs"]
 mod rules;
 
 pub use rules::{Classes, Cut, Graded, Hom, Label, Matching, Potts, SetRule, Supply, Unmatched};
@@ -681,7 +679,7 @@ mod tests {
     use super::super::fold::check_laws;
     use super::super::functor::named_graph;
     use super::*;
-    use crate::builders::Rng;
+    use crate::graph::builders::Rng;
 
     fn value(g: &Structure, name: &str) -> Value {
         let (base, rest) = name.split_once('(').unwrap_or((name, ""));
@@ -698,7 +696,7 @@ mod tests {
     }
 
     fn orders(n: usize) -> Vec<Vec<usize>> {
-        let step = [3, 5, 7].into_iter().find(|k| n % k != 0).unwrap();
+        let step = [3, 5, 7].into_iter().find(|k| !n.is_multiple_of(*k)).unwrap();
         vec![(0..n).collect(), (0..n).rev().collect(), (0..n).map(|i| i * step % n).collect()]
     }
 

@@ -19,8 +19,8 @@
 use super::parameter::{Arg, Cost, Parameter, Value};
 use super::relax::heaviest_independent;
 use super::structure::{Kind, Structure};
-use crate::bits::{Bits, MAX_CAPACITY};
-use crate::builders::Rng;
+use crate::graph::bits::{Bits, MAX_CAPACITY};
+use crate::graph::builders::Rng;
 use crate::graph::Graph;
 use std::collections::HashSet;
 
@@ -31,12 +31,12 @@ const MAX_TABLE: usize = 1 << 30;
 /// solver of this module again.
 macro_rules! with_set_type {
     ($n:expr, $B:ident => $body:expr) => {{
-        use $crate::bits::Wide;
+        use $crate::graph::bits::Wide;
         match $n {
             0..=128 => { type $B = u128; $body }
             129..=512 => { type $B = Wide<8>; $body }
             513..=4096 => { type $B = Wide<64>; $body }
-            n => { assert!(n <= $crate::bits::MAX_CAPACITY); type $B = Wide<256>; $body }
+            n => { assert!(n <= $crate::graph::bits::MAX_CAPACITY); type $B = Wide<256>; $body }
         }
     }};
 }
@@ -551,7 +551,7 @@ fn skewness(s: &Structure, _: &[Arg]) -> Value {
 
 fn skewness_of<V: Bits>(adj: &[V]) -> Option<usize> {
     let g = without_leaves(adj);
-    if crate::topology::is_planar(&g) {
+    if crate::props::topology::is_planar(&g) {
         return Some(0);
     }
     if g.m() > MAX_CAPACITY {
@@ -572,7 +572,7 @@ fn skewness_of<V: Bits>(adj: &[V]) -> Option<usize> {
                 if set.has(i) { kept.add_edge(u, v) } else { kept.remove_edge(u, v) };
             }
             now = set;
-            crate::topology::is_planar(&kept)
+            crate::props::topology::is_planar(&kept)
         };
         let m = edges.len();
         let all = E::first(m);
@@ -761,7 +761,7 @@ fn most_by_size<B: Bits>(closed: &[B], smallest: usize) -> usize {
             pairs.add_edge(u, v);
         }
     }
-    let double = crate::invariants::max_matching_size(&pairs);
+    let double = crate::props::invariants::max_matching_size(&pairs);
     single + double + (n - single - 2 * double) / 3
 }
 
@@ -862,7 +862,7 @@ fn pick_sets<B: Bits>(
             for s in sets.iter().filter(|&&s| extra(s) == 0) {
                 pairs.add_edge(s.trailing_zeros() as usize, s.without_lowest().trailing_zeros() as usize);
             }
-            if crate::invariants::max_matching_size(&pairs) < k - spare {
+            if crate::props::invariants::max_matching_size(&pairs) < k - spare {
                 continue;
             }
         }
@@ -1396,7 +1396,7 @@ pub(super) mod tests {
                 .filter(|gone| gone.count_ones() <= 2)
                 .filter(|gone| {
                     let kept = edges.iter().enumerate().filter(|(i, _)| gone >> i & 1 == 0).map(|(_, &e)| e);
-                    crate::topology::is_planar(&Structure::simple(8, kept).to_graph::<u128>())
+                    crate::props::topology::is_planar(&Structure::simple(8, kept).to_graph::<u128>())
                 })
                 .map(u32::count_ones)
                 .min();

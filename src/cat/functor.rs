@@ -6,7 +6,7 @@
 //! chromatic number of the square of the line graph.
 
 use super::structure::{Kind, Structure};
-use crate::bits::Bits;
+use crate::graph::bits::Bits;
 use crate::graph::Graph;
 use crate::with_row_type;
 

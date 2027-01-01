@@ -262,14 +262,14 @@ impl VertexSets {
         }
         let mut ends = vec![0u32; 1 << s.n];
         for set in 1..ends.len() {
-            let start = set & set.wrapping_neg();
+            let start = set.isolate_lowest_one();
             if set == start {
                 ends[set] = set as u32;
                 continue;
             }
             let mut rest = if cycle { set ^ start } else { set };
             while rest != 0 {
-                let v = rest & rest.wrapping_neg();
+                let v = rest.isolate_lowest_one();
                 rest ^= v;
                 if ends[set ^ v] & nbrs[v.trailing_zeros() as usize] != 0 {
                     ends[set] |= v as u32;

@@ -13,7 +13,7 @@ fn family(a: usize) -> Vec<u128> {
 fn components(set: u128, rows: &[u128]) -> (u32, u32) {
     let (mut single, mut larger, mut rest) = (0, 0, set);
     while rest != 0 {
-        let mut part = rest & rest.wrapping_neg();
+        let mut part = rest.isolate_lowest_one();
         let mut to_do = part;
         while to_do != 0 {
             let new = rows[to_do.trailing_zeros() as usize] & rest & !part;
@@ -42,7 +42,7 @@ impl Necklaces<'_> {
             return;
         }
         if at > self.n {
-            if self.n % period == 0 {
+            if self.n.is_multiple_of(period) {
                 (self.f)(set);
             }
             return;

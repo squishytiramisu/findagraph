@@ -1,11 +1,11 @@
 //! Properties and searches on graphs with more than 128 vertices.
 
-use findagraph::bits::{Bits, Wide};
-use findagraph::builders::Rng;
-use findagraph::cli::{format_result, parse_spec};
+use findagraph::graph::bits::{Bits, Wide};
+use findagraph::graph::builders::Rng;
+use findagraph::query::text::{format_result, parse_spec};
 use findagraph::graph::{BitGraph, Graph};
-use findagraph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
-use findagraph::registry::{all_properties, eval_bool, eval_num};
+use findagraph::graph::graph6::{decode_graph6, encode_graph6, graph6_vertex_count};
+use findagraph::props::registry::{all_properties, eval_bool, eval_num};
 use findagraph::search::solve;
 
 fn from_edges<B: Bits>(n: usize, edges: impl IntoIterator<Item = (usize, usize)>) -> Graph<B> {

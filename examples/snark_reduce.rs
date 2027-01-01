@@ -7,7 +7,7 @@
 //! "Not reduced" only means that no replacement below the listed order works.
 
 use findagraph::cat::multipole::{BergeFulkerson, Edge, Endpoint, FanRaspaud, LabelSystem, Multipole};
-use findagraph::cat::multipole_reduce::{
+use findagraph::cat::multipole::reduce::{
     enumerate_smaller_kpoles, prepare_candidates, try_reduce, two_cycles_sharing_2path,
     two_cycles_sharing_3path, two_cycles_sharing_edge, EnumerateOptions, ReductionCertificate,
 };
@@ -203,7 +203,7 @@ fn pieces(legs: usize) -> Result<Vec<Piece>, String> {
         ],
         _ => return Err(format!("no pieces with {legs} legs")),
     };
-    if legs % 2 == 0 {
+    if legs.is_multiple_of(2) {
         out.extend(edge_deletions("Petersen", &petersen, legs / 2)?);
     }
     if legs == 4 {
@@ -219,7 +219,7 @@ fn run<S: LabelSystem>(problem: &'static str, sys: &S, legs: usize, below: usize
     let mut rows = Vec::new();
     for p in pieces(legs)? {
         let relation = findagraph::cat::multipole::relation(&p.multipole, sys, false)?;
-        let kempe = findagraph::cat::multipole_reduce::kempe_closure(&relation, sys)?;
+        let kempe = findagraph::cat::multipole::reduce::kempe_closure(&relation, sys)?;
         rows.push(Row {
             order: p.multipole.num_vertices(),
             copies: p.copies,

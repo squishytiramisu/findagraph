@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release --example speed`
 
-use findagraph::property_info::FORMULA_PRESETS;
+use findagraph::props::info::FORMULA_PRESETS;
 use findagraph::wasm::{wasm_result_len, wasm_result_ptr, wasm_synthesize};
 use std::time::Instant;
 

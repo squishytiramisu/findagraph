@@ -3,14 +3,13 @@ import Findagraph.SimpleGraph
 namespace Findagraph
 
 /-!
-# Feasibility Bounds & Pruning Soundness
+# Inequalities that the engine uses to refuse queries
 
-Formalizes the core graph-theoretic inequalities enforced by
-`findagraph::propagator::check_feasibility`:
+They are checked in `src/proof/propagator.rs`:
 - Bipartite parity (`bipartite_regular_even_n`), triangle-freeness, and 2-colorability
 - Triangle-free degree-pair bound and Mantel's theorem (`4 * |E| ≤ n^2`)
 - Coloring & clique bounds (`clique_le_colors`, `greedy_coloring_bound`)
-- Planar Euler edge bounds (`m ≤ 3n - 6`, `m ≤ 2n - 4`) and benchmark #2 impossibility
+- Planar Euler edge bounds (`m ≤ 3n - 6`, `m ≤ 2n - 4`)
 - Moore bounds for diameter `≤ 2` (`n ≤ 1 + Δ^2`) and girth `≥ 5` (`n ≥ 1 + k^2`)
 -/
 
@@ -508,7 +507,7 @@ theorem greedy_coloring_bound : ∀ (n : Nat) (G : SGraph n) (Δ : Nat),
         rw [hi, hj]
         exact huv
 
-/-! ## Planar Euler Bounds (Propagator Rules 6, 7 & Benchmark #2) -/
+/-! ## Planar Euler Bounds -/
 
 /-- Euler's formula bound for planar simple graphs:
 if `n + f = m + 2`, `3 * f ≤ 2 * m`, and `3 ≤ n`, then `m ≤ 3 * n - 6`. -/
@@ -522,13 +521,6 @@ if `n + f = m + 2`, `4 * f ≤ 2 * m`, and `3 ≤ n`, then `m ≤ 2 * n - 4`. -/
 theorem euler_planar_triangle_free_bound (n m f : Nat)
     (hn : 3 ≤ n) (heuler : n + f = m + 2) (hface : 4 * f ≤ 2 * m) :
     m ≤ 2 * n - 4 := by
-  omega
-
-/-- **Benchmark #2 impossibility certificate**:
-no planar bipartite graph has `n = 10` vertices and `m = 17` edges. -/
-theorem benchmark2_unsat (f : Nat) (heuler : 10 + f = 17 + 2) (hface : 4 * f ≤ 2 * 17) :
-    False := by
-  have h := euler_planar_triangle_free_bound 10 17 f (by omega) heuler hface
   omega
 
 /-! ## Moore Bounds (Propagator Rules 10, 11) -/

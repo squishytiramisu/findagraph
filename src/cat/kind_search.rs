@@ -1,6 +1,6 @@
 //! Finds structures of any kind that satisfy a formula.
 //!
-//! The search is simulated annealing with weights that adapt, as in [`crate::adaptive`]. Moves add,
+//! The search is simulated annealing with weights that adapt, as in [`crate::search::constraints`]. Moves add,
 //! remove or replace one cell, so one loop serves every kind, and a cell that is valid for the
 //! kind and clashes with no other keeps the structure valid.
 
@@ -9,9 +9,9 @@ use super::kinds::{temporal_reach, tournament_defects};
 use super::parameter::Cost;
 use super::structure::{Cell, Kind, Structure};
 use super::{find, is_costly};
-use crate::builders::Rng;
-use crate::formula::{eval_formula, format_bool_expr, penalty_formula, BoolExpr, CmpOp, NumExpr, Subject, FAR};
-use crate::schema::Certificate;
+use crate::graph::builders::Rng;
+use crate::query::formula::{eval_formula, format_bool_expr, penalty_formula, BoolExpr, CmpOp, NumExpr, Subject, FAR};
+use crate::query::spec::Certificate;
 
 /// What to look for.
 #[derive(Clone, Debug)]

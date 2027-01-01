@@ -894,7 +894,7 @@ pub fn decide(question: &Question, limits: Limits) -> Result<Report, String> {
 mod tests {
     use super::*;
     use crate::graph::{BitGraph, Graph};
-    use crate::registry::{eval_bool, eval_num};
+    use crate::props::registry::{eval_bool, eval_num};
 
     fn question(lengths: &[usize], width: usize, min_degree: usize, max_degree: Option<usize>) -> Question {
         Question { lengths: lengths.to_vec(), min_degree, max_degree, width }
@@ -983,7 +983,7 @@ mod tests {
             for (i, order) in pairings.orders.iter().enumerate() {
                 assert_eq!(pairings.order_from(order), i);
             }
-            let mut rng = crate::builders::Rng::new(points as u64);
+            let mut rng = crate::graph::builders::Rng::new(points as u64);
             for _ in 0..20 {
                 // Few different values, so that ties occur.
                 let mut signature: Vec<u64> = pairings.pairs.iter().map(|_| 1 << rng.next_usize(2)).collect();
