@@ -1,8 +1,4 @@
-/**
- * Zero-dependency loader & bridge for `findagraph.wasm` (compiled from Rust `src/wasm.rs` and
- * `src/wasm_kinds.rs`): the searches, the impossibility check, formulas, constructions, and the
- * properties of every kind of graph with their descriptions.
- */
+// Loads `findagraph.wasm` and wraps each of its functions (`src/wasm.rs`, `src/wasm/kinds.rs`).
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8');
@@ -209,7 +205,7 @@ export function wasmDefaultLabels(kind, n) {
   return callWithUtf8(wasmExports, 'wasm_default_labels', `${kind}\n${n}`);
 }
 
-/** Read the text form of a graph and place it: `{ ok, structure }`, as in `src/wasm_kinds.rs`. */
+/** Read the text form of a graph and place it: `{ ok, structure }`, as in `src/wasm/kinds.rs`. */
 export function wasmViewStructure(text) {
   if (!wasmExports) return NOT_LOADED;
   return callWithUtf8(wasmExports, 'wasm_view_structure', text);

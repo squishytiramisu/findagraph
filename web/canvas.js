@@ -1,5 +1,4 @@
-// findagraph — Interactive Publication-Grade Graph Canvas Controller
-// Zero dependencies, standard ES module.
+// Draws the graph on a canvas, lays it out and handles the pointer.
 
 const PALETTE = Object.freeze({
   bgExport: '#ffffff',
@@ -16,7 +15,7 @@ const PALETTE = Object.freeze({
   mutedText: '#5e5c55',
 });
 
-// Restrained print-grade discrete palette for chromatic / degree / core encodings (zero neon).
+// Colors for classes of vertices.
 const DISCRETE_PALETTE = Object.freeze([
   { stroke: '#1d4ed8', fill: '#eff6ff' }, // cobalt
   { stroke: '#0f766e', fill: '#f0fdfa' }, // teal
@@ -28,7 +27,7 @@ const DISCRETE_PALETTE = Object.freeze([
   { stroke: '#57534e', fill: '#f5f5f4' }, // stone
 ]);
 
-// Restrained sequential tint ramp for degree / core encodings.
+// Colors for degrees and cores, from low to high.
 const SEQ_RAMP = Object.freeze([
   { stroke: '#64748b', fill: '#f8fafc' },
   { stroke: '#475569', fill: '#f1f5f9' },
@@ -277,7 +276,7 @@ function computeEccentricities(n, adj) {
 }
 
 /**
- * Compute exact k-core number (degeneracy shell index) for every vertex.
+ * Core number for every vertex.
  */
 function computeCoreNumbers(n, adj) {
   if (n === 0) return [];
@@ -306,7 +305,7 @@ function computeCoreNumbers(n, adj) {
 }
 
 /**
- * Fast DSATUR greedy vertex coloring fallback for nodeColor === 'chromatic'.
+ * Greedy vertex coloring (DSATUR). It can use more colors than necessary.
  */
 function computeGreedyColoring(n, adj) {
   const colors = new Array(n).fill(-1);
@@ -551,8 +550,7 @@ function computeFallbackSpectral(n, adj) {
 }
 
 /**
- * Force-directed Fruchterman-Reingold layout with deterministic seeding,
- * clean cooling schedule, gentle centering gravity, and normalization.
+ * Force-directed layout (Fruchterman-Reingold). The same graph always gets the same one.
  */
 function layoutForce(n, edges, adj) {
   if (n === 0) return [];
@@ -622,7 +620,7 @@ function layoutForce(n, edges, adj) {
       dy[v] += fy;
     }
 
-    // Gentle centering gravity keeps disconnected components cohesive
+    // A pull to the center keeps disconnected components cohesive
     const grav = 0.12;
     for (let i = 0; i < n; i++) {
       dx[i] -= x[i] * grav;
@@ -640,11 +638,9 @@ function layoutForce(n, edges, adj) {
     }
   }
 
-  // Handle isolated vertices in a clean minor nudge if needed — already bounded by gravity
   const pts = new Array(n);
   for (let i = 0; i < n; i++) pts[i] = { x: x[i], y: y[i] };
 
-  // Rotate principal axis slightly if needed for horizontal balance? Keep clean normalized coords.
   return normalizeCoords(pts, 1.0);
 }
 
@@ -771,7 +767,7 @@ function layoutForceLarge(n, edges, adj) {
 }
 
 /**
- * Determine crisp node radius in CSS pixels for a given vertex count.
+ * Node radius in CSS pixels for a given vertex count.
  */
 function baseNodeRadius(n) {
   if (n <= 12) return 14;
@@ -782,7 +778,7 @@ function baseNodeRadius(n) {
 }
 
 /**
- * Determine default edge opacity based on density / edge count.
+ * Edge opacity based on density / edge count.
  */
 function baseEdgeAlpha(n, m) {
   if (m <= 24) return 0.88;
@@ -807,7 +803,7 @@ function easeOutCubic(t) {
 }
 
 /**
- * Create an interactive high-DPI publication-grade graph canvas controller.
+ * Draw graphs in `containerOrCanvas` and report what the pointer does through `callbacks`.
  *
  * @param {HTMLCanvasElement|HTMLElement} containerOrCanvas
  * @param {object} [callbacks]
@@ -1109,7 +1105,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
         if (!Number.isFinite(ecc[i])) {
           radii[i] = baseR * 0.85;
         } else {
-          // Smaller eccentricity (more central) -> subtly larger node
+          // Central vertices are larger.
           const t = 1 - (ecc[i] - minE) / span;
           radii[i] = baseR * (0.78 + 0.60 * t);
         }
@@ -1269,7 +1265,6 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     }
     const nodeStyles = looks.styles;
 
-    // 1. Edges
     targetCtx.lineCap = 'round';
     const batchEdges = edges.length > 2000;
     if (batchEdges) {
@@ -1324,7 +1319,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
       targetCtx.restore();
     }
 
-    // 2. Edit-mode rubber-band preview line
+    // The edge being drawn
     if (!isExport && mode === 'edit' && editSource !== null && pointerScreen) {
       const ps = screenPos[editSource];
       if (ps) {
@@ -1341,7 +1336,6 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
       }
     }
 
-    // 3. Vertices
     targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
 
@@ -1368,7 +1362,7 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
       targetCtx.save();
       targetCtx.globalAlpha = isDimmed ? 0.32 : 1;
 
-      // Subtle dashed outer ring for edit-mode source vertex
+      // Dashed ring for edit-mode source vertex
       if (isEditSrc) {
         targetCtx.save();
         targetCtx.strokeStyle = PALETTE.accent;
@@ -1724,11 +1718,9 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
   if (resizeObserver) resizeObserver.observe(container);
   window.addEventListener('resize', resize);
 
-  // Initial sizing
   applyGridVisibility();
   resize();
 
-  // Helper to apply options object
   function applyOptions(opts = {}) {
     nodeLooks = null;
     if (typeof opts.showLabels === 'boolean') showLabels = opts.showLabels;
@@ -1799,7 +1791,6 @@ export function createGraphCanvas(containerOrCanvas, callbacks = {}) {
     }
   }
 
-  // Public API
   function setGraph(nextGraph, opts = {}) {
     const prevN = n;
     const prevLayout = layout;

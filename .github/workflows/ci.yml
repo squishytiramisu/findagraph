@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -25,6 +26,16 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked --workspace --all-targets
+
+      - name: Lint
+        run: |
+          rustup component add clippy
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Build for the web page
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --lib --target wasm32-unknown-unknown
 
   lean:
     name: Lean proofs
@@ -88,12 +99,13 @@ jobs:
             echo "::notice::Skipping deploy: main has moved on to $tip"
           fi
 
-      - name: Write the results pages
+      - name: Write the site
         if: steps.latest.outputs.deploy == 'true'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo run --locked --release -p findagraph-site -- pages _site
-          cargo build --locked --release -p findagraph-search --target wasm32-unknown-unknown
+          cargo build --locked --release --lib -p findagraph -p findagraph-search --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/findagraph.wasm _site/
           cp target/wasm32-unknown-unknown/release/findagraph_search.wasm _site/results/search.wasm
 
       - name: Configure Pages

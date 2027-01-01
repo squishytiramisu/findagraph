@@ -2119,33 +2119,6 @@ dialog::backdrop {
   }
 }
 
-/* WASM engine badge, vertex stepper, and inline-editable constraint pills */
-.engine-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--ink-muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-}
-
-.engine-badge[data-engine="wasm"] {
-  border-color: rgba(29, 78, 216, 0.35);
-  background: rgba(29, 78, 216, 0.06);
-  color: var(--accent);
-}
-
-.engine-badge[data-engine="failed"] {
-  border-color: var(--fail-border);
-  background: var(--fail-soft);
-  color: var(--fail);
-}
-
 /* Shown over the canvas, below the top bar, when nothing can be computed */
 .engine-error {
   position: fixed;
@@ -2298,30 +2271,6 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.unsat-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.unsat-stamp {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #991b1b;
-  padding: 1px 5px;
-  border: 1px solid rgba(153, 27, 27, 0.35);
-  border-radius: 2px;
-  background: #fff;
-}
-
-.unsat-tag {
-  font-size: 9.5px;
-  color: var(--ink-muted);
 }
 
 .unsat-title {

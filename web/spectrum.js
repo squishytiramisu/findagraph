@@ -1,7 +1,4 @@
-/**
- * Publication-grade inline SVG renderers for graph eigenvalue spectra
- * and degree distributions. Pure ES module, zero dependencies.
- */
+// Charts of the eigenvalues and of the degrees, as inline SVG.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

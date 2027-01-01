@@ -1,6 +1,4 @@
 /**
- * findagraph interactive web workbench controller (Phase 2).
- * Pure ES module, zero external dependencies.
  * Connects the canvas, the charts, the families and the Kinds view. Every property value, formula
  * and search result comes from the Rust engine in `findagraph.wasm`.
  */
@@ -377,10 +375,6 @@ function retryProperty(job) {
   refreshAnalysis();
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Dialog & View Controls                                                    */
-/* -------------------------------------------------------------------------- */
-
 function openDialog(id) {
   const dlg = $(id);
   if (!dlg) return;
@@ -538,10 +532,6 @@ function setInspectorTab(tabId) {
     requestAnimationFrame(() => renderActiveCharts());
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Formula & Property Constraint Builders                                    */
-/* -------------------------------------------------------------------------- */
 
 function populateFormulaPresets() {
   const sel = $('formula-presets');
@@ -1041,10 +1031,6 @@ function renderActivePropConstraintPills() {
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Constraint Reading & Synthesis                                            */
-/* -------------------------------------------------------------------------- */
-
 function readOptionalInt(id) {
   const el = $(id);
   if (!el) return undefined;
@@ -1112,7 +1098,7 @@ function setSynthStatus(stateKey, text, iter = 0, energy = null, best = null) {
 
 function stopSynthesizer() {
   if (searcher.cancel()) {
-    // The WASM solver reports nothing until it finishes, so the current graph stays.
+    // The solver reports nothing until it finishes, so the current graph stays.
     setSynthStatus('idle', 'Stopped', 0, null, null);
   }
   const runBtn = $('btn-synth-run');
@@ -1177,14 +1163,6 @@ function updateBaseConstraintHint() {
   el.textContent = `Simple graph range: 0..${(n * (n - 1)) / 2} edges`;
 }
 
-function updateEngineBadge(status, text, title) {
-  const badge = $('engine-badge');
-  if (!badge) return;
-  badge.dataset.engine = status;
-  badge.textContent = text;
-  badge.title = title;
-}
-
 /** Say, where it stays visible, that nothing can be computed. */
 function showEngineError(error) {
   console.warn(`findagraph.wasm: ${error}`);
@@ -1201,7 +1179,6 @@ function engineMissingMessage() {
 /** Load the engine and fill in everything that depends on it. */
 async function startEngine() {
   if (!(await initWasm())) {
-    updateEngineBadge('failed', 'no engine', getWasmError());
     showEngineError(getWasmError());
     return;
   }
@@ -1209,7 +1186,6 @@ async function startEngine() {
   properties = withNames(wasmListProperties());
   words = formulaWords(properties, vocabulary);
   propertyMap = new Map(properties.map((p) => [p.id, p]));
-  updateEngineBadge('wasm', 'WASM', 'Running the Rust engine, findagraph.wasm');
   populateFormulaPresets();
   populateConstructions();
   populatePropGroups();
@@ -1225,142 +1201,12 @@ async function startEngine() {
   else constraintsChanged();
 }
 
-function classifyUnsatTheorem(reason = '', derivation = []) {
-  // The theorem engine (src/theory.rs) names the result it used; the rules below are recognized
-  // by their wording.
-  const result = /^No graph has: (.*) \((results? \d+(?: to \d+)?)\)\. (.*)$/s.exec(reason);
-  if (result) {
-    return {
-      title: `No graph has: ${result[1]}`,
-      tag: `Impossible graphs · ${result[2]}`,
-      statement: result[3],
-      page: `results/i${/\d+/.exec(result[2])}/`,
-    };
-  }
-  if (reason === 'The requirements contradict each other by definition') {
-    return {
-      title: 'Contradiction by definition',
-      tag: 'Definitions',
-      statement: 'The definitions of these properties already exclude the combination.',
-    };
-  }
-  const hay = `${reason} ${derivation.join(' ')}`.toLowerCase();
-  if (hay.includes('moore')) {
-    return {
-      title: 'Moore Bound',
-      tag: 'Lemma · Girth',
-      statement: 'A k-regular graph of girth g must contain at least M(k, g) vertices (odd g: 1 + k Σ(k−1)^i; even g: 2 Σ(k−1)^i).',
-    };
-  }
-  if (hay.includes('mantel')) {
-    return {
-      title: "Mantel's Theorem",
-      page: 'results/i63/',
-      tag: 'Theorem · Turán (1907)',
-      statement: 'Every triangle-free simple graph on n vertices has at most ⌊n² / 4⌋ edges.',
-    };
-  }
-  if (hay.includes('2n - 4') || hay.includes('2*n - 4')) {
-    return {
-      title: "Euler's Planar Formula (Triangle-Free)",
-      page: 'results/i113/',
-      tag: 'Corollary · Planarity',
-      statement: 'Every simple planar triangle-free (or bipartite) graph with n ≥ 3 satisfies m ≤ 2n − 4.',
-    };
-  }
-  if (hay.includes('3n - 6') || hay.includes('3*n - 6') || hay.includes('euler')) {
-    return {
-      title: "Euler's Planar Formula",
-      page: 'results/i113/',
-      tag: 'Theorem · Planarity',
-      statement: 'Every simple planar graph with n ≥ 3 vertices satisfies m ≤ 3n − 6.',
-    };
-  }
-  if (hay.includes('handshaking') || hay.includes('is odd') || hay.includes('2*m')) {
-    return {
-      title: 'Handshaking Lemma',
-      page: 'results/i21/',
-      tag: 'Lemma · Degree Sum',
-      statement: 'In every finite undirected graph, Σ deg(v) = 2m, so the sum of vertex degrees must be even.',
-    };
-  }
-  if (hay.includes('erdős–gallai') || hay.includes('erdos-gallai') || hay.includes('not graphical')) {
-    return {
-      title: 'Erdős–Gallai Theorem',
-      page: 'results/i3/',
-      tag: 'Theorem · Graphicality',
-      statement: 'A sorted degree sequence d₁ ≥ … ≥ dₙ is realizable by a simple graph iff its sum is even and every prefix satisfies the EG inequality.',
-    };
-  }
-  if (hay.includes('bipartite') && hay.includes('regular') && hay.includes('even')) {
-    return {
-      title: 'Regular Bipartite Parity Lemma',
-      page: 'results/i88/',
-      tag: 'Lemma · Bipartite',
-      statement: 'For a k-regular bipartite graph with k ≥ 1, |A|·k = |B|·k forces |A| = |B|, so n must be even.',
-    };
-  }
-  if (hay.includes('connected') && (hay.includes('n - 1') || hay.includes('0-regular'))) {
-    return {
-      title: 'Connectivity Edge Bound',
-      tag: 'Lemma · Trees',
-      statement: 'Every connected graph on n ≥ 2 vertices contains a spanning tree and therefore requires at least m ≥ n − 1 edges.',
-    };
-  }
-  if (hay.includes('vizing') || hay.includes('kőnig') || hay.includes('chromatic index')) {
-    return {
-      title: "Vizing's / Kőnig's Theorem",
-      tag: 'Theorem · Edge Coloring',
-      statement: "The chromatic index χ′(G) lies in {Δ, Δ + 1}, and equals Δ for all bipartite graphs.",
-    };
-  }
-  if (hay.includes('bridgeless') && hay.includes('1-regular')) {
-    return {
-      title: 'Bridgeless Matching Lemma',
-      tag: 'Lemma · Connectivity',
-      statement: 'Every edge of a 1-regular graph (a disjoint union of K₂ components) is a bridge, so it cannot be bridgeless for n ≥ 2.',
-    };
-  }
-  if (hay.includes('hamiltonian')) {
-    return {
-      title: 'Hamiltonian Necessary Condition',
-      tag: 'Lemma · Cycles',
-      statement: 'Any Hamiltonian graph on n ≥ 3 vertices must be 2-connected, bridgeless, and have minimum degree δ ≥ 2.',
-    };
-  }
-  if (hay.includes('chromatic')) {
-    return {
-      title: 'Chromatic Number Bound',
-      tag: 'Theorem · Coloring',
-      statement: 'A simple graph satisfies ω(G) ≤ χ(G) ≤ Δ(G) + 1 (and χ(G) ≤ 2 for bipartite graphs).',
-    };
-  }
-  if (hay.includes('clique')) {
-    return {
-      title: 'Clique Number Bound',
-      tag: 'Lemma · Subgraphs',
-      statement: 'A graph with clique number ω satisfies ω ≤ Δ + 1, ω ≤ 2 if triangle-free/bipartite, and ω ≤ 4 if planar.',
-    };
-  }
-  if (hay.includes('spectral gap')) {
-    return {
-      title: 'Spectral Gap Upper Bound',
-      tag: 'Theorem · Spectral',
-      statement: 'Eigenvalue interlacing and trace identities bound the spectral gap of simple regular graphs.',
-    };
-  }
-  if (hay.includes('exceeds maximum simple graph edges') || hay.includes('strictly less than n')) {
-    return {
-      title: 'Simple Graph Degree / Edge Bound',
-      tag: 'Lemma · Simple Graph',
-      statement: 'A simple graph on n vertices has max degree Δ ≤ n − 1 and at most n(n − 1) / 2 edges.',
-    };
-  }
-  return {
-    title: 'Necessary-Condition Contradiction',
-    tag: 'Propagator · UNSAT',
-    statement: reason || 'These constraints are mutually inconsistent for all simple graphs.',
-  };
+/** Heading, text and results page for the reason that the engine gives. */
+function describeRefusal(reason) {
+  const row = /^No graph has: (.*) \(results? (\d+)(?: to \d+)?\)\. (.*)$/s.exec(reason);
+  return row
+    ? { title: `No graph has: ${row[1]}`, statement: row[3], page: `results/i${row[2]}/` }
+    : { title: reason, statement: '', page: '' };
 }
 
 function renderUnsatProofCard(unsat) {
@@ -1370,16 +1216,14 @@ function renderUnsatProofCard(unsat) {
     card.hidden = true;
     return;
   }
-  const info = classifyUnsatTheorem(unsat.reason, unsat.derivation || []);
+  const info = describeRefusal(unsat.reason);
   const titleEl = $('unsat-theorem-title');
-  const tagEl = $('unsat-theorem-tag');
   const stmtEl = $('unsat-theorem-statement');
   const chipsEl = $('unsat-conflicting');
   const derivEl = $('unsat-derivation');
   const pageLink = $('unsat-page-link');
 
   if (titleEl) titleEl.textContent = info.title;
-  if (tagEl) tagEl.textContent = info.tag;
   if (stmtEl) stmtEl.textContent = info.statement;
 
   if (chipsEl) {
@@ -1394,10 +1238,7 @@ function renderUnsatProofCard(unsat) {
 
   if (derivEl) {
     derivEl.replaceChildren();
-    const lines = (unsat.derivation && unsat.derivation.length > 0)
-      ? unsat.derivation
-      : [unsat.reason];
-    for (const step of lines) {
+    for (const step of unsat.derivation || []) {
       const li = document.createElement('li');
       li.textContent = step;
       derivEl.appendChild(li);
@@ -1524,7 +1365,7 @@ function runLiveFeasibilityCheck() {
 async function startWasmSynthesizer(spec, cfg) {
   $('btn-synth-run') && ($('btn-synth-run').disabled = true);
   $('btn-synth-stop') && ($('btn-synth-stop').disabled = false);
-  setSynthStatus('running', 'Solving (Rust WASM)…', 0, null, null);
+  setSynthStatus('running', 'Searching…', 0, null, null);
 
   let outcome;
   try {
@@ -1537,7 +1378,7 @@ async function startWasmSynthesizer(spec, cfg) {
   const { res, elapsedMs } = outcome;
 
   if (!res || !res.ok) {
-    const msg = res?.error || 'WASM solver error';
+    const msg = res?.error || 'The engine returned no answer';
     runLiveFeasibilityCheck();
     setSynthStatus('error', msg, 0, null, null);
     showToast(msg, 3200);
@@ -1547,8 +1388,7 @@ async function startWasmSynthesizer(spec, cfg) {
   if (res.unsat) {
     const msLabel = fmtMs(elapsedMs);
     renderUnsatProofCard(res);
-    setSynthStatus('unsat', `Proven impossible (WASM · ${msLabel})`, 0, null, null);
-    showToast(`Mathematically impossible (${msLabel}) — see proof card`, 3200);
+    setSynthStatus('unsat', `No such graph (${msLabel})`, 0, null, null);
     return;
   }
 
@@ -1557,13 +1397,12 @@ async function startWasmSynthesizer(spec, cfg) {
     const g = decodeGraph6(res.graph6);
     const msLabel = fmtMs(elapsedMs);
     if (res.found) {
-      setSynthStatus('solved', `Witness found (WASM · ${msLabel})`, res.iterations, 0, 0);
-      setGraph(g, { name: `Witness (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-      showToast(`Rust WASM witness in ${res.iterations} steps (${msLabel})`);
+      setSynthStatus('solved', `Found (${msLabel})`, res.iterations, 0, 0);
+      setGraph(g, { name: `Found graph (n=${g.n})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
     } else {
-      setSynthStatus('unsat', `Limit reached (WASM · ${msLabel})`, res.iterations, res.energy, res.energy);
+      setSynthStatus('unsat', `Step limit reached (${msLabel})`, res.iterations, res.energy, res.energy);
       setGraph(g, { name: `Best candidate (E=${fmtNum(res.energy, 2)})`, sourceId: '', relayout: true, layout: 'auto', updateHash: true });
-      showToast(`WASM ran ${res.iterations} steps (${msLabel}) — showing best candidate. More steps may help.`, 3200);
+      showToast('Not found. The graph shown violates the fewest requirements.', 3200);
     }
     return;
   } catch (ex) {
@@ -1611,10 +1450,6 @@ function resetConstraints() {
   state.query = null;
   constraintsChanged();
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Family Atlas & Grouped Selects                                            */
-/* -------------------------------------------------------------------------- */
 
 function populateGroupedFamilySelect(selectEl, selectedId = 'petersen', includeCustomPlaceholder = false) {
   if (!selectEl) return;
@@ -1828,10 +1663,6 @@ function renderFamiliesGrid() {
     grid.appendChild(card);
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Core Graph Update & Property Inspector Rendering                          */
-/* -------------------------------------------------------------------------- */
 
 function setGraph(g, opts = {}) {
   state.graph = g;
@@ -2204,10 +2035,6 @@ function renderSummary() {
   ]);
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Exports & Display Controls                                                */
-/* -------------------------------------------------------------------------- */
-
 function exportSVGFile() {
   if (!canvasCtrl || !state.graph) return;
   const svg = canvasCtrl.exportSVG(state.graph, {
@@ -2267,10 +2094,6 @@ function setLayoutMode(layout) {
   const coords = state.sourceId ? canonicalCoords(state.sourceId, state.graph?.n || 0) : null;
   canvasCtrl?.setLayout(valid, { animate: true, canonicalCoords: coords || undefined });
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Event Wiring & Startup                                                    */
-/* -------------------------------------------------------------------------- */
 
 function bindEvents() {
   // View nav

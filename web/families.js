@@ -1,14 +1,4 @@
-/**
- * findagraph — Rich, mathematically exact catalog of graph families.
- *
- * Zero-dependency ES module built on top of `./engine.js`.
- * Exports:
- *   - FAMILY_CATEGORIES: ordered list of category names
- *   - GRAPH_FAMILIES:    array of 69 family definitions
- *   - getFamily(id):     lookup a family descriptor by id
- *   - buildFamily(id, params): construct a graph from a family id and params
- *   - canonicalCoords(id, n):  normalized [{x, y}] coordinates in [-1, 1] for iconic graphs
- */
+// The example graphs and families of the page: their builders, parameters and layouts.
 
 import {
   createGraph,
@@ -32,10 +22,6 @@ export const FAMILY_CATEGORIES = [
   "Network & Random",
   "Degree Sequence",
 ];
-
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
 
 /** Largest hypercube dimension with 2^d <= MAX_N. */
 const MAX_HYPERCUBE_D = Math.floor(Math.log2(MAX_N));
@@ -183,10 +169,6 @@ function normalizeCoords(coords) {
     y: Number((p.y * scale).toFixed(5)),
   }));
 }
-
-// ---------------------------------------------------------------------------
-// Canonical normalized coordinates for iconic graphs
-// ---------------------------------------------------------------------------
 
 /**
  * Return normalized [{ x, y }] coordinates (roughly within [-1, 1]) for
@@ -448,19 +430,12 @@ export function canonicalCoords(id, n) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Complete catalog of 69 graph families
-// ---------------------------------------------------------------------------
-
 export const GRAPH_FAMILIES = [
-  // =========================================================================
-  // 1. Classic & Famous (28)
-  // =========================================================================
   {
     id: "petersen",
     name: "Petersen",
     category: "Classic & Famous",
-    desc: "3-regular, girth 5, diameter 2 snark and canonical counterexample (n=10, m=15).",
+    desc: "3-regular, girth 5, diameter 2 snark (n=10, m=15).",
     params: [],
     build() {
       return buildGeneralizedPetersen(5, 2);
@@ -789,9 +764,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 2. Platonic & Polyhedral (8)
-  // =========================================================================
   {
     id: "tetrahedron",
     name: "Tetrahedron",
@@ -932,9 +904,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 3. Parametric (20)
-  // =========================================================================
   {
     id: "complete",
     name: "Complete Kₙ",
@@ -967,7 +936,7 @@ export const GRAPH_FAMILIES = [
     id: "path",
     name: "Path Pₙ",
     category: "Parametric",
-    desc: "Simple linear chain of n vertices and n-1 edges.",
+    desc: "Path of n vertices and n-1 edges.",
     params: [{ key: "n", label: "Vertices n", type: "number", default: 6, min: 1, max: MAX_N, step: 1 }],
     build(params = {}) {
       const n = clampInt(params.n, 6, 1, MAX_N);
@@ -1294,9 +1263,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 4. Bipartite & Extremal (4)
-  // =========================================================================
   {
     id: "complete_bipartite",
     name: "Complete Bipartite K_{a,b}",
@@ -1373,9 +1339,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 5. Symmetric & Kneser (3)
-  // =========================================================================
   {
     id: "kneser",
     name: "Kneser KG(n,k)",
@@ -1450,9 +1413,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 6. Network & Random (5)
-  // =========================================================================
   {
     id: "erdos_renyi",
     name: "Erdős–Rényi G(n,p)",
@@ -1605,9 +1565,6 @@ export const GRAPH_FAMILIES = [
     },
   },
 
-  // =========================================================================
-  // 7. Degree Sequence (1)
-  // =========================================================================
   {
     id: "havel_hakimi",
     name: "Havel–Hakimi",

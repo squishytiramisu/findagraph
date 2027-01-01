@@ -1,11 +1,12 @@
-# Rust build outputs (keep web/findagraph.wasm tracked for GitHub Pages)
+# Rust builds
 /target/
+/web/findagraph.wasm
 
-# Lean 4 Lake build cache
+# Lean builds
 /lean/.lake/
 /lean/mathlib/.lake/
 
-# OS / editor artifacts
+# Editors and systems
 .DS_Store
 Thumbs.db
 *.swp

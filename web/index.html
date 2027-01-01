@@ -7,7 +7,7 @@
   <meta name="description" content="Find graphs with given properties, inspect them, and browse graph families. Also for directed, signed, weighted, edge-colored, multi-, hyper- and temporal graphs.">
   <title>findagraph: find a graph with given properties, or a proof that there is none</title>
   <link rel="canonical" href="https://squishytiramisu.github.io/findagraph/">
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body data-view="synthesize">
   <a class="skip-link" href="#main-workbench">Skip to workspace</a>
@@ -27,7 +27,6 @@
         <circle cx="2.8" cy="6.3" r="1.4" fill="#fbfaf7"></circle>
       </svg>
       <span class="wordmark">findagraph</span>
-      <span id="engine-badge" class="engine-badge mono" data-engine="loading" title="Active synthesis engine">…</span>
     </div>
 
     <nav class="view-nav" aria-label="Workspace views">
@@ -102,10 +101,6 @@
       </dl>
     </div>
     <section id="unsat-proof-card" class="unsat-proof-card" aria-live="polite" hidden>
-      <div class="unsat-head">
-        <span class="unsat-stamp mono">PROVEN IMPOSSIBLE</span>
-        <span id="unsat-theorem-tag" class="unsat-tag mono"></span>
-      </div>
       <h3 id="unsat-theorem-title" class="unsat-title"></h3>
       <p id="unsat-theorem-statement" class="unsat-statement"></p>
       <div id="unsat-conflicting" class="unsat-chips" aria-label="Conflicting constraints"></div>
@@ -486,7 +481,7 @@
                 </div>
               </div>
               <div id="spectrum-plot" class="plot-box" aria-label="Eigenvalue spectrum plot"></div>
-              <p id="spectrum-tooltip" class="plot-caption mono tabular">Hover a stem to inspect eigenvalue.</p>
+              <p id="spectrum-tooltip" class="plot-caption mono tabular"></p>
               <div class="sub-section">
                 <h3 class="sub-title">Sorted Values</h3>
                 <div id="spectrum-values" class="mono tabular code-block">—</div>
@@ -664,9 +659,6 @@
         <header class="atlas-header">
           <div>
             <h1 id="families-title" class="atlas-title">Graph Families</h1>
-            <p class="atlas-subtitle">
-              Catalog of classic, polyhedral, parametric, bipartite, extremal, and random graph constructors.
-            </p>
           </div>
           <dl class="atlas-meta mono tabular">
             <div>
@@ -760,7 +752,7 @@
       <hr class="dialog-rule">
 
       <div class="dialog-export-row">
-        <span class="field-label">Vector / Raster</span>
+        <span class="field-label">Drawing</span>
         <div class="inline-actions">
           <button type="button" class="btn-ghost" id="btn-dialog-svg">Download SVG</button>
           <button type="button" class="btn-ghost" id="btn-dialog-png">Download PNG</button>

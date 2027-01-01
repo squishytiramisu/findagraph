@@ -1,11 +1,9 @@
 /**
- * findagraph — graph data for the page: storage, `graph6`, layouts, drawing data and builders.
+ * Graph data for the page: storage, `graph6`, layouts, drawing data and builders.
  *
  * Stores simple undirected graphs as adjacency bit rows in a flat Uint32Array with
  * `rowWords(n)` 32-bit words per vertex. Properties and searches are not computed here: they come
  * from the Rust engine in `findagraph.wasm`.
- *
- * Standard ES module. Zero external dependencies.
  */
 
 export const MAX_N = 16000; // MAX_VERTICES in src/graph.rs
@@ -16,10 +14,6 @@ export function rowWords(n) {
 }
 const G6_OFFSET = 63;
 const G6_MAX_SMALL_N = 62;
-
-// ---------------------------------------------------------------------------
-// Fast 32-bit utilities & deterministic PRNG
-// ---------------------------------------------------------------------------
 
 function popcount32(x) {
   x = x - ((x >>> 1) & 0x55555555);
@@ -32,7 +26,7 @@ function ctz32(x) {
 }
 
 /**
- * Deterministic fast PRNG (Mulberry32).
+ * Random numbers from a seed (Mulberry32).
  */
 export function createRng(seed = 2026) {
   let state = (seed >>> 0) || 0x9e3779b9;
@@ -55,10 +49,6 @@ function assertVertex(g, u) {
     throw new RangeError(`Vertex index ${u} out of bounds for n=${g.n}`);
   }
 }
-
-// ---------------------------------------------------------------------------
-// 1. Graph structure
-// ---------------------------------------------------------------------------
 
 /**
  * Create an empty simple undirected graph on `n` vertices (0 <= n <= MAX_N).
@@ -199,7 +189,7 @@ export function twoSwitch(g, u, v, x, y) {
 }
 
 /**
- * Iterate all neighbors of `u` via callback `fn(v)` with zero allocations.
+ * Iterate all neighbors of `u` via callback `fn(v)`.
  */
 function forEachNeighbor(g, u, fn) {
   const row = g.words * u;
@@ -212,12 +202,8 @@ function forEachNeighbor(g, u, fn) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 2. Standard Brendan McKay graph6 codec
-// ---------------------------------------------------------------------------
-
 /**
- * Encode graph `g` as a standard nauty / House-of-Graphs `graph6` ASCII string.
+ * Encode graph `g` as a `graph6` ASCII string.
  * Uses the 1-byte header up to n = 62 and the 4-byte `~` header above.
  */
 export function encodeGraph6(g) {
@@ -246,7 +232,7 @@ export function encodeGraph6(g) {
 }
 
 /**
- * Decode a standard `graph6` ASCII string into a graph (0 <= n <= MAX_N).
+ * Decode a `graph6` ASCII string into a graph (0 <= n <= MAX_N).
  * Strips surrounding whitespace / newlines and validates header, byte range, and length.
  */
 export function decodeGraph6(str) {
@@ -316,10 +302,6 @@ export function decodeGraph6(str) {
   }
   return g;
 }
-
-// ---------------------------------------------------------------------------
-// 3. Spectral embedding, with a symmetric eigensolver (Jacobi)
-// ---------------------------------------------------------------------------
 
 /**
  * Normalize a 2D array or flat row-major typed array into `{ n, data: Float64Array }`.
@@ -523,10 +505,6 @@ export function spectralEmbedding(g) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// 4. Drawing data
-// ---------------------------------------------------------------------------
-
 /** Side (0 or 1) of each vertex in a proper 2-coloring, or null if there is none. */
 function twoColoring(g) {
   const color = new Array(g.n).fill(-1);
@@ -602,10 +580,6 @@ export function drawingData(g) {
     graph6: encodeGraph6(g),
   };
 }
-
-// ---------------------------------------------------------------------------
-// 5. Constructive builders & curated specimens
-// ---------------------------------------------------------------------------
 
 /**
  * Realize a simple graph with the exact degree sequence via Havel-Hakimi.

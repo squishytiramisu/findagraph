@@ -21,10 +21,6 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
-/* -------------------------------------------------------------------------- */
-/*  Drawing                                                                   */
-/* -------------------------------------------------------------------------- */
-
 const INK = '#5e5c55';
 const POSITIVE = '#1d4ed8';
 const NEGATIVE = '#b42318';
@@ -298,10 +294,6 @@ function legendEntries(structure) {
       return [];
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/*  The view                                                                  */
-/* -------------------------------------------------------------------------- */
 
 /**
  * `actions` are functions of the page. Returns `{ start(), show() }`: `start` once the engine runs,
