@@ -4,6 +4,12 @@ Theorems about graphs, many of them proved in Lean 4, and a fast engine that fin
 
 **[Results](https://squishytiramisu.github.io/findagraph/results/)** · **[Find a graph in the browser](https://squishytiramisu.github.io/findagraph/)** · **[Documents](https://squishytiramisu.github.io/findagraph/docs/)**
 
+<p align="center">
+  <a href="https://squishytiramisu.github.io/findagraph/#g6=~%3F%40Q%3F%3F%3FC%40%3FG%3F_%40%3F%40%3F%3F_%3FGC%40%3FoCB_GF_GFoCB%7B%40%3F~_GF%7D%3F_%5E%7B%40%3F~%7B%40%3F~%7D%3F_%5E~_GB~%7B%40%3FN~oC%3F%5E~_G%3F%5E~_G%3FN~oC%3FB~%7B%40%3F%3F%5E~_GC%40~%7D%3F_GB~%7B%40%3FGB~%7B%40%3FC%40~%7D%3F_%40%3F%5E~_G%3FGB~%7B%40%3F%3F_N~oC%3F%40%3F%5E~_G%3F%40%3F%5E~_G%3F%3F_N~oC%3F%3FGB~%7B%40%3F%3F%40%3F%5E~_G%3F%3FC%40~%7D%3F_%3F%3FGB~%7B%40%3F_%3FGB~%7B%40%3FO%3FC%40~%7D%3F_C%3F%40%3F%5E~_G%3F_%3FGB~%7B%40%3FA%3F%3F_N~oC%3FC%3F%40%3F%5E~_G%3FC%3F%40%3F%5E~_G%3FA%3F%3F_N~oCA%3F_%3FGB~%7B%40%3FoC%3F%40%3F%5E~_GF%3FO%3FC%40~%7D%3F_%5D%3F_%3FGB~%7B%40%3F%7D%3F_%3FGB~%7B%40%3F~%3FO%3FC%40~%7D%3F_%5EoC%3F%40%3F%5E~_GF%7D%3F_%3FGB~%7B%40%3F~wA%3F%3F_N~oCB~oC%3F%40%3F%5E~_GF~oC%3F%40%3F%5E~_GF~wA%3F%3F_N~oC%40~%7D%3F_%3FGB~%7B%40%3FN~oC%3F%40%3F%5E~_G%3F~~%3FO%3FC%40~%7D%3F_%40~%7D%3F_%3FGB~%7B%40%3F%40~%7D%3F_%3FGB~%7B%40%3F%3F~~%3FO%3FC%40~%7D%3F_%3FN~oC%3F%40%3F%5E~_GC%40~%7D%3F_%3FGB~%7B%40%3FOF~wA%3F%3F_N~oC%3F_N~oC%3F%40%3F%5E~_G%3F_N~oC%3F%40%3F%5E~_G%3FOF~wA%3F%3F_N~oC%3FC%40~%7D%3F_%3FGB~%7B%40%3F%3F_N~oC%3F%40%3F%5E~_G%3F"><img src="docs/tough-graph-82.svg" width="640" alt="A graph with 82 vertices on two rings and 1,148 edges, colored by their distance around the ring"></a>
+</p>
+
+A graph found here: 82 vertices, each with 28 neighbours. Its toughness is 33/8, and deleting any of its 1,148 edges lowers it ([T25](https://squishytiramisu.github.io/findagraph/results/t25/)). Click the picture to open the graph in the browser.
+
 ## Results
 
 <!-- results:start, written by `cargo run --release -p findagraph-site -- lists` -->
